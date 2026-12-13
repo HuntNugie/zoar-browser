@@ -17,11 +17,13 @@ add_task(async function test_zoar_is_inactive_on_default_startup() {
   );
   Assert.ok(!Services.prefs.prefHasUserValue("zoar.enabled"));
   Assert.equal(ZoarWindow.getPhase(window), null);
+  Assert.equal(ZoarWindow.getTabRegistry(window), null);
 
   const win = await BrowserTestUtils.openNewBrowserWindow();
   try {
     Assert.ok(win.gBrowserInit.delayedStartupFinished);
     Assert.equal(ZoarWindow.getPhase(win), null, "No active Zoar window");
+    Assert.equal(ZoarWindow.getTabRegistry(win), null, "No active tab registry");
     Assert.ok(!ZoarProfile.initialized, "No active Zoar profile observer");
     Assert.equal(ZoarProfile.signal, null, "No Zoar profile lifetime was created");
     await BrowserTestUtils.withNewTab(
@@ -35,5 +37,6 @@ add_task(async function test_zoar_is_inactive_on_default_startup() {
     await BrowserTestUtils.closeWindow(win);
   }
   Assert.equal(ZoarWindow.getPhase(win), null);
+  Assert.equal(ZoarWindow.getTabRegistry(win), null);
   Assert.ok(!ZoarProfile.initialized);
 });

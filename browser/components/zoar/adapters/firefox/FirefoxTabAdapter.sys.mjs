@@ -1,0 +1,212 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  SessionStore: "resource:///modules/sessionstore/SessionStore.sys.mjs",
+});
+
+const TAB_EVENTS = [
+  "TabOpen",
+  "TabClose",
+  "TabSelect",
+  "TabMove",
+  "TabAttrModified",
+  "TabShow",
+  "TabHide",
+  "TabPinned",
+  "TabUnpinned",
+  "TabBrowserInserted",
+  "TabBrowserDiscarded",
+  "SSTabRestoring",
+  "SSTabRestored",
+];
+
+let nextTabId = 0;
+
+function parseOpenURI(url) {
+  if (typeof url !== "string") {
+    return null;
+  }
+  try {
+    const uri = Services.io.newURI(url);
+    if (
+      uri.spec === "about:blank" ||
+      ((uri.schemeIs("https") || uri.schemeIs("http")) && !uri.userPass)
+    ) {
+      return uri;
+    }
+  } catch {
+    // Invalid input cannot reach addWebTab.
+  }
+  return null;
+}
+
+export class FirefoxTabAdapter {
+  #browser;
+  #ids = new WeakMap();
+  #tabs = new Map();
+  #onChange = null;
+
+  constructor(browser) {
+    this.#browser = browser;
+  }
+
+  start(onChange) {
+    this.#onChange = onChange;
+    for (const type of TAB_EVENTS) {
+      this.#browser.tabContainer.addEventListener(type, this);
+    }
+    this.#browser.addTabsProgressListener(this);
+  }
+
+  handleEvent(event) {
+    if (event.type === "TabClose") {
+      const tab = event.target;
+      this.#tabs.delete(this.#ids.get(tab));
+      this.#ids.delete(tab);
+    }
+    this.#onChange?.();
+  }
+
+  onLocationChange(_browser, webProgress) {
+    if (webProgress.isTopLevel) {
+      this.#onChange?.();
+    }
+  }
+
+  #idFor(tab) {
+    let id = this.#ids.get(tab);
+    if (!id) {
+      id = `tab-${++nextTabId}`;
+      this.#ids.set(tab, id);
+    }
+    return id;
+  }
+
+  readTabs() {
+    const selectedTab = this.#browser.selectedTab;
+    const live = new Map();
+    const rows = [];
+    for (const tab of this.#browser.openTabs) {
+      if (tab.closing || !tab.isConnected || tab.initializingTab) {
+        continue;
+      }
+      const id = this.#idFor(tab);
+      const inserted = Boolean(tab.linkedPanel);
+      // Unloaded tabs have browser binding getters that can insert the browser.
+      const url = inserted
+        ? tab.linkedBrowser.currentURI?.spec
+        : lazy.SessionStore.getLazyTabValue(tab, "url");
+      const label = tab.getAttribute("label") || "";
+      const title = inserted
+        ? label
+        : lazy.SessionStore.getLazyTabValue(tab, "title") || label;
+      live.set(id, tab);
+      rows.push({
+        id,
+        url: url || "about:blank",
+        title,
+        selected: tab === selectedTab,
+        pinned: tab.pinned,
+        hidden: tab.hidden,
+        pending: tab.hasAttribute("pending"),
+        busy: tab.hasAttribute("busy"),
+        residency: inserted ? "inserted" : "unloaded",
+      });
+    }
+    for (const [id, tab] of this.#tabs) {
+      if (!live.has(id)) {
+        this.#ids.delete(tab);
+      }
+    }
+    this.#tabs = live;
+    return rows;
+  }
+
+  #liveTab(browser, id) {
+    const tab = this.#tabs.get(id);
+    return tab?.isConnected && !tab.closing && browser.openTabs.includes(tab)
+      ? tab
+      : null;
+  }
+
+  #run(action) {
+    if (!this.#browser) {
+      return { status: "unavailable" };
+    }
+    try {
+      return action(this.#browser);
+    } catch {
+      console.error("Zoar native tab operation failed");
+      return { status: "failed" };
+    } finally {
+      this.#onChange?.();
+    }
+  }
+
+  openTab(url) {
+    return this.#run(browser => {
+      const uri = parseOpenURI(url);
+      if (!uri) {
+        return { status: "invalid-url" };
+      }
+      // addWebTab supplies the native null triggering principal.
+      const tab = browser.addWebTab(uri.spec);
+      if (!tab?.isConnected || tab.closing || !browser.openTabs.includes(tab)) {
+        return { status: "not-applied" };
+      }
+      const tabId = this.#idFor(tab);
+      this.#tabs.set(tabId, tab);
+      return { status: "applied", tabId };
+    });
+  }
+
+  selectTab(id) {
+    return this.#run(browser => {
+      const tab = this.#liveTab(browser, id);
+      if (!tab) {
+        return { status: "invalid-target" };
+      }
+      browser.selectedTab = tab;
+      return {
+        status: browser.selectedTab === tab ? "applied" : "not-applied",
+      };
+    });
+  }
+
+  closeTab(id) {
+    return this.#run(browser => {
+      const tab = this.#liveTab(browser, id);
+      if (!tab) {
+        return { status: "invalid-target" };
+      }
+      // Firefox pumps events while waiting for beforeunload. Avoid reentering it.
+      if (tab._pendingPermitUnload) {
+        return { status: "not-applied" };
+      }
+      const window = tab.ownerDocument.defaultView;
+      browser.removeTab(tab);
+      return {
+        status:
+          tab.closing || !tab.isConnected || window.closed
+            ? "applied"
+            : "not-applied",
+      };
+    });
+  }
+
+  dispose() {
+    if (!this.#browser) {
+      return;
+    }
+    for (const type of TAB_EVENTS) {
+      this.#browser.tabContainer.removeEventListener(type, this);
+    }
+    this.#browser.removeTabsProgressListener(this);
+    this.#onChange = null;
+    this.#browser = null;
+    this.#tabs.clear();
+  }
+}

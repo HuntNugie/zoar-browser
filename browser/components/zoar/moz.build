@@ -3,6 +3,9 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 MOZ_SRC_FILES += [
+    "adapters/firefox/FirefoxTabAdapter.sys.mjs",
+    "tabs/TabRegistry.sys.mjs",
+    "tabs/TabSnapshot.sys.mjs",
     "ZoarFeatureFlags.sys.mjs",
     "ZoarStartup.sys.mjs",
     "ZoarWindow.sys.mjs",

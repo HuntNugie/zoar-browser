@@ -3,4 +3,6 @@ prefs = ["zoar.enabled=true"]
 
 ["browser_zoar_fallback.js"]
 
+["browser_zoar_tab_registry.js"]
+
 ["browser_zoar_window_lifecycle.js"]

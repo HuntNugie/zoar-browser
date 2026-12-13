@@ -3,10 +3,13 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { ZoarProfile } from "moz-src:///browser/components/zoar/ZoarStartup.sys.mjs";
+import { FirefoxTabAdapter } from "moz-src:///browser/components/zoar/adapters/firefox/FirefoxTabAdapter.sys.mjs";
+import { TabRegistry } from "moz-src:///browser/components/zoar/tabs/TabRegistry.sys.mjs";
 
 const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
+  PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SessionStore: "resource:///modules/sessionstore/SessionStore.sys.mjs",
 });
 
@@ -53,10 +56,14 @@ export class ZoarWindowLifecycle {
     }
 
     state.phase = "waiting";
-    return this.#waitForReadiness(state, window.delayedStartupPromise);
+    return this.#waitForReadiness(
+      state,
+      window.delayedStartupPromise,
+      new WeakRef(window)
+    );
   }
 
-  async #waitForReadiness(state, delayedStartupPromise) {
+  async #waitForReadiness(state, delayedStartupPromise, windowRef) {
     const { signal } = state;
     let onAbort;
     const cancelled = new Promise(resolve => {
@@ -75,6 +82,19 @@ export class ZoarWindowLifecycle {
         }),
       ]).then(() => true);
       if ((await Promise.race([ready, cancelled])) && !signal.aborted) {
+        const window = windowRef.deref();
+        if (!window || window.closed) {
+          return;
+        }
+        if (
+          window.gBrowser?.tabContainer &&
+          !lazy.PrivateBrowsingUtils.isWindowPrivate(window)
+        ) {
+          state.tabRegistry = new TabRegistry(
+            new FirefoxTabAdapter(window.gBrowser),
+            signal
+          );
+        }
         state.phase = "ready";
       }
     } catch (error) {
@@ -98,6 +118,13 @@ export class ZoarWindowLifecycle {
   getPhase(window) {
     const state = this.#windows.get(window);
     return state && !state.profileSignal.aborted ? state.phase : null;
+  }
+
+  getTabRegistry(window) {
+    const state = this.#windows.get(window);
+    return state?.phase === "ready" && !state.signal.aborted
+      ? (state.tabRegistry ?? null)
+      : null;
   }
 }
 
