@@ -1,0 +1,520 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+const { HttpServer } = ChromeUtils.importESModule(
+  "resource://testing-common/httpd.sys.mjs"
+);
+const { SearchTestUtils } = ChromeUtils.importESModule(
+  "resource://testing-common/SearchTestUtils.sys.mjs"
+);
+const { PlacesTestUtils } = ChromeUtils.importESModule(
+  "resource://testing-common/PlacesTestUtils.sys.mjs"
+);
+const { UrlbarTestUtils } = ChromeUtils.importESModule(
+  "resource://testing-common/UrlbarTestUtils.sys.mjs"
+);
+const { CustomizableUI } = ChromeUtils.importESModule(
+  "moz-src:///browser/components/customizableui/CustomizableUI.sys.mjs"
+);
+const { sinon } = ChromeUtils.importESModule(
+  "resource://testing-common/Sinon.sys.mjs"
+);
+const { ZoarWindow } = ChromeUtils.importESModule(
+  "moz-src:///browser/components/zoar/ZoarWindow.sys.mjs"
+);
+const { ZoarChromeController } = ChromeUtils.importESModule(
+  "moz-src:///browser/components/zoar/ui/chrome/ZoarChromeController.sys.mjs"
+);
+
+SearchTestUtils.init(this);
+UrlbarTestUtils.init(this);
+
+const THEME_PREF = "extensions.activeThemeID";
+const WIDGET_PREFIX = "zoar-test-overflow-";
+const chromeFixture = getRootDirectory(gTestPath) + "flex-island-fixture.html";
+const securePage = chromeFixture.replace(
+  "chrome://mochitests/content",
+  "https://example.com"
+);
+const insecurePage = securePage.replace("https://", "http://");
+
+function islandMounted(win) {
+  return (
+    win
+      .getComputedStyle(win.gURLBar)
+      .getPropertyValue("--zoar-flex-island-stylesheet")
+      .trim() === "mounted"
+  );
+}
+
+function getBackground(win) {
+  return win.gURLBar.querySelector(".urlbar-background");
+}
+
+async function openIslandWindow() {
+  const win = await BrowserTestUtils.openNewBrowserWindow();
+  registerCleanupFunction(async () => {
+    if (!win.closed) {
+      await BrowserTestUtils.closeWindow(win);
+    }
+  });
+  await TestUtils.waitForCondition(() => islandMounted(win));
+  return win;
+}
+
+async function assertResultsFit(win) {
+  await TestUtils.waitForCondition(() => win.gURLBar.matches(":popover-open"));
+  const row = await UrlbarTestUtils.waitForAutocompleteResultAt(win, 0);
+  const rect = row.getBoundingClientRect();
+  Assert.greater(rect.width, 0, "The native suggestion row is rendered");
+  Assert.greater(rect.height, 0, "The native suggestion row has height");
+  Assert.greaterOrEqual(rect.left, -1, "Left edge stays inside the viewport");
+  Assert.lessOrEqual(
+    rect.right,
+    win.innerWidth + 1,
+    "Right edge stays inside the viewport"
+  );
+  Assert.lessOrEqual(
+    rect.bottom,
+    win.innerHeight + 1,
+    "The result is below the input and inside the viewport"
+  );
+  const point = row.ownerDocument.elementFromPoint(
+    rect.left + rect.width / 2,
+    rect.top + rect.height / 2
+  );
+  Assert.ok(
+    row.contains(point),
+    "The native row is hit-testable through the popover"
+  );
+}
+
+add_task(async function test_native_input_and_revision_owned_layout() {
+  await TestUtils.waitForCondition(() => islandMounted(window));
+  const urlBar = window.gURLBar;
+  const { inputField, controller, view } = urlBar;
+  const container = document.getElementById("urlbar-container");
+  Assert.equal(document.querySelectorAll("#urlbar-input").length, 1);
+  Assert.equal(document.getElementById("urlbar-input"), inputField);
+  Assert.equal(urlBar.parentElement, container);
+  Assert.equal(urlBar.getAttribute("popover"), "manual");
+
+  await BrowserTestUtils.withNewTab(securePage, async browser => {
+    browser.focus();
+    const surface = getBackground(window);
+    const radius = parseFloat(getComputedStyle(surface).borderTopLeftRadius);
+    Assert.greater(radius, 10, "Idle native outline is visibly rounded");
+    Assert.lessOrEqual(radius, 22, "Radius respects native input height");
+
+    await SimpleTest.promiseFocus(window);
+    EventUtils.synthesizeKey("l", { accelKey: true });
+    await TestUtils.waitForCondition(() => urlBar.focused);
+    urlBar.view.close();
+    await TestUtils.waitForCondition(
+      () =>
+        [surface, urlBar.querySelector(".urlbar-input-container")].some(
+          element => {
+            const style = getComputedStyle(element);
+            return (
+              style.outlineStyle === "solid" &&
+              parseFloat(style.outlineWidth) > 0
+            );
+          }
+        ),
+      "Keyboard focus has a visible outline"
+    );
+
+    const destination = securePage + "?submitted=yes";
+    const loaded = BrowserTestUtils.browserLoaded(browser, false, destination);
+    EventUtils.sendString(destination);
+    EventUtils.synthesizeKey("KEY_Enter");
+    await loaded;
+    Assert.equal(
+      browser.currentURI.spec,
+      destination,
+      "Enter uses native URL submission"
+    );
+
+    const back = BrowserTestUtils.waitForLocationChange(gBrowser, securePage);
+    document.getElementById("back-button").click();
+    await back;
+    const forward = BrowserTestUtils.waitForLocationChange(
+      gBrowser,
+      destination
+    );
+    document.getElementById("forward-button").click();
+    await forward;
+    const reloadButton = document.getElementById("reload-button");
+    await TestUtils.waitForCondition(
+      () =>
+        !browser.webProgress.isLoadingDocument &&
+        BrowserTestUtils.isVisible(reloadButton)
+    );
+    const reloaded = BrowserTestUtils.browserLoaded(
+      browser,
+      false,
+      destination
+    );
+    reloadButton.click();
+    await reloaded;
+    Assert.equal(window.gURLBar, urlBar);
+    Assert.equal(urlBar.inputField, inputField);
+    Assert.equal(urlBar.controller, controller);
+    Assert.equal(urlBar.view, view);
+    Assert.equal(
+      inputField.parentElement.closest("#urlbar-container"),
+      container
+    );
+  });
+});
+
+add_task(async function test_native_search_and_history_selection() {
+  const server = new HttpServer();
+  server.start(-1);
+  registerCleanupFunction(() => new Promise(resolve => server.stop(resolve)));
+  // eslint-disable-next-line sdl/no-insecure-url
+  const origin = "http://localhost:" + server.identity.primaryPort;
+  server.registerPathHandler("/engine", (_request, response) => {
+    response.setHeader(
+      "Content-Type",
+      "application/opensearchdescription+xml",
+      false
+    );
+    response.write(`<?xml version="1.0"?>
+      <OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">
+        <ShortName>Zoar Local Search</ShortName>
+        <Description>Test engine with a local suggestion endpoint</Description>
+        <Url type="text/html" template="${origin}/search?q={searchTerms}"/>
+        <Url type="application/x-suggestions+json" template="${origin}/suggest?q={searchTerms}"/>
+      </OpenSearchDescription>`);
+  });
+  server.registerPathHandler("/search", (_request, response) => {
+    response.setHeader("Content-Type", "text/html", false);
+    response.write("<!doctype html><title>Local search results</title>");
+  });
+  let suggestionsRequested = 0;
+  server.registerPathHandler("/suggest", (request, response) => {
+    suggestionsRequested++;
+    const query = new URLSearchParams(request.queryString).get("q");
+    response.setHeader("Content-Type", "application/x-suggestions+json", false);
+    response.write(JSON.stringify([query, ["islandexample chosen"]]));
+  });
+
+  await SearchTestUtils.installOpenSearchEngine({
+    url: origin + "/engine",
+    setAsDefault: true,
+  });
+  await SpecialPowers.pushPrefEnv({
+    set: [
+      ["browser.search.suggest.enabled", true],
+      ["browser.urlbar.suggest.searches", true],
+    ],
+  });
+
+  try {
+    await BrowserTestUtils.withNewTab(securePage, async browser => {
+      await SimpleTest.promiseFocus(window);
+      EventUtils.synthesizeKey("k", { accelKey: true });
+      await TestUtils.waitForCondition(() => gURLBar.focused);
+      await UrlbarTestUtils.promiseAutocompleteResultPopup({
+        window,
+        value: "islandexample",
+        fireInputEvent: true,
+      });
+      await assertResultsFit(window);
+      const index = await UrlbarTestUtils.promiseSuggestionsPresent(window);
+      Assert.greater(
+        suggestionsRequested,
+        0,
+        "The configured local native suggestion endpoint was queried"
+      );
+      const searchResult = await UrlbarTestUtils.getDetailsOfResultAt(
+        window,
+        index
+      );
+      Assert.equal(
+        searchResult.searchParams.suggestion,
+        "islandexample chosen"
+      );
+      for (let i = 0; i < index; i++) {
+        EventUtils.synthesizeKey("KEY_ArrowDown");
+      }
+      const searched = BrowserTestUtils.browserLoaded(
+        browser,
+        false,
+        url =>
+          url.startsWith(origin + "/search?") &&
+          new URL(url).searchParams.get("q") === "islandexample chosen"
+      );
+      EventUtils.synthesizeKey("KEY_Enter");
+      await searched;
+
+      const historyURL = securePage + "?flexhistoryvisit=1";
+      await PlacesTestUtils.addVisits({
+        uri: historyURL,
+        title: "flexhistoryvisit",
+      });
+      await UrlbarTestUtils.promiseAutocompleteResultPopup({
+        window,
+        value: "flexhistoryvisit",
+        fireInputEvent: true,
+      });
+      let historyIndex = -1;
+      for (let i = 0; i < UrlbarTestUtils.getResultCount(window); i++) {
+        if (
+          (await UrlbarTestUtils.getDetailsOfResultAt(window, i)).url ===
+          historyURL
+        ) {
+          historyIndex = i;
+          break;
+        }
+      }
+      Assert.greater(
+        historyIndex,
+        0,
+        "Native Places history supplies a selectable result"
+      );
+      await UrlbarTestUtils.pickResultAndWaitForLoad(window, historyURL);
+      Assert.equal(browser.currentURI.spec, historyURL);
+    });
+  } finally {
+    await SpecialPowers.popPrefEnv();
+  }
+});
+
+add_task(async function test_native_tls_and_geolocation_anchor() {
+  await BrowserTestUtils.withNewTab(insecurePage, async browser => {
+    const secureState = Ci.nsIWebProgressListener.STATE_IS_SECURE;
+    Assert.equal(
+      browser.securityUI.state & secureState,
+      0,
+      "The HTTP fixture is not marked secure"
+    );
+
+    const loaded = BrowserTestUtils.browserLoaded(browser, false, securePage);
+    BrowserTestUtils.startLoadingURIString(browser, securePage);
+    await loaded;
+    await TestUtils.waitForCondition(
+      () => browser.securityUI.state & secureState
+    );
+    const trustButton = document.getElementById("trust-icon-container");
+    Assert.ok(
+      BrowserTestUtils.isVisible(trustButton),
+      "Native trust indicator is visible for HTTPS"
+    );
+    await UrlbarTestUtils.openTrustPanel(window);
+    Assert.equal(document.getElementById("trustpanel-popup").state, "open");
+    await UrlbarTestUtils.closeTrustPanel(window);
+
+    const popup = PopupNotifications.panel;
+    const shown = BrowserTestUtils.waitForEvent(popup, "popupshown");
+    const permission = SpecialPowers.spawn(
+      browser,
+      [],
+      () =>
+        new Promise(resolve => {
+          content.navigator.geolocation.getCurrentPosition(
+            () => resolve(0),
+            error => resolve(error.code)
+          );
+        })
+    );
+    await shown;
+    const indicator = document.getElementById("geo-notification-icon");
+    Assert.ok(
+      BrowserTestUtils.isVisible(indicator),
+      "The geolocation request uses the native address-bar anchor"
+    );
+    Assert.equal(
+      PopupNotifications.getNotification("geolocation").anchorElement,
+      indicator
+    );
+    const hidden = BrowserTestUtils.waitForEvent(popup, "popuphidden");
+    popup.querySelector(".popup-notification-secondary-button").click();
+    await hidden;
+    Assert.equal(
+      await permission,
+      1,
+      "Native denial reached the requesting document"
+    );
+    const certificateError = BrowserTestUtils.waitForErrorPage(browser);
+    BrowserTestUtils.startLoadingURIString(
+      browser,
+      securePage.replace("example.com", "expired.example.com")
+    );
+    await certificateError;
+    await SpecialPowers.spawn(browser, [], () => {
+      Assert.ok(
+        content.document.documentURI.startsWith("about:certerror"),
+        "The expired test certificate is rejected by Firefox"
+      );
+    });
+  });
+});
+
+add_task(async function test_narrow_overflow_preserves_native_popover() {
+  const win = await openIslandWindow();
+  const { gURLBar: urlBar } = win;
+  const parent = urlBar.parentElement;
+  const ids = [];
+  try {
+    win.resizeTo(660, 650);
+    await TestUtils.waitForCondition(
+      () => Math.abs(win.outerWidth - 660) <= 12
+    );
+    for (let i = 0; i < 20; i++) {
+      const id = WIDGET_PREFIX + i;
+      ids.push(id);
+      CustomizableUI.createWidget({
+        id,
+        label: "Overflow fixture",
+        defaultArea: CustomizableUI.AREA_NAVBAR,
+      });
+    }
+
+    const navBar = win.document.getElementById("nav-bar");
+    await TestUtils.waitForCondition(() => navBar.hasAttribute("overflowing"));
+    Assert.equal(
+      win.getComputedStyle(parent).maxInlineSize,
+      "none",
+      "Narrow windows use native sizing"
+    );
+    Assert.ok(
+      BrowserTestUtils.isVisible(
+        win.document.getElementById("nav-bar-overflow-button")
+      )
+    );
+    Assert.equal(urlBar.parentElement, parent);
+    Assert.greater(
+      urlBar.inputField.getBoundingClientRect().width,
+      60,
+      "Typing space survives native overflow"
+    );
+    Assert.ok(win.document.getElementById("downloads-button"));
+    Assert.ok(win.document.getElementById("unified-extensions-button"));
+
+    await UrlbarTestUtils.promiseAutocompleteResultPopup({
+      window: win,
+      value: "narrow fixture",
+      fireInputEvent: true,
+    });
+    await assertResultsFit(win);
+    await UrlbarTestUtils.promisePopupClose(win, () =>
+      EventUtils.synthesizeKey("KEY_Escape", {}, win)
+    );
+    Assert.ok(
+      urlBar.focused,
+      "Escape closes the view while leaving focus in the native input"
+    );
+  } finally {
+    for (const id of ids) {
+      CustomizableUI.destroyWidget(id);
+    }
+    await BrowserTestUtils.closeWindow(win);
+  }
+});
+
+add_task(async function test_platform_rtl_and_scaled_popover() {
+  await SpecialPowers.pushPrefEnv({
+    set: [
+      ["intl.l10n.pseudo", "bidi"],
+      ["layout.css.devPixelsPerPx", "1.25"],
+    ],
+  });
+  let win;
+  try {
+    win = await openIslandWindow();
+    Assert.ok(
+      Services.locale.isAppLocaleRTL,
+      "Firefox is using its RTL pseudolocale"
+    );
+    Assert.equal(win.getComputedStyle(win.gURLBar).direction, "rtl");
+    Assert.equal(win.devicePixelRatio, 1.25);
+    await UrlbarTestUtils.promiseAutocompleteResultPopup({
+      window: win,
+      value: "rtl scaled fixture",
+      fireInputEvent: true,
+    });
+    await assertResultsFit(win);
+  } finally {
+    if (win && !win.closed) {
+      await BrowserTestUtils.closeWindow(win);
+    }
+    await SpecialPowers.popPrefEnv();
+  }
+});
+
+add_task(
+  async function test_focus_survives_mount_failure_and_cleanup_continues() {
+    const win = await openIslandWindow();
+    const { gURLBar: urlBar } = win;
+    const { inputField, view } = urlBar;
+    const load = ZoarChromeController.prototype.loadStyleSheet;
+    let loadFailure;
+    try {
+      await SpecialPowers.pushPrefEnv({
+        set: [[THEME_PREF, "zoar-test-unsupported@example.invalid"]],
+      });
+      try {
+        await TestUtils.waitForCondition(() => !islandMounted(win));
+        await UrlbarTestUtils.promiseAutocompleteResultPopup({
+          window: win,
+          value: "focus survives",
+          fireInputEvent: true,
+        });
+        loadFailure = sinon
+          .stub(ZoarChromeController.prototype, "loadStyleSheet")
+          .callsFake(function (uri) {
+            load.call(this, uri);
+            if (uri.endsWith("/flex-island.css")) {
+              throw new Error("Injected Flex Island load failure");
+            }
+          });
+      } finally {
+        await SpecialPowers.popPrefEnv();
+      }
+
+      Assert.ok(loadFailure.called, "The stylesheet load failure was reached");
+      Assert.ok(!islandMounted(win));
+      Assert.equal(win.gURLBar.inputField, inputField);
+      Assert.equal(win.gURLBar.view, view);
+      Assert.ok(
+        urlBar.focused && view.isOpen,
+        "Native editing and suggestions remain active"
+      );
+      Assert.equal(urlBar.value, "focus survives");
+      Assert.ok(ZoarWindow.getTabRegistry(win));
+      Assert.ok(ZoarWindow.getCommands(win)?.getSnapshot()?.graph);
+      await UrlbarTestUtils.promisePopupClose(win, () =>
+        EventUtils.synthesizeKey("KEY_Escape", {}, win)
+      );
+    } finally {
+      loadFailure?.restore();
+    }
+
+    ZoarWindow.uninit(win);
+    const lifetime = new AbortController();
+    const remove = sinon.spy(win, "removeEventListener");
+    try {
+      const repository = {
+        getSnapshot: () => ({ health: "ready" }),
+        subscribe: () => () => {
+          throw new Error("Injected disposer failure");
+        },
+      };
+      new ZoarChromeController(win, repository, lifetime.signal).start();
+      Assert.ok(islandMounted(win));
+      lifetime.abort();
+      Assert.ok(!islandMounted(win));
+      Assert.ok(
+        remove.calledWith("fullscreen"),
+        "A failing repository disposer does not block window listener cleanup"
+      );
+    } finally {
+      lifetime.abort();
+      remove.restore();
+      await BrowserTestUtils.closeWindow(win);
+    }
+  }
+);

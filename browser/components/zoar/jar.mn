@@ -4,4 +4,5 @@
 
 browser.jar:
   content/browser/zoar/chrome.css (content/chrome.css)
+  content/browser/zoar/flex-island.css (content/flex-island.css)
   content/browser/zoar/tokens.css (content/tokens.css)

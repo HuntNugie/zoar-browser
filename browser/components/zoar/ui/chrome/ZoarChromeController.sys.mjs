@@ -13,6 +13,7 @@ const SUPPORTED_THEMES = new Set([
 const STYLESHEETS = [
   "chrome://browser/content/zoar/tokens.css",
   "chrome://browser/content/zoar/chrome.css",
+  "chrome://browser/content/zoar/flex-island.css",
 ];
 const SUSPEND_ATTRIBUTES = [
   "customizing",
@@ -151,9 +152,12 @@ export class ZoarChromeController {
     this.#marked = true;
 
     const style = this.#window.getComputedStyle(this.#navBar);
+    const urlBarStyle = this.#window.getComputedStyle(this.#window.gURLBar);
     if (
       style.getPropertyValue("--zoar-space-unit").trim() !== "4px" ||
-      style.getPropertyValue("--zoar-chrome-stylesheet").trim() !== "mounted"
+      style.getPropertyValue("--zoar-chrome-stylesheet").trim() !== "mounted" ||
+      urlBarStyle.getPropertyValue("--zoar-flex-island-stylesheet").trim() !==
+        "mounted"
     ) {
       throw new Error("Zoar chrome styles could not be applied");
     }
@@ -180,7 +184,14 @@ export class ZoarChromeController {
     this.#running = false;
     this.#unmount();
     for (const dispose of this.#cleanup.splice(0).reverse()) {
-      dispose();
+      try {
+        dispose();
+      } catch (error) {
+        console.warn(
+          "Zoar chrome could not release a presentation listener",
+          error
+        );
+      }
     }
   };
 

@@ -41,6 +41,11 @@
   --zoar-chrome-toolbox: light-dark(var(--zoar-color-lavender), var(--zoar-color-dark));
   --zoar-chrome-toolbar: light-dark(var(--zoar-color-chrome), color-mix(in srgb, var(--zoar-color-dark) 70%, var(--zoar-color-ink)));
   --zoar-chrome-divider: light-dark(var(--zoar-color-border), var(--zoar-color-accent));
+  --zoar-flex-island-inline-size: 400px;
+  --zoar-flex-island-radius: 22px;
+  --zoar-flex-island-surface: light-dark(var(--zoar-color-surface), var(--zoar-color-dark));
+  --zoar-flex-island-edit-surface: light-dark(var(--zoar-color-light), color-mix(in srgb, var(--zoar-color-dark) 88%, var(--zoar-color-primary)));
+  --zoar-flex-island-border: light-dark(var(--zoar-color-border), var(--zoar-color-accent));
 
   @media (max-width: 700px) {
     --zoar-layout-gutter: var(--zoar-space-small);

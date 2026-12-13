@@ -41,6 +41,11 @@ add_task(async function test_zoar_is_inactive_on_default_startup() {
     Assert.ok(!toolbox.hasAttribute("data-zoar-chrome"));
     toolbox.setAttribute("data-zoar-chrome", "");
     try {
+      Assert.equal(
+        win.getComputedStyle(win.gURLBar).getPropertyValue("--zoar-flex-island-stylesheet"),
+        "",
+        "Default-off does not load the Flex Island sheet"
+      );
       Assert.equal(win.getComputedStyle(navBar).getPropertyValue("--zoar-space-unit"), "");
       Assert.equal(win.getComputedStyle(navBar).getPropertyValue("--zoar-chrome-stylesheet"), "");
     } finally {

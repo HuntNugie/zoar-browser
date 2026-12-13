@@ -1,0 +1,6 @@
+[DEFAULT]
+prefs = ["zoar.enabled=true"]
+support-files = ["flex-island-fixture.html"]
+
+["browser_zoar_flex_island.js"]
+https_first_disabled = true
