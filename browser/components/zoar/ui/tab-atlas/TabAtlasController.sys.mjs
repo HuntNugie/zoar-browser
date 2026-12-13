@@ -3,8 +3,54 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { TabAtlasView } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasView.sys.mjs";
+import { openAtlasEditor } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasEditing.sys.mjs";
+import { listenForAtlasDrag } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasDrag.sys.mjs";
 
 const FLUENT_RESOURCE = "browser/zoar.ftl";
+
+const INVALID_FEEDBACK = {
+  "folder-cycle": "cycle",
+  "protected-inbox": "inbox",
+  "metadata-pending": "pending",
+  "tab-unavailable": "target",
+  "invalid-target": "target",
+  "invalid-reorder-target": "target",
+  "cross-workspace-parent": "destination",
+  "cross-workspace-folder-move": "destination",
+  "invalid-name": "name",
+  "closed-window": "cancelled",
+};
+
+function showMutationResult(view, result) {
+  const { status, reason, metadataDurability, graphCommitted } = result;
+  let message;
+  switch (status) {
+    case "committed":
+    case "applied":
+      message = metadataDurability ? "native-save" : "saved";
+      break;
+    case "unchanged":
+      message = "unchanged";
+      break;
+    case "partial":
+      message = graphCommitted ? "graph-partial" : "partial";
+      break;
+    case "closed":
+      message = "cancelled";
+      break;
+    case "stale-revision":
+      message = "stale";
+      break;
+    default:
+      message = Object.hasOwn(INVALID_FEEDBACK, reason)
+        ? INVALID_FEEDBACK[reason]
+        : "failed";
+  }
+  view.showStatus(
+    "zoar-atlas-feedback-" + message,
+    !["committed", "applied", "unchanged", "closed"].includes(status)
+  );
+}
 
 export function canShowAtlas(snapshot) {
   return Boolean(
@@ -172,10 +218,12 @@ export class TabAtlasController {
       listen
     );
 
+    let ownedSelectPopup;
     const outside = event => {
       if (
         !panel.contains(event.target) &&
-        !this.#button.contains(event.target)
+        !this.#button.contains(event.target) &&
+        !ownedSelectPopup?.contains(event.target)
       ) {
         this.#close();
       }
@@ -185,7 +233,20 @@ export class TabAtlasController {
     doc.addEventListener(
       "popupshowing",
       event => {
-        if (event.target.localName !== "tooltip") {
+        if (
+          event.target.parentElement?.id === "ContentSelectDropdown" &&
+          doc.activeElement?.matches("select") &&
+          panel.contains(doc.activeElement)
+        ) {
+          ownedSelectPopup = event.target;
+          event.target.addEventListener(
+            "popuphidden",
+            () => {
+              ownedSelectPopup = null;
+            },
+            { once: true, signal }
+          );
+        } else if (event.target.localName !== "tooltip") {
           this.#close();
         }
       },
@@ -220,13 +281,24 @@ export class TabAtlasController {
         ) {
           event.preventDefault();
           event.stopPropagation();
-          this.#close("toggle");
+          if (scope.closeEditor) {
+            this.#cancelEditor(scope);
+          } else {
+            this.#close("toggle");
+          }
         }
       },
       listen
     );
     panel.addEventListener("click", this.#onClick, listen);
     panel.addEventListener("change", this.#onWorkspace, listen);
+    listenForAtlasDrag(
+      panel,
+      signal,
+      () => this.#commands.getSnapshot(),
+      (command, revision) => this.#execute(scope, command, revision),
+      (label, error) => view.showStatus(label, error)
+    );
 
     const unsubscribe = this.#commands.subscribe(() => {
       if (!scope.frame) {
@@ -261,6 +333,8 @@ export class TabAtlasController {
         return;
       }
       if (scope.workspaceId !== snapshot.selectedWorkspaceId) {
+        scope.closeEditor?.(false);
+        scope.closeEditor = null;
         scope.workspaceId = snapshot.selectedWorkspaceId;
         scope.folderId = null;
       }
@@ -282,7 +356,28 @@ export class TabAtlasController {
     }
     if (Object.hasOwn(target.dataset, "atlasClose")) {
       this.#close("toggle");
+    } else if (target.dataset.atlasEdit && !scope.busy) {
+      scope.closeEditor?.(false);
+      scope.view.clearError();
+      scope.closeEditor = openAtlasEditor(
+        scope.view,
+        target,
+        this.#commands.getSnapshot(),
+        scope.folderId,
+        (command, revision) => {
+          scope.closeEditor(true);
+          scope.closeEditor = null;
+          this.#execute(scope, command, revision);
+        },
+        () => this.#cancelEditor(scope),
+        scope.lifetime.signal
+      );
+      if (!scope.closeEditor) {
+        scope.view.showError("zoar-atlas-feedback-target");
+      }
     } else if (Object.hasOwn(target.dataset, "atlasFolder")) {
+      scope.closeEditor?.(false);
+      scope.closeEditor = null;
       scope.view.clearError();
       scope.folderId = target.dataset.atlasFolder || null;
       this.#render(scope, true);
@@ -295,27 +390,39 @@ export class TabAtlasController {
   };
 
   #onWorkspace = event => {
-    this.#execute(this.#scope, {
-      type: "workspace.select",
-      workspaceId: event.target.value,
-    });
+    if (event.target.matches(".zoar-atlas-workspace")) {
+      this.#execute(this.#scope, {
+        type: "workspace.select",
+        workspaceId: event.target.value,
+      });
+    }
   };
 
-  async #execute(scope, command) {
+  #cancelEditor(scope) {
+    scope.closeEditor?.(true);
+    scope.closeEditor = null;
+    scope.view.showStatus("zoar-atlas-feedback-cancelled");
+  }
+
+  async #execute(
+    scope,
+    command,
+    expectedRevision = this.#commands.getSnapshot()?.graphRevision
+  ) {
     if (!scope || scope.busy) {
       return;
     }
-    const expectedRevision = this.#commands.getSnapshot()?.graphRevision;
     const restoreContentFocus =
       command.type === "tab.select" &&
       scope.view.panel.contains(this.#document.activeElement);
     scope.busy = true;
     scope.view.clearError();
     try {
-      const { status } = await this.#commands.execute(
+      const result = await this.#commands.execute(
         { ...command, expectedRevision },
         scope.lifetime.signal
       );
+      const { status } = result;
       if (this.#scope !== scope) {
         return;
       }
@@ -323,12 +430,10 @@ export class TabAtlasController {
         this.#close(restoreContentFocus ? "content" : undefined);
         return;
       }
-      if (status !== "applied" && status !== "unchanged") {
-        scope.view.showError(
-          command.type === "tab.select"
-            ? "zoar-atlas-tab-error"
-            : "zoar-atlas-workspace-error"
-        );
+      if (command.type === "tab.select") {
+        scope.view.showError("zoar-atlas-tab-error");
+      } else {
+        showMutationResult(scope.view, result);
       }
       this.#render(scope);
     } catch (error) {
@@ -344,6 +449,7 @@ export class TabAtlasController {
       return;
     }
     this.#scope = null;
+    scope.closeEditor?.(false);
     scope.lifetime.abort();
     scope.view.destroy();
     this.#button.setAttribute("aria-expanded", "false");

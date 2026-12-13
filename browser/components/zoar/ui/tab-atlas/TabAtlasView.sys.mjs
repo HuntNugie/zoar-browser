@@ -13,7 +13,7 @@ const TAB_STATES = [
 ];
 const HTML_NS = "http://www.w3.org/1999/xhtml";
 
-function element(doc, tag, className, label) {
+export function element(doc, tag, className, label) {
   const node = doc.createElementNS(HTML_NS, tag);
   if (className) {
     node.className = className;
@@ -24,7 +24,7 @@ function element(doc, tag, className, label) {
   return node;
 }
 
-function button(doc, className, label) {
+export function button(doc, className, label) {
   const node = element(doc, "button", className, label);
   node.type = "button";
   return node;
@@ -165,6 +165,13 @@ export class TabAtlasView {
       "zoar-atlas-breadcrumbs",
       "zoar-atlas-breadcrumbs"
     );
+    const tools = element(doc, "div", "zoar-atlas-tools");
+    const newFolder = button(doc, "", "zoar-atlas-new-folder");
+    const workspaceActions = button(doc, "", "zoar-atlas-manage-workspace");
+    newFolder.dataset.atlasEdit = "new-folder";
+    workspaceActions.dataset.atlasEdit = "workspace";
+    tools.append(newFolder, workspaceActions);
+    this.editorHost = element(doc, "div", "zoar-atlas-editor-host");
     this.#folders = this.#addGroup("zoar-atlas-folders");
     this.#tabs = this.#addGroup("zoar-atlas-tabs");
     this.#unassigned = this.#addGroup("zoar-atlas-unassigned");
@@ -176,7 +183,7 @@ export class TabAtlasView {
     );
     this.#error = element(doc, "p", "zoar-atlas-error");
     this.#error.setAttribute("role", "status");
-    this.#scroll.prepend(this.#trail);
+    this.#scroll.prepend(this.#trail, tools, this.editorHost);
     this.#scroll.append(this.#empty);
     this.panel.append(header, this.#error, this.#scroll);
   }
@@ -196,6 +203,11 @@ export class TabAtlasView {
   }
 
   showError(label) {
+    this.showStatus(label, true);
+  }
+
+  showStatus(label, error = false) {
+    this.#error.toggleAttribute("data-atlas-error", error);
     this.#document.l10n.setAttributes(this.#error, label);
   }
 
@@ -289,22 +301,40 @@ export class TabAtlasView {
       items,
       row => row.persistentId ?? row.id,
       () => this.#createCard(isFolder),
-      (node, row) => {
+      (item, row) => {
+        const [node, action] = item.children;
         const content = node.lastElementChild;
         const title = content.firstElementChild;
         if (isFolder) {
           node.dataset.atlasFolder = row.id;
+          action.dataset.atlasEditId = row.id;
+          this.#document.l10n.setAttributes(action, "zoar-atlas-card-actions", {
+            name: row.name,
+          });
           setText(title, row.name);
           return;
         }
         node.dataset.atlasTab = row.persistentId ?? "";
         node.disabled = !row.persistentId || !row.membership;
+        node.draggable = !node.disabled;
+        action.hidden = node.disabled;
+        action.dataset.atlasEditId = row.persistentId ?? "";
         if (row.selected) {
           node.setAttribute("aria-current", "true");
         } else {
           node.removeAttribute("aria-current");
         }
         const location = displayLocation(row.url);
+        if (row.title || location) {
+          this.#document.l10n.setAttributes(action, "zoar-atlas-card-actions", {
+            name: row.title || location,
+          });
+        } else {
+          this.#document.l10n.setAttributes(
+            action,
+            "zoar-atlas-card-actions-generic"
+          );
+        }
         if (row.title || location) {
           title.removeAttribute("data-l10n-id");
           setText(title, row.title || location);
@@ -335,6 +365,7 @@ export class TabAtlasView {
   #createCard(isFolder) {
     const doc = this.#document;
     const card = button(doc, "zoar-atlas-card");
+    card.draggable = true;
     const icon = element(
       doc,
       "span",
@@ -353,6 +384,10 @@ export class TabAtlasView {
       content.append(element(doc, "bdi", "zoar-atlas-card-location"), badges);
     }
     card.append(icon, content);
-    return card;
+    const item = element(doc, "div", "zoar-atlas-item");
+    const action = button(doc, "zoar-atlas-card-action");
+    action.dataset.atlasEdit = isFolder ? "folder" : "tab";
+    item.append(card, action);
+    return item;
   }
 }

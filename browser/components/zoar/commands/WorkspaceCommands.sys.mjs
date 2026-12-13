@@ -72,6 +72,12 @@ const COMMAND_FIELDS = {
   "tab.unload": { tabId: readId },
 };
 
+const RELATIVE_TAB_ORDER = {
+  tabId: readId,
+  anchorId: readId,
+  before: readBoolean,
+};
+
 export function parseWorkspaceCommand(input) {
   if (
     !input ||
@@ -80,7 +86,11 @@ export function parseWorkspaceCommand(input) {
   ) {
     throw new WorkspaceGraphError("unknown-command");
   }
-  const fields = Object.entries(COMMAND_FIELDS[input.type]);
+  const fields = Object.entries(
+    input.type === "tab.reorder" && Object.hasOwn(input, "anchorId")
+      ? RELATIVE_TAB_ORDER
+      : COMMAND_FIELDS[input.type]
+  );
   if (
     Object.keys(input).length !== fields.length + 2 ||
     !Object.hasOwn(input, "type") ||

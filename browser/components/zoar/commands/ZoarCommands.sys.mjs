@@ -191,16 +191,16 @@ export class ZoarCommands {
           ? this.#selectWorkspace(scope, command, index)
           : this.#applyTabCommand(scope, command, index);
       }
-      return this.#applyGraphCommand(scope, command);
+      return this.#applyGraphCommand(scope, command, signal);
     });
     return operation.then(result => result.completion ?? result);
   }
 
-  async #applyGraphCommand(scope, command) {
+  async #applyGraphCommand(scope, command, signal) {
     let change;
     const result = await this.#repository.update(
       graph => {
-        if (scope.signal.aborted) {
+        if (scope.signal.aborted || signal?.aborted) {
           throw new WorkspaceGraphError("closed-window");
         }
         change = applyGraphCommand(graph, command, () =>
@@ -232,6 +232,9 @@ export class ZoarCommands {
   }
 
   #applyTabCommand(scope, command, index) {
+    if (command.type === "tab.reorder" && command.anchorId) {
+      return this.#reorderTabs(scope, command, index);
+    }
     const row = scope.registry
       .getSnapshot()
       .tabs.find(tab => tab.persistentId === command.tabId);
@@ -271,6 +274,83 @@ export class ZoarCommands {
       : this.#writeTab(scope, row, stored, raw);
     this.#refresh(undefined, false);
     return result;
+  }
+
+  #reorderTabs(scope, { tabId, anchorId, before }, index) {
+    const entries = scope.registry.getSnapshot().tabs.flatMap(row => {
+      const id = row.persistentId;
+      const stored = id && scope.session.readOwned(row.id, id);
+      return stored
+        ? [
+            {
+              id,
+              row,
+              stored,
+              membership: reconcileMembership(stored.value, index),
+            },
+          ]
+        : [];
+    });
+    const source = entries.find(entry => entry.id === tabId);
+    const anchor = entries.find(entry => entry.id === anchorId);
+    if (!source || !anchor) {
+      return outcome("invalid", { reason: "tab-unavailable" });
+    }
+    const { workspaceId, folderId } = source.membership;
+    const group = entries
+      .filter(
+        ({ membership }) =>
+          membership.workspaceId === workspaceId &&
+          membership.folderId === folderId
+      )
+      .sort((a, b) => a.membership.order - b.membership.order);
+    if (source === anchor || !group.includes(anchor)) {
+      return outcome("invalid", { reason: "invalid-reorder-target" });
+    }
+    if (group.some(entry => this.#pendingTabs.has(entry.id))) {
+      return outcome("invalid", { reason: "metadata-pending" });
+    }
+
+    const original = group.indexOf(source);
+    group.splice(original, 1);
+    const insertion = group.indexOf(anchor) + Number(!before);
+    if (original === insertion) {
+      return outcome("unchanged");
+    }
+    const lower = group[insertion - 1]?.membership.order ?? -1;
+    const upper = group[insertion]?.membership.order ?? Number.MAX_SAFE_INTEGER;
+    group.splice(insertion, 0, source);
+    // Old tabs may all have order zero. Use a spare rank when possible and
+    // only renumber the owning window's group if the gap is exhausted.
+    const updates =
+      upper - lower > 1
+        ? [[source, lower + 1]]
+        : group.map((entry, order) => [entry, order]);
+    let applied = 0;
+    let failed = 0;
+    for (const [{ id, row, stored, membership }, order] of updates) {
+      if (membership.order === order) {
+        continue;
+      }
+      const raw = serializeTabMetadata(id, {
+        ...stored.value,
+        ...membership,
+        order,
+      });
+      this.#failedTabs.delete(stored.lifetime);
+      const result = this.#writeTab(scope, row, stored, raw);
+      if (result.status === "applied") {
+        applied++;
+      } else {
+        failed++;
+      }
+    }
+    this.#refresh(undefined, false);
+    return outcome(failed ? "partial" : "applied", {
+      metadataApplied: applied,
+      failedMetadata: failed,
+      metadataDurability: applied ? "pending-native-save" : undefined,
+    });
   }
 
   #finishPending(id, reason) {
