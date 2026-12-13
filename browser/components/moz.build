@@ -79,6 +79,7 @@ DIRS += [
     "uitour",
     "urlbar",
     "webrtc",
+    "zoar",
 ]
 
 DIRS += ["build"]
