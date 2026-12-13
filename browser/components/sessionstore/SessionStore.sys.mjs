@@ -1968,12 +1968,15 @@ var SessionStoreInternal = {
         // `adoptedBy` will be set if the tab was closed because it is being
         // moved to a new window.
         if (aEvent.detail.adoptedBy) {
+          const copyPending = TAB_STATE_COPIES.get(target)?.pending;
           // An adoption announced by TabOpen can still fail before this point.
           this.moveCustomTabValue(target, aEvent.detail.adoptedBy);
-          this.onMoveToNewWindow(
-            target.linkedBrowser,
-            aEvent.detail.adoptedBy.linkedBrowser
-          );
+          if (!copyPending) {
+            this.onMoveToNewWindow(
+              target.linkedBrowser,
+              aEvent.detail.adoptedBy.linkedBrowser
+            );
+          }
         } else if (!aEvent.detail.skipSessionStore) {
           // `skipSessionStore` is set by tab close callers to indicate that we
           // shouldn't record the closed tab.
@@ -3189,39 +3192,32 @@ var SessionStoreInternal = {
       }
       return aEntry.children && aEntry.children.some(containsDomain, this);
     }
-    // remove all closed tabs containing a reference to the given domain
-    for (let ix in this._windows) {
+    const removeMatchingClosedTabs = winData => {
       let closedTabsLists = [
-        this._windows[ix]._closedTabs,
-        ...this._windows[ix].closedGroups.map(g => g.tabs),
+        winData._closedTabs,
+        ...winData.closedGroups.map(g => g.tabs),
       ];
-
       for (let closedTabs of closedTabsLists) {
         for (let i = closedTabs.length - 1; i >= 0; i--) {
           if (closedTabs[i].state.entries.some(containsDomain, this)) {
-            closedTabs.splice(i, 1);
-            this._closedObjectsChanged = true;
+            // Also discard pending final updates so the tab cannot reappear.
+            this.removeClosedTabData(winData, closedTabs, i);
           }
         }
       }
+    };
+
+    for (let ix in this._windows) {
+      removeMatchingClosedTabs(this._windows[ix]);
     }
     // remove all open & closed tabs containing a reference to the given
     // domain in closed windows
     for (let ix = this._closedWindows.length - 1; ix >= 0; ix--) {
-      let closedTabsLists = [
-        this._closedWindows[ix]._closedTabs,
-        ...this._closedWindows[ix].closedGroups.map(g => g.tabs),
-      ];
-      let openTabs = this._closedWindows[ix].tabs;
+      const winData = this._closedWindows[ix];
+      removeMatchingClosedTabs(winData);
+      let openTabs = winData.tabs;
       let openTabCount = openTabs.length;
 
-      for (let closedTabs of closedTabsLists) {
-        for (let i = closedTabs.length - 1; i >= 0; i--) {
-          if (closedTabs[i].state.entries.some(containsDomain, this)) {
-            closedTabs.splice(i, 1);
-          }
-        }
-      }
       for (let j = openTabs.length - 1; j >= 0; j--) {
         if (openTabs[j].entries.some(containsDomain, this)) {
           openTabs.splice(j, 1);
@@ -4212,7 +4208,8 @@ var SessionStoreInternal = {
     };
     let newTab = aWindow.gBrowser.addTrustedTab(null, tabOptions);
     const copyToken = Object.freeze({});
-    TAB_STATE_COPIES.set(newTab, { pending: true, copyToken });
+    const copy = { copyToken, target: new WeakRef(newTab), pending: true };
+    TAB_STATE_COPIES.set(newTab, copy);
 
     // Start the throbber to pretend we're doing something while actually
     // waiting for data from the frame script. This throbber is disabled
@@ -4233,12 +4230,17 @@ var SessionStoreInternal = {
     // Flush to get the latest tab state to duplicate.
     let browser = aTab.linkedBrowser;
     lazy.TabStateFlusher.flush(browser).then(() => {
-      // The new tab might have been closed in the meantime.
-      if (newTab.closing || !newTab.linkedBrowser) {
+      // A confirmed adoption can replace the original duplicate before flush.
+      const target = copy.target.deref();
+      if (
+        !target?.isConnected ||
+        target.closing ||
+        TAB_STATE_COPIES.get(target) !== copy
+      ) {
         return;
       }
 
-      let window = newTab.documentGlobal;
+      let window = target.documentGlobal;
 
       // The tab or its window might be gone.
       if (!window || !window.__SSi || window.closed) {
@@ -4259,11 +4261,10 @@ var SessionStoreInternal = {
       tabState.pinned = false;
 
       if (inBackground === false) {
-        aWindow.gBrowser.selectedTab = newTab;
+        window.gBrowser.selectedTab = target;
       }
 
-      // Restore the state into the new tab.
-      this.restoreTab(newTab, tabState, {
+      this.restoreTab(target, tabState, {
         restoreImmediately: aRestoreImmediately,
         copyToken,
       });
@@ -5093,7 +5094,10 @@ var SessionStoreInternal = {
       // as needed, from onTabAdd and onTabRemove.
     }
     const copy = TAB_STATE_COPIES.get(aFromTab);
-    if (copy && !copy.pending) {
+    if (copy) {
+      if (copy.pending) {
+        copy.target = new WeakRef(aToTab);
+      }
       TAB_STATE_COPIES.set(aToTab, copy);
     }
     TAB_STATE_COPIES.delete(aFromTab);
@@ -6537,6 +6541,10 @@ var SessionStoreInternal = {
     if (TAB_STATE_FOR_BROWSER.has(browser)) {
       this._log.warn("Must reset tab before calling restoreTab.");
       return;
+    }
+
+    if (TAB_STATE_COPIES.get(tab)?.pending && !options.copyToken) {
+      TAB_STATE_COPIES.delete(tab);
     }
 
     let loadArguments = options.loadArguments;

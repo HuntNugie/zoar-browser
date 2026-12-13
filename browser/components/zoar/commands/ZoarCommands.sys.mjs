@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { clearTimeout, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 import {
   applyGraphCommand,
   checkDestination,
@@ -25,10 +26,14 @@ function outcome(status, details) {
   return Object.freeze({ status, ...details });
 }
 
+const METADATA_RETRY_LIMIT = 3;
+const METADATA_RETRY_WINDOW_MS = 30_000;
+
 export class ZoarCommands {
   #repository;
   #scopes = new Set();
   #pendingTabs = new Map();
+  #failedTabs = new WeakMap();
   #scheduled = false;
   #closed = false;
   #tail = Promise.resolve();
@@ -88,7 +93,9 @@ export class ZoarCommands {
   shutdown() {
     this.#closed = true;
     this.#unsubscribeRepository();
-    this.#pendingTabs.clear();
+    for (const id of this.#pendingTabs.keys()) {
+      this.#finishPending(id, "profile-shutdown");
+    }
     for (const ref of this.#scopes) {
       const scope = ref.deref();
       if (scope) {
@@ -241,28 +248,68 @@ export class ZoarCommands {
       ...stored.value,
       ...membership,
     });
+    this.#failedTabs.delete(stored.lifetime);
     const pending = this.#pendingTabs.get(command.tabId);
     if (!pending && membershipMatches(stored.value, membership)) {
       return outcome("unchanged");
     }
-    const result = this.#writeTab(scope, row, stored.raw, raw);
+    this.#finishPending(command.tabId, pending && "superseded");
+    const result = membershipMatches(stored.value, membership)
+      ? outcome("unchanged")
+      : this.#writeTab(scope, row, stored, raw);
     this.#refresh(undefined, false);
     return result;
   }
 
-  #writeTab(scope, row, before, raw) {
+  #finishPending(id, reason) {
+    const pending = this.#pendingTabs.get(id);
+    if (pending) {
+      clearTimeout(pending.timer);
+      this.#pendingTabs.delete(id);
+      if (reason) {
+        console.warn("Zoar abandoned a pending tab metadata write", reason);
+      }
+    }
+  }
+
+  #abandonRetry(id, pending, reason) {
+    this.#failedTabs.set(pending.lifetime, pending.before);
+    this.#finishPending(id, reason);
+  }
+
+  #writeTab(scope, row, stored, raw) {
     if (this.#closed || scope.signal.aborted) {
       return outcome("closed");
     }
     try {
-      if (!scope.session.writeOwned(row.id, row.persistentId, before, raw)) {
+      if (
+        !scope.session.writeOwned(row.id, row.persistentId, stored.raw, raw)
+      ) {
         return outcome("invalid", { reason: "tab-unavailable" });
       }
     } catch {
-      this.#pendingTabs.set(row.persistentId, { before, raw });
+      const id = row.persistentId;
+      let pending = this.#pendingTabs.get(id);
+      if (!pending) {
+        pending = {
+          before: stored.raw,
+          raw,
+          lifetime: stored.lifetime,
+          attempts: 0,
+          timer: setTimeout(() => {
+            this.#abandonRetry(id, pending, "retry-window-elapsed");
+            this.#schedule();
+          }, METADATA_RETRY_WINDOW_MS),
+        };
+        this.#pendingTabs.set(id, pending);
+      }
+      pending.raw = raw;
+      if (++pending.attempts === METADATA_RETRY_LIMIT) {
+        this.#abandonRetry(id, pending, "retry-limit");
+      }
       return outcome("partial", { reason: "metadata-write-failed" });
     }
-    this.#pendingTabs.delete(row.persistentId);
+    this.#finishPending(row.persistentId);
     return outcome("applied", { metadataDurability: "pending-native-save" });
   }
 
@@ -317,7 +364,11 @@ export class ZoarCommands {
     const index = authoritative(graphSnapshot)
       ? indexGraph(graphSnapshot.graph)
       : null;
-    const seen = new Set();
+    for (const [id, pending] of this.#pendingTabs) {
+      if (pending.lifetime.closed) {
+        this.#finishPending(id, "tab-closed");
+      }
+    }
     for (const ref of this.#scopes) {
       const scope = ref.deref();
       if (!scope || scope.signal.aborted) {
@@ -325,34 +376,18 @@ export class ZoarCommands {
         continue;
       }
       try {
-        this.#refreshWindow(
-          scope,
-          graphSnapshot,
-          index,
-          rehome,
-          retry,
-          seen,
-          report
-        );
+        this.#refreshWindow(scope, graphSnapshot, index, rehome, retry, report);
       } catch {
         console.error("Zoar workspace projection could not be refreshed");
         report.failed++;
       }
     }
-    for (const id of this.#pendingTabs.keys()) {
-      if (!seen.has(id)) {
-        this.#pendingTabs.delete(id);
-      }
-    }
     return Object.freeze(report);
   }
 
-  #refreshWindow(scope, graphSnapshot, index, rehome, retry, seen, report) {
+  #refreshWindow(scope, graphSnapshot, index, rehome, retry, report) {
     const native = scope.registry.getSnapshot();
     const tabs = native.tabs.map(row => {
-      if (row.persistentId) {
-        seen.add(row.persistentId);
-      }
       const membership =
         index && row.persistentId
           ? this.#refreshTab(scope, row, index, rehome, retry, report)
@@ -406,16 +441,27 @@ export class ZoarCommands {
       return null;
     }
     let pending = this.#pendingTabs.get(row.persistentId);
-    if (
-      pending &&
-      pending.before !== stored.raw &&
-      pending.raw !== stored.raw
-    ) {
-      this.#pendingTabs.delete(row.persistentId);
+    if (pending && pending.lifetime !== stored.lifetime) {
+      this.#finishPending(row.persistentId, "tab-owner-replaced");
+      pending = null;
+    } else if (pending?.raw === stored.raw) {
+      this.#finishPending(row.persistentId);
+      pending = null;
+    } else if (pending && pending.before !== stored.raw) {
+      this.#finishPending(row.persistentId, "newer-metadata");
       pending = null;
     }
     const membership = reconcileMembership(stored.value, index, rehome);
-    if (retry && (pending || !membershipMatches(stored.value, membership))) {
+    const failed = this.#failedTabs.get(stored.lifetime) === stored.raw;
+    if (!failed || rehome) {
+      this.#failedTabs.delete(stored.lifetime);
+    }
+    if (retry && failed && !rehome) {
+      report.failed++;
+    } else if (
+      retry &&
+      (pending || !membershipMatches(stored.value, membership))
+    ) {
       const desired = pending
         ? reconcileMembership(JSON.parse(pending.raw), index, rehome)
         : membership;
@@ -423,7 +469,7 @@ export class ZoarCommands {
         ...stored.value,
         ...desired,
       });
-      const result = this.#writeTab(scope, row, stored.raw, raw);
+      const result = this.#writeTab(scope, row, stored, raw);
       if (result.status === "applied") {
         report.applied++;
         return Object.freeze({

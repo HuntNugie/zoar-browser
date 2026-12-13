@@ -103,3 +103,29 @@ add_task(async function test_native_custom_values_adopt_when_zoar_is_disabled() 
     await BrowserTestUtils.closeWindow(target);
   }
 });
+
+add_task(async function test_pending_native_copy_adopted_with_zoar_disabled() {
+  const first = await BrowserTestUtils.openNewBrowserWindow();
+  const second = await BrowserTestUtils.openNewBrowserWindow();
+  try {
+    const tab = await BrowserTestUtils.openNewForegroundTab(
+      first.gBrowser,
+      "data:text/plain,Native%20copy"
+    );
+    const key = "test.native-copy";
+    SessionStore.setCustomTabValue(tab, key, "native copy data");
+    const anchor = second.gBrowser.selectedTab;
+    const copy = SessionStore.duplicateTab(first, tab, 0, false, true);
+    const adopted = second.gBrowser.adoptTab(copy, { tabIndex: 1 });
+    Assert.ok(adopted);
+    await TestUtils.waitForCondition(
+      () => SessionStore.getCustomTabValue(adopted, key) === "native copy data"
+    );
+    Assert.equal(second.gBrowser.selectedTab, anchor);
+    Assert.equal(SessionStore.getCustomTabValue(adopted, "zoar.tab.v1"), "");
+    Assert.equal(SessionStore.getCustomTabValue(tab, key), "native copy data");
+  } finally {
+    await BrowserTestUtils.closeWindow(first);
+    await BrowserTestUtils.closeWindow(second);
+  }
+});

@@ -81,6 +81,9 @@ export class FirefoxTabAdapter {
   }
 
   handleEvent(event) {
+    if (event.type === "TabClose") {
+      this.#identity.close(event.target, event.detail?.adoptedBy);
+    }
     if (event.type === "TabSelect" && event.target.linkedPanel) {
       const preparation = this.#preparing.get(event.target.linkedBrowser);
       if (preparation) {
@@ -390,6 +393,7 @@ export class FirefoxTabAdapter {
     this.#browser.removeTabsProgressListener(this);
     this.#unsubscribeIdentity?.();
     for (const tab of this.#tabs.values()) {
+      this.#identity.close(tab);
       this.#identity.release(tab);
     }
     this.#unsubscribeIdentity = null;

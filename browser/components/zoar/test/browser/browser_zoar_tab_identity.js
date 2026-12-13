@@ -8,6 +8,9 @@ const { HttpServer } = ChromeUtils.importESModule(
 const { SessionStore } = ChromeUtils.importESModule(
   "resource:///modules/sessionstore/SessionStore.sys.mjs"
 );
+const { TabStateFlusher } = ChromeUtils.importESModule(
+  "resource:///modules/sessionstore/TabStateFlusher.sys.mjs"
+);
 const { sinon } = ChromeUtils.importESModule(
   "resource://testing-common/Sinon.sys.mjs"
 );
@@ -315,6 +318,80 @@ add_task(async function test_adoption_and_failed_swap() {
     unsubB();
     await closeWindow(first);
     await closeWindow(second);
+  }
+});
+
+add_task(async function test_adoption_and_close_during_native_duplicate() {
+  const first = await openWindow();
+  const second = await openWindow();
+  const source = await BrowserTestUtils.openNewForegroundTab(
+    first.gBrowser,
+    fixture + "/duplicate"
+  );
+  const original = await waitForId(first, source);
+  const key = "test.pending-native-copy";
+  SessionStore.setCustomTabValue(source, key, "ordinary custom value");
+  const browser = source.linkedBrowser;
+  await TabStateFlusher.flush(browser);
+  const anchor = second.gBrowser.selectedTab;
+  try {
+    const toClose = SessionStore.duplicateTab(first, source, 0, false, true);
+    first.gBrowser.removeTab(toClose);
+    const toReplace = SessionStore.duplicateTab(first, source, 0, false, true);
+    SessionStore.setTabState(
+      toReplace,
+      JSON.stringify({
+        entries: [{ url: fixture + "/two" }],
+        extData: { [key]: "newer restore" },
+      })
+    );
+    const toMove = SessionStore.duplicateTab(first, source, 0, false, true);
+    Assert.equal(SessionStore.getCustomTabValueStatus(toMove), null);
+    const moved = second.gBrowser.adoptTab(toMove, { tabIndex: 1 });
+    Assert.ok(moved, "Firefox accepted a pending duplicate in another window");
+    const movedAgain = first.gBrowser.adoptTab(moved, { tabIndex: 1 });
+    Assert.ok(movedAgain, "Firefox accepted a second adoption before flush");
+    Assert.equal(SessionStore.getCustomTabValueStatus(movedAgain), null);
+    const closingWindow = SessionStore.duplicateTab(
+      second,
+      source,
+      0,
+      false,
+      true
+    );
+    Assert.equal(SessionStore.getCustomTabValueStatus(closingWindow), null);
+    Assert.equal(second.gBrowser.selectedTab, anchor);
+    await closeWindow(second);
+    await TestUtils.waitForCondition(
+      () =>
+        SessionStore.getCustomTabValue(movedAgain, key) ===
+        "ordinary custom value",
+      "The native history copy finished on the current tab"
+    );
+    Assert.equal(first.gBrowser.selectedTab, source);
+    Assert.notEqual(
+      (await waitForId(first, movedAgain)).persistentId,
+      original.persistentId
+    );
+    Assert.equal(
+      (await waitForId(first, source)).persistentId,
+      original.persistentId
+    );
+    Assert.ok(!first.gBrowser.openTabs.includes(toClose));
+    Assert.equal(
+      SessionStore.getCustomTabValue(toReplace, key),
+      "newer restore"
+    );
+    Assert.equal(
+      JSON.parse(SessionStore.getTabState(toReplace)).entries.at(-1).url,
+      fixture + "/two",
+      "A late duplicate cannot overwrite the replacement state"
+    );
+    const state = JSON.parse(SessionStore.getTabState(movedAgain));
+    Assert.equal(state.entries.at(-1).url, fixture + "/duplicate");
+  } finally {
+    await closeWindow(second);
+    await closeWindow(first);
   }
 });
 

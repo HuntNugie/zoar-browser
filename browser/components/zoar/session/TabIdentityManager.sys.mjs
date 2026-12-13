@@ -11,6 +11,7 @@ export class TabIdentityManager {
   #session;
   #owners = new Map();
   #records = new WeakMap();
+  #lifetimes = new WeakMap();
   #handledCopies = new WeakSet();
   #listeners = new Set();
 
@@ -117,6 +118,18 @@ export class TabIdentityManager {
     }
   }
 
+  close(tab, adoptedBy) {
+    const lifetime = this.#lifetimes.get(tab);
+    if (lifetime) {
+      if (adoptedBy) {
+        this.#lifetimes.set(adoptedBy, lifetime);
+      } else {
+        lifetime.closed = true;
+      }
+      this.#lifetimes.delete(tab);
+    }
+  }
+
   readOwned(tab, id) {
     if (this.#owners.get(id) !== tab) {
       return null;
@@ -129,9 +142,15 @@ export class TabIdentityManager {
       return null;
     }
     const metadata = parseTabMetadata(state.raw);
-    return metadata.status === "valid" && metadata.id === id
-      ? { raw: state.raw, value: metadata.value }
-      : null;
+    if (metadata.status !== "valid" || metadata.id !== id) {
+      return null;
+    }
+    let lifetime = this.#lifetimes.get(tab);
+    if (!lifetime) {
+      lifetime = { closed: false };
+      this.#lifetimes.set(tab, lifetime);
+    }
+    return { raw: state.raw, value: metadata.value, lifetime };
   }
 
   writeOwned(tab, id, expectedRaw, raw) {

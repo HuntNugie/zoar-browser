@@ -482,6 +482,110 @@ add_task(async function test_serialization_and_cross_store_failures() {
 });
 
 add_task(
+  async function test_failed_tab_write_across_adoption_and_owner_conflicts() {
+    const first = await openDomainWindow();
+    const second = await openDomainWindow();
+    const source = await readyFacade(first);
+    const destination = await readyFacade(second);
+    const tab = await BrowserTestUtils.openNewForegroundTab(
+      first.gBrowser,
+      fixture + "/normal"
+    );
+    const { id } = await waitForMembership(tab);
+    const nativeWrite = FirefoxSessionAdapter.prototype.write;
+    const nativeRead = FirefoxSessionAdapter.prototype.read;
+    let moved;
+    let fail = true;
+    let hideOwner = true;
+    let writes = 0;
+    const read = sinon
+      .stub(FirefoxSessionAdapter.prototype, "read")
+      .callsFake(function (candidate) {
+        if (
+          hideOwner &&
+          candidate.documentGlobal === second &&
+          metadata(candidate)?.id === id
+        ) {
+          return null;
+        }
+        return nativeRead.call(this, candidate);
+      });
+    const write = sinon
+      .stub(FirefoxSessionAdapter.prototype, "write")
+      .callsFake(function (candidate, raw) {
+        if (JSON.parse(raw).id === id) {
+          writes++;
+          if (fail) {
+            throw new Error("Injected SessionStore setter failure");
+          }
+        }
+        return nativeWrite.call(this, candidate, raw);
+      });
+    const setFavorite = (facade, favorite) =>
+      run(facade, "tab.setFavorite", { tabId: id, favorite });
+    try {
+      Assert.equal((await setFavorite(source, true)).status, "partial");
+      moved = second.gBrowser.adoptTab(tab, { tabIndex: 1 });
+      Assert.ok(moved);
+      await TestUtils.waitForCondition(
+        () =>
+          [source, destination].every(
+            facade =>
+              !facade.getSnapshot().tabs.some(row => row.persistentId === id)
+          ),
+        "Neither window projects the owner during native metadata readiness gap"
+      );
+      await destination.reconcile();
+      fail = false;
+      hideOwner = false;
+      second.dispatchEvent(new second.Event("SSWindowStateReady"));
+      await waitForMembership(moved, value => value?.favorite);
+      Assert.equal(metadata(moved).id, id);
+      Assert.equal(
+        writes,
+        2,
+        "One initial attempt and one current-owner retry"
+      );
+
+      fail = true;
+      Assert.equal((await setFavorite(destination, false)).status, "partial");
+      const later = { ...metadata(moved), order: 41 };
+      SessionStore.setCustomTabValue(moved, TAB_KEY, JSON.stringify(later));
+      await destination.reconcile();
+      Assert.deepEqual(metadata(moved), later, "Newer native metadata wins");
+
+      const start = writes;
+      Assert.equal((await setFavorite(destination, false)).status, "partial");
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await destination.reconcile();
+      }
+      Assert.equal(
+        writes - start,
+        3,
+        "The retry budget includes the first failure"
+      );
+      Assert.equal((await setFavorite(destination, false)).status, "partial");
+      fail = false;
+      second.gBrowser.removeTab(moved);
+      await destination.reconcile();
+      const reopened = SessionStore.undoCloseTab(second, 0);
+      Assert.ok(reopened, "The native closed tab remains available for undo");
+      await waitForMembership(reopened, value => value?.id === id);
+      Assert.equal(
+        metadata(reopened).favorite,
+        true,
+        "Undo never replays the closed tab's intent"
+      );
+    } finally {
+      read.restore();
+      write.restore();
+      await closeDomainWindow(second);
+      await closeDomainWindow(first);
+    }
+  }
+);
+
+add_task(
   async function test_native_duplicate_adoption_undo_preserve_membership_rules() {
     const win = await openDomainWindow();
     const other = await openDomainWindow();
