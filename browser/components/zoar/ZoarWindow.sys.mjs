@@ -91,7 +91,10 @@ export class ZoarWindowLifecycle {
           !lazy.PrivateBrowsingUtils.isWindowPrivate(window)
         ) {
           state.tabRegistry = new TabRegistry(
-            new FirefoxTabAdapter(window.gBrowser),
+            new FirefoxTabAdapter(
+              window.gBrowser,
+              this.#profile.tabIdentityManager
+            ),
             signal
           );
         }

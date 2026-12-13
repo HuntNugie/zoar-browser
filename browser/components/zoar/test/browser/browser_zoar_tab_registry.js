@@ -88,6 +88,7 @@ add_task(async function test_native_enumeration_commands_and_metadata() {
     "hidden",
     "id",
     "pending",
+    "persistentId",
     "pinned",
     "residency",
     "selected",

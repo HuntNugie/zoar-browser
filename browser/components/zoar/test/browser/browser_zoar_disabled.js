@@ -8,6 +8,9 @@ const { ZoarProfile } = ChromeUtils.importESModule(
 const { ZoarWindow } = ChromeUtils.importESModule(
   "moz-src:///browser/components/zoar/ZoarWindow.sys.mjs"
 );
+const { SessionStore } = ChromeUtils.importESModule(
+  "resource:///modules/sessionstore/SessionStore.sys.mjs"
+);
 
 add_task(async function test_zoar_is_inactive_on_default_startup() {
   Assert.equal(
@@ -24,11 +27,24 @@ add_task(async function test_zoar_is_inactive_on_default_startup() {
     Assert.ok(win.gBrowserInit.delayedStartupFinished);
     Assert.equal(ZoarWindow.getPhase(win), null, "No active Zoar window");
     Assert.equal(ZoarWindow.getTabRegistry(win), null, "No active tab registry");
+    Assert.equal(
+      SessionStore.getCustomTabValue(win.gBrowser.selectedTab, "zoar.tab.v1"),
+      "",
+      "Default-off does not write a tab identity"
+    );
     Assert.ok(!ZoarProfile.initialized, "No active Zoar profile observer");
     Assert.equal(ZoarProfile.signal, null, "No Zoar profile lifetime was created");
     await BrowserTestUtils.withNewTab(
       { gBrowser: win.gBrowser, url: "data:text/plain,Native%20Firefox" },
       browser => {
+        Assert.equal(
+          SessionStore.getCustomTabValue(
+            win.gBrowser.getTabForBrowser(browser),
+            "zoar.tab.v1"
+          ),
+          "",
+          "New tabs also have no Zoar metadata"
+        );
         Assert.equal(browser.currentURI.spec, "data:text/plain,Native%20Firefox");
         Assert.ok(!win.gURLBar.inputField.hidden, "The native address bar is present");
       }

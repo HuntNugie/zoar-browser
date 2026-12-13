@@ -3,6 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { ZoarFeatureFlags } from "moz-src:///browser/components/zoar/ZoarFeatureFlags.sys.mjs";
+import { FirefoxSessionAdapter } from "moz-src:///browser/components/zoar/adapters/firefox/FirefoxSessionAdapter.sys.mjs";
+import { TabIdentityManager } from "moz-src:///browser/components/zoar/session/TabIdentityManager.sys.mjs";
 
 export const ZoarStartup = Object.freeze({
   id: "zoar-startup",
@@ -16,6 +18,7 @@ export class ZoarProfileLifecycle {
   #featureFlags;
   #shutdown = false;
   #lifetime = null;
+  #tabIdentityManager = null;
 
   constructor(observers = null, featureFlags = ZoarFeatureFlags) {
     this.#observers = observers;
@@ -28,6 +31,15 @@ export class ZoarProfileLifecycle {
 
   get initialized() {
     return this.#lifetime !== null && !this.#shutdown;
+  }
+
+  get tabIdentityManager() {
+    if (!this.initialized) {
+      return null;
+    }
+    return (this.#tabIdentityManager ??= new TabIdentityManager(
+      new FirefoxSessionAdapter()
+    ));
   }
 
   ensureInitialized() {
@@ -56,6 +68,7 @@ export class ZoarProfileLifecycle {
     this.#shutdown = true;
     if (this.#lifetime) {
       this.#lifetime.abort();
+      this.#tabIdentityManager = null;
       this.#observers.removeObserver(this, PROFILE_SHUTDOWN_TOPIC);
     }
   }

@@ -23,6 +23,8 @@ const TAB_EVENTS = [
   "SSTabRestored",
 ];
 
+const WINDOW_EVENTS = ["SSWindowStateReady", "SSWindowRestored"];
+
 let nextTabId = 0;
 
 function parseOpenURI(url) {
@@ -48,9 +50,12 @@ export class FirefoxTabAdapter {
   #ids = new WeakMap();
   #tabs = new Map();
   #onChange = null;
+  #identity;
+  #unsubscribeIdentity;
 
-  constructor(browser) {
+  constructor(browser, identity) {
     this.#browser = browser;
+    this.#identity = identity;
   }
 
   start(onChange) {
@@ -58,15 +63,15 @@ export class FirefoxTabAdapter {
     for (const type of TAB_EVENTS) {
       this.#browser.tabContainer.addEventListener(type, this);
     }
+    const window = this.#browser.tabContainer.ownerDocument.defaultView;
+    for (const type of WINDOW_EVENTS) {
+      window.addEventListener(type, this);
+    }
     this.#browser.addTabsProgressListener(this);
+    this.#unsubscribeIdentity = this.#identity.subscribe(onChange);
   }
 
-  handleEvent(event) {
-    if (event.type === "TabClose") {
-      const tab = event.target;
-      this.#tabs.delete(this.#ids.get(tab));
-      this.#ids.delete(tab);
-    }
+  handleEvent() {
     this.#onChange?.();
   }
 
@@ -106,6 +111,7 @@ export class FirefoxTabAdapter {
       live.set(id, tab);
       rows.push({
         id,
+        persistentId: this.#identity.resolve(tab),
         url: url || "about:blank",
         title,
         selected: tab === selectedTab,
@@ -119,6 +125,7 @@ export class FirefoxTabAdapter {
     for (const [id, tab] of this.#tabs) {
       if (!live.has(id)) {
         this.#ids.delete(tab);
+        this.#identity.release(tab);
       }
     }
     this.#tabs = live;
@@ -204,7 +211,17 @@ export class FirefoxTabAdapter {
     for (const type of TAB_EVENTS) {
       this.#browser.tabContainer.removeEventListener(type, this);
     }
+    const window = this.#browser.tabContainer.ownerDocument.defaultView;
+    for (const type of WINDOW_EVENTS) {
+      window.removeEventListener(type, this);
+    }
     this.#browser.removeTabsProgressListener(this);
+    this.#unsubscribeIdentity?.();
+    for (const tab of this.#tabs.values()) {
+      this.#identity.release(tab);
+    }
+    this.#unsubscribeIdentity = null;
+    this.#identity = null;
     this.#onChange = null;
     this.#browser = null;
     this.#tabs.clear();

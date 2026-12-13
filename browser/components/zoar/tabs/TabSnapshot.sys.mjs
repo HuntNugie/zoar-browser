@@ -6,9 +6,14 @@ export function reconcileTabSnapshot(previous, tabs) {
   if (
     previous &&
     previous.tabs.length === tabs.length &&
-    tabs.every((tab, index) =>
-      Object.keys(tab).every(key => tab[key] === previous.tabs[index][key])
-    )
+    tabs.every((tab, index) => {
+      const old = previous.tabs[index];
+      const keys = Object.keys(tab);
+      return (
+        keys.length === Object.keys(old).length &&
+        keys.every(key => Object.hasOwn(old, key) && tab[key] === old[key])
+      );
+    })
   ) {
     return previous;
   }

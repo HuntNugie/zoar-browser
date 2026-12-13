@@ -9,6 +9,7 @@ const PERSIST_SESSIONS = Services.prefs.getBoolPref(
   "browser.sessionstore.persist_closed_tabs_between_sessions"
 );
 const TAB_CUSTOM_VALUES = new WeakMap();
+const TAB_STATE_COPIES = new WeakMap();
 const TAB_LAZY_STATES = new WeakMap();
 const TAB_STATE_NEEDS_RESTORE = 1;
 const TAB_STATE_RESTORING = 2;
@@ -669,6 +670,10 @@ export var SessionStore = {
 
   getCustomTabValue(aTab, aKey) {
     return SessionStoreInternal.getCustomTabValue(aTab, aKey);
+  },
+
+  getCustomTabValueStatus(aTab) {
+    return SessionStoreInternal.getCustomTabValueStatus(aTab);
   },
 
   setCustomTabValue(aTab, aKey, aStringValue) {
@@ -1955,9 +1960,6 @@ var SessionStoreInternal = {
     switch (aEvent.type) {
       case "TabOpen":
         this.onTabAdd(win);
-        if (aEvent.detail.adoptedTab) {
-          this.moveCustomTabValue(aEvent.detail.adoptedTab, target);
-        }
         break;
       case "TabBrowserInserted":
         this.onTabBrowserInserted(win, target);
@@ -1966,6 +1968,7 @@ var SessionStoreInternal = {
         // `adoptedBy` will be set if the tab was closed because it is being
         // moved to a new window.
         if (aEvent.detail.adoptedBy) {
+          // An adoption announced by TabOpen can still fail before this point.
           this.moveCustomTabValue(target, aEvent.detail.adoptedBy);
           this.onMoveToNewWindow(
             target.linkedBrowser,
@@ -4208,6 +4211,8 @@ var SessionStoreInternal = {
       tabGroup: aTab.group,
     };
     let newTab = aWindow.gBrowser.addTrustedTab(null, tabOptions);
+    const copyToken = Object.freeze({});
+    TAB_STATE_COPIES.set(newTab, { pending: true, copyToken });
 
     // Start the throbber to pretend we're doing something while actually
     // waiting for data from the frame script. This throbber is disabled
@@ -4260,6 +4265,7 @@ var SessionStoreInternal = {
       // Restore the state into the new tab.
       this.restoreTab(newTab, tabState, {
         restoreImmediately: aRestoreImmediately,
+        copyToken,
       });
     });
 
@@ -5038,6 +5044,22 @@ var SessionStoreInternal = {
     return (TAB_CUSTOM_VALUES.get(aTab) || {})[aKey] || "";
   },
 
+  // A null result means a native restore can still replace custom values.
+  getCustomTabValueStatus(aTab) {
+    const window = aTab.documentGlobal;
+    const copy = TAB_STATE_COPIES.get(aTab);
+    if (
+      !window?.__SSi ||
+      !this._windows[window.__SSi] ||
+      !this._isWindowLoaded(window) ||
+      this._windowBusyStates.get(window) > 0 ||
+      copy?.pending
+    ) {
+      return null;
+    }
+    return { copyToken: copy?.copyToken ?? null };
+  },
+
   setCustomTabValue(aTab, aKey, aStringValue) {
     if (typeof aStringValue != "string") {
       throw new TypeError("setCustomTabValue only accepts string values");
@@ -5070,6 +5092,11 @@ var SessionStoreInternal = {
       // of moveCustomTabValue already call saveStateDelayed for both windows
       // as needed, from onTabAdd and onTabRemove.
     }
+    const copy = TAB_STATE_COPIES.get(aFromTab);
+    if (copy && !copy.pending) {
+      TAB_STATE_COPIES.set(aToTab, copy);
+    }
+    TAB_STATE_COPIES.delete(aFromTab);
   },
 
   /**
@@ -6701,6 +6728,9 @@ var SessionStoreInternal = {
     // while we wait for the messages to be processed.
     this.updateTabLabelAndIcon(tab, tabData);
 
+    if (options.copyToken) {
+      TAB_STATE_COPIES.set(tab, { pending: false, copyToken: options.copyToken });
+    }
     // Decrease the busy state counter after we're done.
     this._setWindowStateReady(window);
   },

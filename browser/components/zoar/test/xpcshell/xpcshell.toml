@@ -2,3 +2,5 @@
 firefox-appdir = "browser"
 
 ["test_zoar_feature_flags.js"]
+
+["test_zoar_tab_metadata.js"]
