@@ -11,24 +11,20 @@
 
     > #urlbar {
       --zoar-flex-island-stylesheet: mounted;
-      --urlbar-background-background-color: var(--zoar-flex-island-surface);
-
-      &[focused]:not([open]) {
-        --focus-outline-color: var(--zoar-focus-color);
-        --urlbar-background-background-color-focused: var(--zoar-flex-island-surface);
-
-        &[usertyping] {
-          --urlbar-background-background-color-focused: var(--zoar-flex-island-edit-surface);
-        }
-      }
 
       &:not([open], [breakout-extend]) {
+        color-scheme: dark;
+        --toolbar-field-text-color: var(--zoar-flex-island-ink);
+        --toolbar-field-text-color-focus: var(--zoar-flex-island-ink);
+        --urlbar-background-background-color: var(--zoar-flex-island-surface);
+        --urlbar-background-background-color-focused: var(--zoar-flex-island-surface);
+        --focus-outline-color: var(--zoar-color-primary);
         --urlbar-background-border: 1px solid var(--zoar-flex-island-border);
         --urlbar-background-border-radius: min(var(--zoar-flex-island-radius), calc(var(--urlbar-min-height) / 2));
-        --urlbar-background-outline-focused: var(--zoar-focus-width) solid var(--zoar-focus-color);
+        --urlbar-background-outline-focused: var(--zoar-focus-width) solid var(--zoar-color-primary);
 
-        > .urlbar-background {
-          transition: background-color var(--zoar-motion-standard);
+        &[focused][usertyping] {
+          --urlbar-background-border: 1px solid var(--zoar-color-primary);
         }
       }
     }

@@ -2,6 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import {
+  TabAtlasController,
+  canShowAtlas,
+} from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasController.sys.mjs";
+
 const MARKER = "data-zoar-chrome";
 const THEME_PREF = "extensions.activeThemeID";
 const DEFAULT_THEME = "default-theme@mozilla.org";
@@ -14,6 +19,7 @@ const STYLESHEETS = [
   "chrome://browser/content/zoar/tokens.css",
   "chrome://browser/content/zoar/chrome.css",
   "chrome://browser/content/zoar/flex-island.css",
+  "chrome://browser/content/zoar/tab-atlas.css",
 ];
 const SUSPEND_ATTRIBUTES = [
   "customizing",
@@ -28,6 +34,8 @@ export class ZoarChromeController {
   #toolbox;
   #navBar;
   #repository;
+  #commands;
+  #atlas;
   #signal;
   #accessibilityColors;
   #running = false;
@@ -36,10 +44,11 @@ export class ZoarChromeController {
   #sheets = [];
   #cleanup = [];
 
-  constructor(window, repository, signal) {
+  constructor(window, repository, signal, commands) {
     this.#window = window;
     this.#repository = repository;
     this.#signal = signal;
+    this.#commands = commands;
   }
 
   start() {
@@ -96,6 +105,9 @@ export class ZoarChromeController {
         Services.prefs.removeObserver(THEME_PREF, this.#update)
       );
       this.#cleanup.push(this.#repository.subscribe(this.#update));
+      if (this.#commands) {
+        this.#cleanup.push(this.#commands.subscribe(this.#updateAtlas));
+      }
       this.#update();
     } catch (error) {
       this.#fallback(error);
@@ -161,9 +173,40 @@ export class ZoarChromeController {
     ) {
       throw new Error("Zoar chrome styles could not be applied");
     }
+    this.#updateAtlas();
   }
 
+  #updateAtlas = () => {
+    if (!this.#marked || !this.#commands) {
+      return;
+    }
+    try {
+      if (!canShowAtlas(this.#commands.getSnapshot())) {
+        this.#atlas?.destroy();
+        this.#atlas = null;
+      } else if (!this.#atlas) {
+        this.#atlas = new TabAtlasController(
+          this.#window,
+          this.#navBar,
+          this.#commands,
+          error => this.#fallback(error)
+        );
+        this.#atlas.mount();
+      }
+    } catch (error) {
+      this.#fallback(error);
+    }
+  };
+
   #unmount() {
+    if (this.#atlas) {
+      try {
+        this.#atlas.destroy();
+      } catch (error) {
+        console.warn("Zoar could not release the Tab Atlas", error);
+      }
+      this.#atlas = null;
+    }
     if (this.#marked) {
       this.#toolbox.removeAttribute(MARKER);
       this.#marked = false;

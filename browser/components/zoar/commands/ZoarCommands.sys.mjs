@@ -73,7 +73,7 @@ export class ZoarCommands {
     this.#schedule();
     return Object.freeze({
       getSnapshot: () => scope.snapshot,
-      execute: command => this.#execute(scope, command),
+      execute: (command, signal) => this.#execute(scope, command, signal),
       reconcile: () =>
         this.#enqueue(() =>
           signal.aborted ? outcome("closed") : this.#refresh()
@@ -131,7 +131,7 @@ export class ZoarCommands {
     });
   };
 
-  #execute(scope, input) {
+  #execute(scope, input, signal) {
     let command;
     try {
       command = parseWorkspaceCommand(input);
@@ -141,7 +141,7 @@ export class ZoarCommands {
       );
     }
     const operation = this.#enqueue(() => {
-      if (scope.signal.aborted) {
+      if (scope.signal.aborted || signal?.aborted) {
         return outcome("closed");
       }
       const snapshot = this.#repository.getSnapshot();
@@ -150,6 +150,18 @@ export class ZoarCommands {
       }
       if (snapshot.revision !== command.expectedRevision) {
         return outcome("stale-revision", { revision: snapshot.revision });
+      }
+      if (command.type === "tab.select") {
+        if (!authoritative(snapshot)) {
+          return outcome(snapshot.health);
+        }
+        const row = scope.registry
+          .getSnapshot()
+          .tabs.find(tab => tab.persistentId === command.tabId);
+        if (!row || !scope.session.readOwned(row.id, command.tabId)) {
+          return outcome("invalid-target", { reason: "tab-unavailable" });
+        }
+        return outcome(scope.registry.selectTab(row.id).status);
       }
       if (command.type === "tab.unload") {
         const row = scope.registry

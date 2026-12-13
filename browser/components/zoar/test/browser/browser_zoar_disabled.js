@@ -39,6 +39,8 @@ add_task(async function test_zoar_is_inactive_on_default_startup() {
     const toolbox = win.document.getElementById("navigator-toolbox");
     const navBar = win.document.getElementById("nav-bar");
     Assert.ok(!toolbox.hasAttribute("data-zoar-chrome"));
+    Assert.ok(!win.document.getElementById("zoar-atlas-button"));
+    Assert.ok(!win.document.getElementById("zoar-tab-atlas"));
     toolbox.setAttribute("data-zoar-chrome", "");
     try {
       Assert.equal(

@@ -64,6 +64,7 @@ const COMMAND_FIELDS = {
     confirmed: readBoolean,
     rehome: readPolicy("parent"),
   },
+  "tab.select": { tabId: readId },
   "tab.move": { tabId: readId, workspaceId: readId, folderId: readParent },
   "tab.reorder": { tabId: readId, order: readOrder },
   "tab.setPosition": { tabId: readId, position: readPosition },

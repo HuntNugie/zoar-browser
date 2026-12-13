@@ -1,0 +1,265 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+#navigator-toolbox[data-zoar-chrome] #zoar-atlas-button {
+  --zoar-atlas-stylesheet: mounted;
+  list-style-image: url("chrome://browser/skin/tabs.svg");
+  margin-inline: var(--zoar-space-unit);
+
+  &[aria-expanded="true"] {
+    --toolbarbutton-icon-fill: var(--zoar-focus-color);
+  }
+}
+
+#zoar-tab-atlas[data-zoar-atlas] {
+  --atlas-padding: clamp(12px, 2.6vw, 24px);
+  --atlas-radius: 20px;
+  position: fixed;
+  z-index: calc(var(--browser-area-z-index-tabbox) + 1);
+  inset-inline: 0;
+  inset-block-start: calc(var(--zoar-atlas-anchor) + var(--zoar-space-small));
+  inline-size: min(900px, calc(100% - 2 * var(--zoar-layout-gutter)));
+  max-block-size: calc(var(--zoar-atlas-space) - 2 * var(--zoar-space-small));
+  margin-inline: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--zoar-space-small);
+  color: var(--zoar-atlas-ink);
+  background-color: color-mix(in srgb, var(--zoar-atlas-surface) 81%, transparent);
+  background-image: linear-gradient(145deg, color-mix(in srgb, var(--zoar-color-primary) 14%, transparent), transparent 58%);
+  border: 1px solid color-mix(in srgb, var(--zoar-atlas-border) 78%, transparent);
+  border-radius: var(--atlas-radius);
+  box-shadow:
+    inset 0 1px color-mix(in srgb, white 48%, transparent),
+    0 18px 54px color-mix(in srgb, #1b102a 26%, transparent);
+  font: var(--zoar-font-size-body) / var(--zoar-line-height) var(--zoar-font-family);
+  animation: zoar-atlas-open var(--zoar-motion-standard) ease-out;
+
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: var(--zoar-atlas-surface);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+
+  [hidden] {
+    display: none;
+  }
+
+  :is(button, select) {
+    font: inherit;
+    color: inherit;
+  }
+
+  :is(button, select):focus-visible {
+    outline: var(--zoar-focus-width) solid var(--zoar-focus-color);
+    outline-offset: var(--zoar-focus-offset);
+  }
+
+  h1,
+  h2,
+  p {
+    margin: 0;
+  }
+
+  .zoar-atlas-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(5em, 14em) auto;
+    gap: var(--zoar-space-small);
+    align-items: center;
+    padding: var(--atlas-padding) var(--atlas-padding) 0;
+  }
+
+  h1 {
+    font-size: clamp(1.125rem, 2.8vw, 1.5rem);
+    font-weight: 650;
+    letter-spacing: -0.025em;
+    overflow-wrap: anywhere;
+  }
+
+  .zoar-atlas-workspace,
+  .zoar-atlas-card,
+  .zoar-atlas-close {
+    background-color: var(--zoar-atlas-card);
+    border: 1px solid var(--zoar-atlas-border);
+  }
+
+  .zoar-atlas-workspace {
+    min-inline-size: 0;
+    min-block-size: 32px;
+    border-radius: var(--zoar-radius-small);
+    padding-inline: var(--zoar-space-small);
+  }
+
+  .zoar-atlas-close {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    inline-size: 32px;
+    block-size: 32px;
+    border-radius: 50%;
+
+    &::before {
+      content: "";
+      inline-size: 16px;
+      block-size: 16px;
+      mask: url("chrome://global/skin/icons/close.svg") center / contain no-repeat;
+      background-color: currentColor;
+    }
+  }
+
+  .zoar-atlas-scroll {
+    min-block-size: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--zoar-space-unit) var(--atlas-padding) var(--atlas-padding);
+  }
+
+  .zoar-atlas-breadcrumbs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--zoar-space-unit);
+    margin-block-end: var(--zoar-space-large);
+  }
+
+  .zoar-atlas-crumb {
+    border: 0;
+    border-radius: var(--zoar-radius-small);
+    background: transparent;
+    color: var(--zoar-atlas-muted);
+    padding: 3px var(--zoar-space-small);
+    overflow-wrap: anywhere;
+
+    &[aria-current] {
+      background: color-mix(in srgb, var(--zoar-color-primary) 27%, transparent);
+      color: var(--zoar-atlas-ink);
+      font-weight: var(--zoar-font-weight-label);
+    }
+
+    & + &::before {
+      content: "";
+      display: inline-block;
+      width: 5px;
+      height: 5px;
+      border-inline-end: 1px solid currentColor;
+      border-block-start: 1px solid currentColor;
+      margin-inline-end: var(--zoar-space-small);
+      rotate: 45deg;
+    }
+
+    & + &:dir(rtl)::before {
+      rotate: -135deg;
+    }
+  }
+
+  .zoar-atlas-group + .zoar-atlas-group:not([hidden]) {
+    margin-block-start: var(--zoar-space-medium);
+  }
+
+  h2 {
+    font: 600 var(--zoar-font-size-label) / var(--zoar-line-height) var(--zoar-font-family);
+    color: var(--zoar-atlas-muted);
+    margin-block-end: var(--zoar-space-small);
+  }
+
+  .zoar-atlas-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+    gap: var(--zoar-space-small);
+  }
+
+  .zoar-atlas-card {
+    display: flex;
+    align-items: start;
+    gap: var(--zoar-space-small);
+    border-radius: var(--zoar-radius-small);
+    padding: var(--zoar-space-medium);
+    min-block-size: 52px;
+    min-inline-size: 0;
+    text-align: start;
+
+    &[aria-current] {
+      border-color: var(--zoar-focus-color);
+      background-color: color-mix(in srgb, var(--zoar-color-primary) 22%, var(--zoar-atlas-card));
+    }
+
+    &:enabled:hover {
+      border-color: var(--zoar-focus-color);
+    }
+  }
+
+  .zoar-atlas-folder-icon,
+  .zoar-atlas-tab-icon {
+    flex: 0 0 16px;
+    block-size: 16px;
+    margin-block-start: 2px;
+    background-color: var(--zoar-focus-color);
+    mask: var(--atlas-card-icon) center / contain no-repeat;
+  }
+
+  .zoar-atlas-folder-icon {
+    --atlas-card-icon: url("chrome://global/skin/icons/folder.svg");
+  }
+
+  .zoar-atlas-tab-icon {
+    --atlas-card-icon: url("chrome://browser/skin/tabs.svg");
+  }
+
+  .zoar-atlas-card-content {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .zoar-atlas-card-title {
+    font-weight: var(--zoar-font-weight-label);
+  }
+
+  .zoar-atlas-card-location {
+    display: block;
+    color: var(--zoar-atlas-muted);
+    font-size: var(--zoar-font-size-label);
+  }
+
+  .zoar-atlas-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--zoar-space-unit);
+    color: var(--zoar-atlas-muted);
+    font-size: 0.75rem;
+
+    > span {
+      margin-block-start: var(--zoar-space-unit);
+      padding-inline: 6px;
+      border: 1px solid var(--zoar-atlas-border);
+      border-radius: var(--zoar-radius-pill);
+    }
+  }
+
+  .zoar-atlas-empty {
+    color: var(--zoar-atlas-muted);
+    padding-block: var(--zoar-space-large);
+  }
+
+  .zoar-atlas-error:not(:empty) {
+    padding-inline: var(--atlas-padding);
+    color: light-dark(#922e27, #ffc2bc);
+  }
+}
+
+@keyframes zoar-atlas-open {
+  from {
+    opacity: 0;
+    translate: 0 -8px;
+    clip-path: inset(0 0 90% round var(--atlas-radius));
+  }
+
+  to {
+    opacity: 1;
+    translate: 0 0;
+    clip-path: inset(0 round var(--atlas-radius));
+  }
+}

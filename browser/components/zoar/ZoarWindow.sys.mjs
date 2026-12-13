@@ -113,7 +113,8 @@ export class ZoarWindowLifecycle {
             new ZoarChromeController(
               window,
               state.workspaceRepository,
-              signal
+              signal,
+              state.commands
             ).start();
           } catch (error) {
             console.warn("Zoar chrome could not initialize", error);

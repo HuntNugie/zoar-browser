@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-:where([data-zoar-chrome]) {
+:where([data-zoar-chrome], [data-zoar-atlas]) {
   --zoar-color-primary: #bfa7f7;
   --zoar-color-lavender: #dcceff;
   --zoar-color-chrome: #f6f1ff;
@@ -43,9 +43,14 @@
   --zoar-chrome-divider: light-dark(var(--zoar-color-border), var(--zoar-color-accent));
   --zoar-flex-island-inline-size: 400px;
   --zoar-flex-island-radius: 22px;
-  --zoar-flex-island-surface: light-dark(var(--zoar-color-surface), var(--zoar-color-dark));
-  --zoar-flex-island-edit-surface: light-dark(var(--zoar-color-light), color-mix(in srgb, var(--zoar-color-dark) 88%, var(--zoar-color-primary)));
-  --zoar-flex-island-border: light-dark(var(--zoar-color-border), var(--zoar-color-accent));
+  --zoar-flex-island-surface: #0b0b0d;
+  --zoar-flex-island-ink: #fdfbff;
+  --zoar-flex-island-border: #756b81;
+  --zoar-atlas-surface: light-dark(#f8f3ff, #262130);
+  --zoar-atlas-card: light-dark(#fffcff, #30293d);
+  --zoar-atlas-ink: light-dark(#241c30, #fdfbff);
+  --zoar-atlas-muted: light-dark(#5b5069, #d8cde4);
+  --zoar-atlas-border: light-dark(#d3c4e5, #796e89);
 
   @media (max-width: 700px) {
     --zoar-layout-gutter: var(--zoar-space-small);
