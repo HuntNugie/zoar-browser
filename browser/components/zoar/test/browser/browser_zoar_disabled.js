@@ -36,6 +36,16 @@ add_task(async function test_zoar_is_inactive_on_default_startup() {
   const win = await BrowserTestUtils.openNewBrowserWindow();
   try {
     Assert.ok(win.gBrowserInit.delayedStartupFinished);
+    const toolbox = win.document.getElementById("navigator-toolbox");
+    const navBar = win.document.getElementById("nav-bar");
+    Assert.ok(!toolbox.hasAttribute("data-zoar-chrome"));
+    toolbox.setAttribute("data-zoar-chrome", "");
+    try {
+      Assert.equal(win.getComputedStyle(navBar).getPropertyValue("--zoar-space-unit"), "");
+      Assert.equal(win.getComputedStyle(navBar).getPropertyValue("--zoar-chrome-stylesheet"), "");
+    } finally {
+      toolbox.removeAttribute("data-zoar-chrome");
+    }
     Assert.equal(ZoarWindow.getPhase(win), null, "No active Zoar window");
     Assert.equal(ZoarWindow.getTabRegistry(win), null, "No active tab registry");
     Assert.equal(

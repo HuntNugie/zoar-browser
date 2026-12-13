@@ -3,5 +3,56 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 :where([data-zoar-chrome]) {
+  --zoar-color-primary: #bfa7f7;
+  --zoar-color-lavender: #dcceff;
+  --zoar-color-chrome: #f6f1ff;
+  --zoar-color-surface: #fff;
+  --zoar-color-light: #fdfbff;
+  --zoar-color-accent: #7354b1;
+  --zoar-color-dark: #2e2440;
+  --zoar-color-ink: #2b2238;
+  --zoar-color-muted: #6f6680;
+  --zoar-color-border: #e7ddf7;
+  --zoar-color-danger: #a84138;
+  --zoar-color-amber: #9b7238;
+
   --zoar-space-unit: 4px;
+  --zoar-space-small: calc(2 * var(--zoar-space-unit));
+  --zoar-space-medium: calc(3 * var(--zoar-space-unit));
+  --zoar-space-large: calc(4 * var(--zoar-space-unit));
+  --zoar-radius-small: var(--zoar-space-small);
+  --zoar-radius-surface: var(--zoar-space-large);
+  --zoar-radius-pill: 999px;
+  --zoar-font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --zoar-font-size-label: 0.8125rem;
+  --zoar-font-size-body: 0.875rem;
+  --zoar-font-weight-label: 600;
+  --zoar-line-height: 1.5;
+  --zoar-elevation-surface: 0 4px 16px color-mix(in srgb, var(--zoar-color-dark) 14%, transparent);
+  --zoar-focus-color: light-dark(var(--zoar-color-accent), var(--zoar-color-primary));
+  --zoar-focus-width: 2px;
+  --zoar-focus-offset: 2px;
+  --zoar-motion-quick: 120ms;
+  --zoar-motion-standard: 240ms;
+  --zoar-layout-gutter: var(--zoar-space-large);
+  --zoar-layout-control-size: calc(8 * var(--zoar-space-unit));
+  --zoar-chrome-accent-size: 2px;
+  --zoar-chrome-accent: light-dark(var(--zoar-color-primary), var(--zoar-color-accent));
+  --zoar-chrome-toolbox: light-dark(var(--zoar-color-lavender), var(--zoar-color-dark));
+  --zoar-chrome-toolbar: light-dark(var(--zoar-color-chrome), color-mix(in srgb, var(--zoar-color-dark) 70%, var(--zoar-color-ink)));
+  --zoar-chrome-divider: light-dark(var(--zoar-color-border), var(--zoar-color-accent));
+
+  @media (max-width: 700px) {
+    --zoar-layout-gutter: var(--zoar-space-small);
+    --zoar-chrome-accent-size: 1px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    --zoar-motion-quick: 0ms;
+    --zoar-motion-standard: 0ms;
+  }
+
+  @media (forced-colors: active) {
+    --zoar-focus-color: Highlight;
+  }
 }

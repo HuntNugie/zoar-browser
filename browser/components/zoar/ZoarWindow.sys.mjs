@@ -5,6 +5,7 @@
 import { ZoarProfile } from "moz-src:///browser/components/zoar/ZoarStartup.sys.mjs";
 import { FirefoxTabAdapter } from "moz-src:///browser/components/zoar/adapters/firefox/FirefoxTabAdapter.sys.mjs";
 import { TabRegistry } from "moz-src:///browser/components/zoar/tabs/TabRegistry.sys.mjs";
+import { ZoarChromeController } from "moz-src:///browser/components/zoar/ui/chrome/ZoarChromeController.sys.mjs";
 
 const lazy = {};
 
@@ -107,6 +108,17 @@ export class ZoarWindowLifecycle {
           }
         }
         state.phase = "ready";
+        if (state.commands && state.workspaceRepository) {
+          try {
+            new ZoarChromeController(
+              window,
+              state.workspaceRepository,
+              signal
+            ).start();
+          } catch (error) {
+            console.warn("Zoar chrome could not initialize", error);
+          }
+        }
       }
     } catch (error) {
       if (!signal.aborted) {

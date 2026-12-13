@@ -1,0 +1,4 @@
+[DEFAULT]
+prefs = ["zoar.enabled=true"]
+
+["browser_zoar_chrome.js"]

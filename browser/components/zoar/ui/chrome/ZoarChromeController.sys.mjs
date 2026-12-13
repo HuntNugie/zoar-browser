@@ -1,0 +1,191 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+const MARKER = "data-zoar-chrome";
+const THEME_PREF = "extensions.activeThemeID";
+const DEFAULT_THEME = "default-theme@mozilla.org";
+const SUPPORTED_THEMES = new Set([
+  DEFAULT_THEME,
+  "firefox-compact-light@mozilla.org",
+  "firefox-compact-dark@mozilla.org",
+]);
+const STYLESHEETS = [
+  "chrome://browser/content/zoar/tokens.css",
+  "chrome://browser/content/zoar/chrome.css",
+];
+const SUSPEND_ATTRIBUTES = [
+  "customizing",
+  "inFullscreen",
+  "inDOMFullscreen",
+  "theme-image-in-toolbox",
+];
+
+export class ZoarChromeController {
+  #window;
+  #root;
+  #toolbox;
+  #navBar;
+  #repository;
+  #signal;
+  #accessibilityColors;
+  #running = false;
+  #customizing = false;
+  #marked = false;
+  #sheets = [];
+  #cleanup = [];
+
+  constructor(window, repository, signal) {
+    this.#window = window;
+    this.#repository = repository;
+    this.#signal = signal;
+  }
+
+  start() {
+    const win = this.#window;
+    if (
+      this.#running ||
+      this.#signal.aborted ||
+      win.closed ||
+      !win.toolbar?.visible ||
+      !win.gBrowserInit?.delayedStartupFinished
+    ) {
+      return;
+    }
+
+    const document = win.document;
+    this.#root = document.documentElement;
+    this.#toolbox = document.getElementById("navigator-toolbox");
+    this.#navBar = document.getElementById("nav-bar");
+    if (
+      document.documentURI !== "chrome://browser/content/browser.xhtml" ||
+      this.#root.hasAttribute("taskbartab") ||
+      this.#toolbox?.hasAttribute(MARKER) ||
+      this.#navBar?.parentElement !== this.#toolbox ||
+      !document.getElementById("TabsToolbar") ||
+      !win.gURLBar ||
+      win.gURLBar !== document.getElementById("urlbar")
+    ) {
+      return;
+    }
+
+    this.#running = true;
+    try {
+      this.#listen(this.#signal, "abort", this.#stop);
+      this.#listen(this.#toolbox, "beforecustomization", () => {
+        this.#customizing = true;
+        this.#update();
+      });
+      this.#listen(this.#toolbox, "aftercustomization", () => {
+        this.#customizing = false;
+        this.#update();
+      });
+      this.#listen(win, "fullscreen", this.#update);
+      this.#accessibilityColors = win.matchMedia(
+        "(forced-colors: active), (prefers-contrast)"
+      );
+      this.#listen(this.#accessibilityColors, "change", this.#update);
+
+      const observer = new win.MutationObserver(this.#update);
+      observer.observe(this.#root, { attributeFilter: SUSPEND_ATTRIBUTES });
+      this.#cleanup.push(() => observer.disconnect());
+
+      Services.prefs.addObserver(THEME_PREF, this.#update);
+      this.#cleanup.push(() =>
+        Services.prefs.removeObserver(THEME_PREF, this.#update)
+      );
+      this.#cleanup.push(this.#repository.subscribe(this.#update));
+      this.#update();
+    } catch (error) {
+      this.#fallback(error);
+    }
+  }
+
+  #listen(target, type, listener) {
+    target.addEventListener(type, listener);
+    this.#cleanup.push(() => target.removeEventListener(type, listener));
+  }
+
+  #update = () => {
+    if (!this.#running || this.#signal.aborted || this.#window.closed) {
+      return;
+    }
+    try {
+      const { health } = this.#repository.getSnapshot();
+      const canPresent =
+        (health === "ready" || health === "recovered") &&
+        !this.#customizing &&
+        !this.#window.fullScreen &&
+        !this.#accessibilityColors.matches &&
+        !SUSPEND_ATTRIBUTES.some(attr => this.#root.hasAttribute(attr)) &&
+        SUPPORTED_THEMES.has(
+          Services.prefs.getStringPref(THEME_PREF, DEFAULT_THEME)
+        );
+
+      if (!canPresent) {
+        this.#unmount();
+      } else if (!this.#marked) {
+        this.#mount();
+      }
+    } catch (error) {
+      this.#fallback(error);
+    }
+  };
+
+  loadStyleSheet(uri) {
+    this.#window.windowUtils.loadSheetUsingURIString(
+      uri,
+      Ci.nsIDOMWindowUtils.AUTHOR_SHEET
+    );
+  }
+
+  #mount() {
+    if (this.#toolbox.hasAttribute(MARKER)) {
+      throw new Error("Zoar chrome marker is already in use");
+    }
+    for (const uri of STYLESHEETS) {
+      this.#sheets.push(uri);
+      this.loadStyleSheet(uri);
+    }
+    this.#toolbox.setAttribute(MARKER, "");
+    this.#marked = true;
+
+    const style = this.#window.getComputedStyle(this.#navBar);
+    if (
+      style.getPropertyValue("--zoar-space-unit").trim() !== "4px" ||
+      style.getPropertyValue("--zoar-chrome-stylesheet").trim() !== "mounted"
+    ) {
+      throw new Error("Zoar chrome styles could not be applied");
+    }
+  }
+
+  #unmount() {
+    if (this.#marked) {
+      this.#toolbox.removeAttribute(MARKER);
+      this.#marked = false;
+    }
+    for (const uri of this.#sheets.splice(0).reverse()) {
+      try {
+        this.#window.windowUtils.removeSheetUsingURIString(
+          uri,
+          Ci.nsIDOMWindowUtils.AUTHOR_SHEET
+        );
+      } catch {
+        // A failed load or a destroyed document may have no associated sheet.
+      }
+    }
+  }
+
+  #stop = () => {
+    this.#running = false;
+    this.#unmount();
+    for (const dispose of this.#cleanup.splice(0).reverse()) {
+      dispose();
+    }
+  };
+
+  #fallback(error) {
+    this.#stop();
+    console.warn("Zoar chrome fell back to native presentation", error);
+  }
+}
