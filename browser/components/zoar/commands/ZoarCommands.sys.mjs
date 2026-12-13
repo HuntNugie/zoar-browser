@@ -133,7 +133,7 @@ export class ZoarCommands {
         outcome("invalid", { reason: error.code ?? "invalid-fields" })
       );
     }
-    return this.#enqueue(() => {
+    const operation = this.#enqueue(() => {
       if (scope.signal.aborted) {
         return outcome("closed");
       }
@@ -143,6 +143,22 @@ export class ZoarCommands {
       }
       if (snapshot.revision !== command.expectedRevision) {
         return outcome("stale-revision", { revision: snapshot.revision });
+      }
+      if (command.type === "tab.unload") {
+        const row = scope.registry
+          .getSnapshot()
+          .tabs.find(tab => tab.persistentId === command.tabId);
+        if (!row) {
+          return outcome("invalid", { reason: "tab-unavailable" });
+        }
+        // The native flush must not hold the profile's graph/metadata queue.
+        return {
+          completion: scope.session.unloadTab(
+            row.id,
+            command.tabId,
+            scope.signal
+          ),
+        };
       }
       if (
         command.type.startsWith("tab.") ||
@@ -158,6 +174,7 @@ export class ZoarCommands {
       }
       return this.#applyGraphCommand(scope, command);
     });
+    return operation.then(result => result.completion ?? result);
   }
 
   async #applyGraphCommand(scope, command) {

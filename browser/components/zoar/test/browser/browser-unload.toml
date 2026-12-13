@@ -1,0 +1,12 @@
+[DEFAULT]
+prefs = [
+  "media.cubeb.force_mock_context=true",
+  "zoar.enabled=true",
+]
+support-files = [
+  "!/browser/components/tabbrowser/test/browser/tabs/audio.ogg",
+  "!/browser/components/tabbrowser/test/browser/tabs/file_mediaPlayback.html",
+  "unload-dialog.xhtml",
+]
+
+["browser_zoar_tab_unload.js"]

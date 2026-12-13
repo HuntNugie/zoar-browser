@@ -5,6 +5,7 @@
 MOZ_SRC_FILES += [
     "adapters/firefox/FirefoxSessionAdapter.sys.mjs",
     "adapters/firefox/FirefoxTabAdapter.sys.mjs",
+    "adapters/firefox/FirefoxTabUnload.sys.mjs",
     "commands/WorkspaceCommands.sys.mjs",
     "commands/ZoarCommands.sys.mjs",
     "session/SessionReconciler.sys.mjs",
@@ -28,6 +29,7 @@ JAR_MANIFESTS += ["jar.mn"]
 
 BROWSER_CHROME_MANIFESTS += [
     "test/browser/browser-lifecycle.toml",
+    "test/browser/browser-unload.toml",
     "test/browser/browser.toml",
 ]
 

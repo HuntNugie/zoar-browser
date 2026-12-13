@@ -7,4 +7,6 @@ firefox-appdir = "browser"
 
 ["test_zoar_tab_metadata.js"]
 
+["test_zoar_tab_unload.js"]
+
 ["test_zoar_workspace_repository.js"]

@@ -68,6 +68,7 @@ const COMMAND_FIELDS = {
   "tab.reorder": { tabId: readId, order: readOrder },
   "tab.setPosition": { tabId: readId, position: readPosition },
   "tab.setFavorite": { tabId: readId, favorite: readBoolean },
+  "tab.unload": { tabId: readId },
 };
 
 export function parseWorkspaceCommand(input) {

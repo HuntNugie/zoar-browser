@@ -11,6 +11,9 @@ const { ZoarWindow } = ChromeUtils.importESModule(
 const { SessionStore } = ChromeUtils.importESModule(
   "resource:///modules/sessionstore/SessionStore.sys.mjs"
 );
+const { FirefoxTabAdapter } = ChromeUtils.importESModule(
+  "moz-src:///browser/components/zoar/adapters/firefox/FirefoxTabAdapter.sys.mjs"
+);
 
 add_task(async function test_zoar_is_inactive_on_default_startup() {
   Assert.equal(
@@ -23,6 +26,12 @@ add_task(async function test_zoar_is_inactive_on_default_startup() {
   Assert.equal(ZoarWindow.getTabRegistry(window), null);
   Assert.equal(ZoarWindow.getWorkspaceRepository(window), null);
   Assert.equal(ZoarWindow.getCommands(window), null);
+  const adapter = new FirefoxTabAdapter(window.gBrowser, null);
+  Assert.deepEqual(
+    await adapter.unloadTab("tab-1", null, new AbortController().signal),
+    { status: "closed" },
+    "The native adapter also rejects unload when the feature is disabled"
+  );
 
   const win = await BrowserTestUtils.openNewBrowserWindow();
   try {

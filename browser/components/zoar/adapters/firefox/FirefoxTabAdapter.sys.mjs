@@ -2,6 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { ZoarFeatureFlags } from "moz-src:///browser/components/zoar/ZoarFeatureFlags.sys.mjs";
+import {
+  getUnloadBlocker,
+  waitForPreparation,
+} from "moz-src:///browser/components/zoar/adapters/firefox/FirefoxTabUnload.sys.mjs";
+
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   SessionStore: "resource:///modules/sessionstore/SessionStore.sys.mjs",
@@ -54,6 +60,7 @@ export class FirefoxTabAdapter {
   #identity;
   #unsubscribeIdentity;
   #sessionListener = null;
+  #preparing = new WeakMap();
 
   constructor(browser, identity) {
     this.#browser = browser;
@@ -74,6 +81,12 @@ export class FirefoxTabAdapter {
   }
 
   handleEvent(event) {
+    if (event.type === "TabSelect" && event.target.linkedPanel) {
+      const preparation = this.#preparing.get(event.target.linkedBrowser);
+      if (preparation) {
+        preparation.selected = true;
+      }
+    }
     this.#onChange?.();
     if (event.type.startsWith("SS")) {
       this.#sessionListener?.();
@@ -87,9 +100,24 @@ export class FirefoxTabAdapter {
     };
   }
 
-  onLocationChange(_browser, webProgress) {
+  onLocationChange(browser, webProgress) {
     if (webProgress.isTopLevel) {
+      const preparation = this.#preparing.get(browser);
+      if (preparation) {
+        preparation.navigated = true;
+      }
       this.#onChange?.();
+    }
+  }
+
+  onStateChange(browser, webProgress, _request, flags) {
+    const preparation = this.#preparing.get(browser);
+    if (!preparation || !webProgress.isTopLevel) {
+      return;
+    }
+    const { STATE_START, STATE_IS_DOCUMENT } = Ci.nsIWebProgressListener;
+    if (flags & STATE_START && flags & STATE_IS_DOCUMENT) {
+      preparation.navigated = true;
     }
   }
 
@@ -196,6 +224,91 @@ export class FirefoxTabAdapter {
     }
     lazy.SessionStore.setCustomWindowValue(window, WINDOW_METADATA_KEY, raw);
     return true;
+  }
+
+  async unloadTab(runtimeId, persistentId, signal) {
+    const tabbrowser = this.#browser;
+    let preparation;
+    let browser;
+    try {
+      if (!ZoarFeatureFlags.enabled || signal.aborted || !tabbrowser) {
+        return { status: "closed" };
+      }
+      const tab = this.#liveTab(tabbrowser, runtimeId);
+      if (!tab || !this.#identity.readOwned(tab, persistentId)) {
+        return { status: "invalid", reason: "tab-unavailable" };
+      }
+      if (!tab.linkedPanel) {
+        return { status: "unchanged", reason: "already-unloaded" };
+      }
+      const blocker = getUnloadBlocker(tabbrowser, tab);
+      if (blocker) {
+        return { status: "blocked", reason: blocker };
+      }
+      browser = tab.linkedBrowser;
+      if (this.#preparing.has(browser)) {
+        return { status: "blocked", reason: "preparation-in-progress" };
+      }
+      const document = browser.browsingContext.currentWindowGlobal;
+      const url = browser.currentURI.spec;
+      preparation = {};
+      this.#preparing.set(browser, preparation);
+
+      const result = await waitForPreparation(
+        tabbrowser.prepareDiscardBrowser(tab),
+        signal,
+        preparation
+      );
+      if (signal.aborted || this.#browser !== tabbrowser) {
+        return { status: "closed" };
+      }
+      if (result !== "prepared") {
+        return { status: "failed", reason: result };
+      }
+      if (
+        this.#liveTab(tabbrowser, runtimeId) !== tab ||
+        !this.#identity.readOwned(tab, persistentId) ||
+        !tab.linkedPanel ||
+        tab.linkedBrowser !== browser
+      ) {
+        return { status: "stale", reason: "tab-changed" };
+      }
+      if (
+        preparation.navigated ||
+        browser.browsingContext?.currentWindowGlobal !== document ||
+        browser.currentURI?.spec !== url
+      ) {
+        return { status: "stale", reason: "navigated" };
+      }
+      const newBlocker = getUnloadBlocker(tabbrowser, tab);
+      if (newBlocker || preparation.selected) {
+        return { status: "blocked", reason: newBlocker ?? "selected" };
+      }
+      if (!tabbrowser.discardBrowser(tab, false)) {
+        return { status: "refused", reason: "native-discard-refused" };
+      }
+      return tab.isConnected && !tab.closing && !tab.linkedPanel
+        ? { status: "unloaded" }
+        : { status: "failed", reason: "discard-unconfirmed" };
+    } catch {
+      return { status: "failed", reason: "native-unload-error" };
+    } finally {
+      if (preparation) {
+        this.#onChange?.();
+        if (preparation.pending) {
+          const browserRef = new WeakRef(browser);
+          const preparing = this.#preparing;
+          void preparation.pending.then(() => {
+            const target = browserRef.deref();
+            if (target) {
+              preparing.delete(target);
+            }
+          });
+        } else {
+          this.#preparing.delete(browser);
+        }
+      }
+    }
   }
 
   #run(action) {
