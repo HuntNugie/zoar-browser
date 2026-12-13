@@ -97,6 +97,11 @@ export class ZoarWindowLifecycle {
             ),
             signal
           );
+          try {
+            state.workspaceRepository = this.#profile.workspaceRepository;
+          } catch {
+            console.warn("Zoar workspace repository could not start");
+          }
         }
         state.phase = "ready";
       }
@@ -127,6 +132,13 @@ export class ZoarWindowLifecycle {
     const state = this.#windows.get(window);
     return state?.phase === "ready" && !state.signal.aborted
       ? (state.tabRegistry ?? null)
+      : null;
+  }
+
+  getWorkspaceRepository(window) {
+    const state = this.#windows.get(window);
+    return state?.phase === "ready" && !state.signal.aborted
+      ? (state.workspaceRepository ?? null)
       : null;
   }
 }

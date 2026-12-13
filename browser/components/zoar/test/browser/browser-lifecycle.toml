@@ -8,3 +8,5 @@ prefs = ["zoar.enabled=true"]
 ["browser_zoar_tab_registry.js"]
 
 ["browser_zoar_window_lifecycle.js"]
+
+["browser_zoar_workspace_repository.js"]

@@ -564,10 +564,11 @@ add_task(
 add_task(async function test_profile_shutdown_disposes_registry() {
   const win = await openTestWindow();
   // Exercise the profile notification without shutting down the test browser.
-  const profile = new ZoarProfileLifecycle({
-    addObserver() {},
-    removeObserver() {},
-  });
+  const profile = new ZoarProfileLifecycle(
+    { addObserver() {}, removeObserver() {} },
+    undefined,
+    () => null
+  );
   const lifecycle = new ZoarWindowLifecycle(profile);
   lifecycle.init(win);
   Assert.equal(

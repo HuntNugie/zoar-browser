@@ -21,6 +21,7 @@ add_task(async function test_zoar_is_inactive_on_default_startup() {
   Assert.ok(!Services.prefs.prefHasUserValue("zoar.enabled"));
   Assert.equal(ZoarWindow.getPhase(window), null);
   Assert.equal(ZoarWindow.getTabRegistry(window), null);
+  Assert.equal(ZoarWindow.getWorkspaceRepository(window), null);
 
   const win = await BrowserTestUtils.openNewBrowserWindow();
   try {
@@ -54,5 +55,40 @@ add_task(async function test_zoar_is_inactive_on_default_startup() {
   }
   Assert.equal(ZoarWindow.getPhase(win), null);
   Assert.equal(ZoarWindow.getTabRegistry(win), null);
+  Assert.ok(
+    !(await IOUtils.exists(PathUtils.join(PathUtils.profileDir, "zoar-workspaces.json"))),
+    "Disabled Zoar never creates a workspace file"
+  );
   Assert.ok(!ZoarProfile.initialized);
+});
+
+add_task(async function test_native_custom_values_adopt_when_zoar_is_disabled() {
+  const source = await BrowserTestUtils.openNewBrowserWindow();
+  const target = await BrowserTestUtils.openNewBrowserWindow();
+  const key = "test.native-custom-value";
+  try {
+    const tab = await BrowserTestUtils.openNewForegroundTab(
+      source.gBrowser,
+      "data:text/plain,Native%20adoption"
+    );
+    SessionStore.setCustomTabValue(tab, key, "native value");
+
+    const nativeSwap = target.gBrowser.swapBrowsersAndCloseOther;
+    target.gBrowser.swapBrowsersAndCloseOther = () => false;
+    try {
+      Assert.equal(target.gBrowser.adoptTab(tab, { tabIndex: 1 }), null);
+    } finally {
+      target.gBrowser.swapBrowsersAndCloseOther = nativeSwap;
+    }
+    Assert.equal(SessionStore.getCustomTabValue(tab, key), "native value");
+
+    const adopted = target.gBrowser.adoptTab(tab, { tabIndex: 1 });
+    Assert.ok(adopted, "Native adoption succeeded with Zoar disabled");
+    Assert.equal(SessionStore.getCustomTabValue(adopted, key), "native value");
+    Assert.equal(SessionStore.getCustomTabValue(adopted, "zoar.tab.v1"), "");
+    Assert.equal(ZoarWindow.getWorkspaceRepository(target), null);
+  } finally {
+    await BrowserTestUtils.closeWindow(source);
+    await BrowserTestUtils.closeWindow(target);
+  }
 });
