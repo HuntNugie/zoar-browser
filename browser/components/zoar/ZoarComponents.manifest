@@ -3,3 +3,7 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 category zoar-component-registration zoar-startup moz-src:///browser/components/zoar/ZoarStartup.sys.mjs
+
+category browser-window-domcontentloaded moz-src:///browser/components/zoar/ZoarWindow.sys.mjs ZoarWindow.init
+category browser-window-delayed-startup moz-src:///browser/components/zoar/ZoarWindow.sys.mjs ZoarWindow.onDelayedStartup
+category browser-window-unload-begin moz-src:///browser/components/zoar/ZoarWindow.sys.mjs ZoarWindow.uninit
