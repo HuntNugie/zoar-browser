@@ -52,6 +52,7 @@ function dropCommand(snapshot, source, target, x) {
     !tab ||
     !anchor ||
     tab === anchor ||
+    tab.pinned !== anchor.pinned ||
     !sameGroup(tab.membership, anchor.membership)
   ) {
     return null;

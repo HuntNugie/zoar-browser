@@ -14,6 +14,7 @@ MOZ_SRC_FILES += [
     "tabs/TabRegistry.sys.mjs",
     "tabs/TabSnapshot.sys.mjs",
     "ui/chrome/ZoarChromeController.sys.mjs",
+    "ui/chrome/ZoarTabStrip.sys.mjs",
     "ui/tab-atlas/TabAtlasController.sys.mjs",
     "ui/tab-atlas/TabAtlasDrag.sys.mjs",
     "ui/tab-atlas/TabAtlasEditing.sys.mjs",

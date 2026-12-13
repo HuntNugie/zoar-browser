@@ -7,6 +7,8 @@ import {
   canShowAtlas,
 } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasController.sys.mjs";
 
+import { ZoarTabStrip } from "moz-src:///browser/components/zoar/ui/chrome/ZoarTabStrip.sys.mjs";
+
 const MARKER = "data-zoar-chrome";
 const THEME_PREF = "extensions.activeThemeID";
 const DEFAULT_THEME = "default-theme@mozilla.org";
@@ -25,6 +27,7 @@ const SUSPEND_ATTRIBUTES = [
   "customizing",
   "inFullscreen",
   "inDOMFullscreen",
+  "taskbartab",
   "theme-image-in-toolbox",
 ];
 
@@ -36,6 +39,7 @@ export class ZoarChromeController {
   #repository;
   #commands;
   #atlas;
+  #tabStrip;
   #signal;
   #accessibilityColors;
   #running = false;
@@ -49,6 +53,9 @@ export class ZoarChromeController {
     this.#repository = repository;
     this.#signal = signal;
     this.#commands = commands;
+    this.#tabStrip = new ZoarTabStrip(window, commands, error =>
+      this.#fallback(error)
+    );
   }
 
   start() {
@@ -91,6 +98,11 @@ export class ZoarChromeController {
         this.#update();
       });
       this.#listen(win, "fullscreen", this.#update);
+      this.#listen(win, "MozPointerLockExited", this.#update);
+      Services.obs.addObserver(this.#update, "pointer-lock-entered");
+      this.#cleanup.push(() =>
+        Services.obs.removeObserver(this.#update, "pointer-lock-entered")
+      );
       this.#accessibilityColors = win.matchMedia(
         "(forced-colors: active), (prefers-contrast)"
       );
@@ -129,6 +141,7 @@ export class ZoarChromeController {
         (health === "ready" || health === "recovered") &&
         !this.#customizing &&
         !this.#window.fullScreen &&
+        !this.#window.PointerLock?.isActive &&
         !this.#accessibilityColors.matches &&
         !SUSPEND_ATTRIBUTES.some(attr => this.#root.hasAttribute(attr)) &&
         SUPPORTED_THEMES.has(
@@ -182,6 +195,7 @@ export class ZoarChromeController {
     }
     try {
       if (!canShowAtlas(this.#commands.getSnapshot())) {
+        this.#tabStrip.unmount();
         this.#atlas?.destroy();
         this.#atlas = null;
       } else if (!this.#atlas) {
@@ -192,13 +206,16 @@ export class ZoarChromeController {
           error => this.#fallback(error)
         );
         this.#atlas.mount();
+        this.#tabStrip.mount();
       }
+      this.#tabStrip.refresh();
     } catch (error) {
       this.#fallback(error);
     }
   };
 
   #unmount() {
+    this.#tabStrip.unmount();
     if (this.#atlas) {
       try {
         this.#atlas.destroy();

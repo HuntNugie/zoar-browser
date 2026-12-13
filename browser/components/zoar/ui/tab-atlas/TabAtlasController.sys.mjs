@@ -362,6 +362,9 @@ export class TabAtlasController {
     }
     if (Object.hasOwn(target.dataset, "atlasClose")) {
       this.#close("toggle");
+    } else if (Object.hasOwn(target.dataset, "atlasNewTab") && !scope.busy) {
+      this.#close();
+      this.#document.getElementById("cmd_newNavigatorTabNoEvent").doCommand();
     } else if (target.dataset.atlasEdit && !scope.busy) {
       if (target.getAttribute("aria-expanded") === "true") {
         this.#cancelEditor(scope);
@@ -433,6 +436,10 @@ export class TabAtlasController {
       }
       if (command.type === "tab.select") {
         scope.view.showError("zoar-atlas-tab-error");
+      } else if (status === "applied" && command.type === "tab.close") {
+        scope.view.showStatus("zoar-atlas-feedback-tab-closed");
+      } else if (status === "applied" && command.type === "tab.pin") {
+        scope.view.showStatus(command.pinned ? "zoar-atlas-feedback-tab-pinned" : "zoar-atlas-feedback-tab-unpinned");
       } else {
         showMutationResult(scope.view, result);
       }

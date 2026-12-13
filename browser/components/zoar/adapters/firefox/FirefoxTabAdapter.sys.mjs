@@ -358,6 +358,24 @@ export class FirefoxTabAdapter {
     });
   }
 
+  setPinned(id, pinned) {
+    return this.#run(browser => {
+      const tab = this.#liveTab(browser, id);
+      if (!tab) {
+        return { status: "invalid-target" };
+      }
+      if (tab.pinned === pinned) {
+        return { status: "unchanged" };
+      }
+      if (pinned) {
+        browser.pinTab(tab);
+      } else {
+        browser.unpinTab(tab);
+      }
+      return { status: tab.pinned === pinned ? "applied" : "not-applied" };
+    });
+  }
+
   closeTab(id) {
     return this.#run(browser => {
       const tab = this.#liveTab(browser, id);

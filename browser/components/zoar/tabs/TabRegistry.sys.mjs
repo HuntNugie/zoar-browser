@@ -50,6 +50,10 @@ export class TabRegistry {
     return this.#adapter.selectTab(id);
   }
 
+  setPinned(id, pinned) {
+    return this.#adapter.setPinned(id, pinned);
+  }
+
   closeTab(id) {
     return this.#adapter.closeTab(id);
   }

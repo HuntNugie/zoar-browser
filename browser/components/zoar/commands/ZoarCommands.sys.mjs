@@ -151,7 +151,7 @@ export class ZoarCommands {
       if (snapshot.revision !== command.expectedRevision) {
         return outcome("stale-revision", { revision: snapshot.revision });
       }
-      if (command.type === "tab.select") {
+      if (["tab.select", "tab.close", "tab.pin"].includes(command.type)) {
         if (!authoritative(snapshot)) {
           return outcome(snapshot.health);
         }
@@ -160,6 +160,12 @@ export class ZoarCommands {
           .tabs.find(tab => tab.persistentId === command.tabId);
         if (!row || !scope.session.readOwned(row.id, command.tabId)) {
           return outcome("invalid-target", { reason: "tab-unavailable" });
+        }
+        if (command.type === "tab.close") {
+          return outcome(scope.registry.closeTab(row.id).status);
+        }
+        if (command.type === "tab.pin") {
+          return outcome(scope.registry.setPinned(row.id, command.pinned).status);
         }
         return outcome(scope.registry.selectTab(row.id).status);
       }

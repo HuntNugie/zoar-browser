@@ -228,8 +228,8 @@ add_task(
     );
     Assert.equal(toggle(first).getAttribute("aria-expanded"), "true");
     Assert.ok(
-      first.document.getElementById("TabsToolbar").getBoundingClientRect()
-        .height
+      first.document.getElementById("TabsToolbar").contains(gBrowser.tabContainer),
+      "The native tab DOM remains inside its toolbar"
     );
     await chooseWorkspace(first, atlas, emptyWorkspace);
     await TestUtils.waitForCondition(() =>
@@ -467,6 +467,8 @@ add_task(async function test_atlas_direction_and_dpi() {
     const bounds = atlas.getBoundingClientRect();
     Assert.equal(win.devicePixelRatio, 1.25);
     Assert.equal(win.getComputedStyle(atlas).direction, "rtl");
+    Assert.ok(win.gNavToolbox.hasAttribute("data-zoar-tab-strip-hidden"));
+    Assert.ok(win.document.getElementById("TabsToolbar").collapsed);
     Assert.ok(bounds.left >= 0 && bounds.right <= win.innerWidth);
     Assert.equal(
       win.document.activeElement,

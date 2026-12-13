@@ -135,9 +135,10 @@ add_task(async function test_mount_and_native_navigation() {
     );
     Assert.equal(navStyle(win).backgroundColor, "rgb(246, 241, 255)");
   }
-  Assert.ok(
-    win.document.getElementById("TabsToolbar").getBoundingClientRect().height >
-      0
+  Assert.equal(
+    win.document.getElementById("TabsToolbar").contains(win.gBrowser.tabContainer),
+    !win.gBrowser.tabContainer.verticalMode,
+    "Firefox keeps the native tab container in its chosen toolbar"
   );
 
   await SimpleTest.promiseFocus(win);

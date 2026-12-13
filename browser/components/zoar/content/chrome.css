@@ -14,3 +14,60 @@
     }
   }
 }
+
+#navigator-toolbox[data-zoar-tab-strip-hidden] {
+  > #nav-bar {
+    :is(#back-button, #forward-button, #reload-button, #unified-extensions-button, #PanelUI-menu-button) {
+      -moz-context-properties: fill;
+      fill: currentColor;
+    }
+
+    #back-button {
+      list-style-image: url("chrome://browser/content/zoar/icons/back.svg");
+    }
+
+    #forward-button {
+      list-style-image: url("chrome://browser/content/zoar/icons/forward.svg");
+    }
+
+    #reload-button {
+      list-style-image: url("chrome://browser/content/zoar/icons/reload.svg");
+    }
+
+    #unified-extensions-button {
+      list-style-image: url("chrome://browser/content/zoar/icons/extensions.svg");
+      --toolbarbutton-border-radius: var(--zoar-radius-pill);
+    }
+
+    #PanelUI-menu-button {
+      list-style-image: url("chrome://browser/content/zoar/icons/controls.svg");
+      --toolbarbutton-border-radius: var(--zoar-radius-pill);
+    }
+
+    #nav-bar-customization-target > #fxa-toolbar-menu-button:not([badge-status], [showing-callout], [open]) {
+      display: none;
+    }
+
+    #nav-bar-customization-target:has(> #unified-extensions-button:not([hidden])) {
+      > #zoar-atlas-button + toolbarspring:not(#vertical-spacer) {
+        display: none;
+      }
+
+      @media (min-width: 900px) {
+        > #zoar-atlas-button {
+          margin-inline-end: 0;
+        }
+
+        > #unified-extensions-button {
+          margin-inline-end: auto;
+        }
+      }
+    }
+  }
+}
+
+#zoar-open-download-panel {
+  list-style-image: url("chrome://browser/content/zoar/icons/downloads.svg");
+  -moz-context-properties: fill;
+  fill: currentColor;
+}

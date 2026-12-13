@@ -10,7 +10,7 @@ import {
 const EDIT_ACTIONS = {
   "new-folder": ["folder.create"],
   folder: ["folder.rename", "folder.move", "folder.delete"],
-  tab: ["tab.move", "tab.reorder"],
+  tab: ["tab.move", "tab.reorder", "tab.pin", "tab.unpin", "tab.close"],
   workspace: ["workspace.create", "workspace.rename", "workspace.delete"],
 };
 
@@ -113,6 +113,7 @@ export function openAtlasEditor(
           row !== tab &&
           row.persistentId &&
           row.membership &&
+          row.pinned === tab.pinned &&
           sameGroup(row.membership, tab.membership)
       )
     : [];
@@ -120,7 +121,9 @@ export function openAtlasEditor(
     type =>
       (type !== "workspace.delete" ||
         workspaceId !== graph.defaultWorkspaceId) &&
-      (type !== "tab.reorder" || peers.length)
+      (type !== "tab.reorder" || peers.length) &&
+      (type !== "tab.pin" || !tab?.pinned) &&
+      (type !== "tab.unpin" || tab?.pinned)
   );
   const doc = opener.ownerDocument;
   const local = new doc.defaultView.AbortController();
@@ -381,7 +384,15 @@ export function openAtlasEditor(
         "data-atlas-destructive",
         action.endsWith(".delete")
       );
-      item.addEventListener("click", () => renderFields(action), listen);
+      item.addEventListener("click", () => {
+        if (action === "tab.close") {
+          onSubmit({ type: action, tabId: id }, graphRevision);
+        } else if (action === "tab.pin" || action === "tab.unpin") {
+          onSubmit({ type: "tab.pin", tabId: id, pinned: action === "tab.pin" }, graphRevision);
+        } else {
+          renderFields(action);
+        }
+      }, listen);
       menu.append(item);
     }
     menu.addEventListener(

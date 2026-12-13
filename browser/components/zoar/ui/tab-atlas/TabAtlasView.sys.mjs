@@ -83,11 +83,20 @@ function project(snapshot, folderId) {
     trail.push(folder);
   }
   folderId = trail[0]?.id ?? null;
+  const pinned = [];
   const tabs = [];
   const unassigned = [];
   const counts = new Map();
   for (const tab of snapshot.tabs) {
     const membership = tab.membership;
+    if (tab.pinned) {
+      pinned.push(tab);
+      if (membership?.workspaceId === workspace.id) {
+        const id = membership.folderId;
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+      continue;
+    }
     if (!membership && !folderId) {
       unassigned.push(tab);
     } else if (membership?.workspaceId === workspace.id) {
@@ -99,6 +108,7 @@ function project(snapshot, folderId) {
     }
   }
   tabs.sort((a, b) => a.membership.order - b.membership.order);
+  pinned.sort((a, b) => (a.membership?.order ?? 0) - (b.membership?.order ?? 0));
   const visibleFolders = (children.get(folderId) ?? []).sort(compareOrder);
   return {
     workspace,
@@ -114,6 +124,7 @@ function project(snapshot, folderId) {
       }
       return { ...folder, tabCount };
     }),
+    pinned,
     tabs,
     unassigned,
   };
@@ -154,6 +165,7 @@ export class TabAtlasView {
   #frame;
   #workspace;
   #trail;
+  #pinned;
   #folders;
   #tabs;
   #unassigned;
@@ -181,9 +193,11 @@ export class TabAtlasView {
     const newFolder = button(doc, "zoar-atlas-add", "zoar-atlas-new-folder");
     newFolder.dataset.atlasEdit = "new-folder";
     newFolder.setAttribute("aria-expanded", "false");
+    const newTab = button(doc, "zoar-atlas-new-tab", "zoar-atlas-new-tab");
+    newTab.dataset.atlasNewTab = "";
     const close = button(doc, "zoar-atlas-close", "zoar-atlas-close");
     close.dataset.atlasClose = "";
-    header.append(title, this.#workspace, newFolder, close);
+    header.append(title, this.#workspace, newTab, newFolder, close);
 
     this.#scroll = element(doc, "div", "zoar-atlas-scroll");
     this.#trail = element(
@@ -193,6 +207,7 @@ export class TabAtlasView {
       "zoar-atlas-breadcrumbs"
     );
     this.editorHost = element(doc, "div", "zoar-atlas-editor-host");
+    this.#pinned = this.#addGroup("zoar-atlas-pinned");
     this.#folders = this.#addGroup("zoar-atlas-folders");
     this.#tabs = this.#addGroup("zoar-atlas-tabs");
     this.#unassigned = this.#addGroup("zoar-atlas-unassigned");
@@ -295,7 +310,7 @@ export class TabAtlasView {
     const focused = doc.activeElement;
     const keepFocus = this.panel.contains(focused);
     const projected = project(snapshot, folderId);
-    const { workspace, folders, tabs, unassigned, trail } = projected;
+    const { workspace, folders, pinned, tabs, unassigned, trail } = projected;
     setText(this.#workspace.firstElementChild, workspace.name);
     doc.l10n.setAttributes(this.#workspace, "zoar-atlas-workspace", {
       name: workspace.name,
@@ -306,7 +321,7 @@ export class TabAtlasView {
     );
     this.panel.dataset.atlasColumns = Math.min(
       3,
-      Math.max(1, folders.length, tabs.length, unassigned.length)
+      Math.max(1, pinned.length, folders.length, tabs.length, unassigned.length)
     );
     this.#trail.hidden = trail.length === 1;
     reconcileChildren(
@@ -326,6 +341,7 @@ export class TabAtlasView {
     )(Infinity);
 
     const lists = [
+      this.#reconcileCards(this.#pinned, pinned, false),
       this.#reconcileCards(this.#folders, folders, true),
       this.#reconcileCards(this.#tabs, tabs, false),
       this.#reconcileCards(this.#unassigned, unassigned, false),
@@ -366,11 +382,19 @@ export class TabAtlasView {
         });
       }
     } else if (keepFocus && doc.activeElement !== focused) {
-      if (focused.isConnected) {
-        focused.focus({ preventScroll: true });
-      } else {
-        this.focusWorkspace();
-      }
+      // A native pin can move the active card between two rendered lists.
+      const item = focused.closest(".zoar-atlas-item");
+      const tabId = item?.firstElementChild.dataset.atlasTab;
+      const card = tabId
+        ? this.panel.querySelector(
+            `[data-atlas-tab="${this.#window.CSS.escape(tabId)}"]`
+          )
+        : null;
+      const replacement =
+        focused.dataset.atlasEdit === "tab" ? card?.nextElementSibling : card;
+      (focused.isConnected ? focused : replacement ?? this.#workspace).focus({
+        preventScroll: true,
+      });
     }
     return projected.folderId;
   }

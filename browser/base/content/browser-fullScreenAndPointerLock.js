@@ -329,6 +329,7 @@ var PointerLock = {
   exited() {
     this._isActive = false;
     PointerlockFsWarning.close("pointerlock-warning");
+    window.dispatchEvent(new Event("MozPointerLockExited"));
   },
 };
 

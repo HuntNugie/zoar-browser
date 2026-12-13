@@ -10111,6 +10111,14 @@ var StatusPanel = {
 
 var TabBarVisibility = {
   _initialUpdateDone: false,
+  _zoarStripHidden: false,
+
+  setZoarStripHidden(hidden) {
+    if (hidden !== this._zoarStripHidden) {
+      this._zoarStripHidden = hidden;
+      this.update(true);
+    }
+  },
 
   update(force = false) {
     let isPopup = !window.toolbar.visible;
@@ -10127,8 +10135,11 @@ var TabBarVisibility = {
 
     // To prevent tabs being lost, hiding the tabs toolbar should only work
     // when only a single tab is visible or tabs are displayed elsewhere.
-    let hideTabsToolbar =
+    let hideNativeTabsToolbar =
       (isSingleTabWindow && hasSingleTab) || hasVerticalTabs;
+    let hideZoarTabsToolbar =
+      this._zoarStripHidden && !isSingleTabWindow && !hasVerticalTabs;
+    let hideTabsToolbar = hideNativeTabsToolbar || hideZoarTabsToolbar;
 
     // We only want a non-customized titlebar for popups. It should not be the
     // case, but if a popup window contains more than one tab we re-enable
@@ -10141,6 +10152,7 @@ var TabBarVisibility = {
     let navbar = document.getElementById("nav-bar");
 
     gNavToolbox.toggleAttribute("tabs-hidden", hideTabsToolbar);
+    gNavToolbox.toggleAttribute("data-zoar-tab-strip-hidden", hideZoarTabsToolbar);
     // Should the nav-bar look and function like a titlebar?
     navbar.classList.toggle(
       "browser-titlebar",
@@ -10163,10 +10175,10 @@ var TabBarVisibility = {
     // Stylize close menu items based on tab visibility. When a window will only
     // ever have a single tab, only show the option to close the tab, and
     // simplify the text since we don't need to disambiguate from closing the window.
-    document.getElementById("menu_closeWindow").hidden = hideTabsToolbar;
+    document.getElementById("menu_closeWindow").hidden = hideNativeTabsToolbar;
     document.l10n.setAttributes(
       document.getElementById("menu_close"),
-      hideTabsToolbar
+      hideNativeTabsToolbar
         ? "tabbrowser-menuitem-close"
         : "tabbrowser-menuitem-close-tab"
     );

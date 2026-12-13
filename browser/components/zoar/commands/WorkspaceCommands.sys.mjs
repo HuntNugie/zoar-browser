@@ -65,6 +65,8 @@ const COMMAND_FIELDS = {
     rehome: readPolicy("parent"),
   },
   "tab.select": { tabId: readId },
+  "tab.close": { tabId: readId },
+  "tab.pin": { tabId: readId, pinned: readBoolean },
   "tab.move": { tabId: readId, workspaceId: readId, folderId: readParent },
   "tab.reorder": { tabId: readId, order: readOrder },
   "tab.setPosition": { tabId: readId, position: readPosition },

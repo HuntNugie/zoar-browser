@@ -4,7 +4,9 @@
 
 #navigator-toolbox[data-zoar-chrome] #zoar-atlas-button {
   --zoar-atlas-stylesheet: mounted;
-  list-style-image: url("chrome://browser/skin/tabs.svg");
+  list-style-image: url("chrome://browser/content/zoar/icons/atlas.svg");
+  -moz-context-properties: fill;
+  fill: currentColor;
   margin-inline: var(--zoar-space-unit);
   --toolbarbutton-border-radius: var(--zoar-radius-pill);
 
@@ -123,7 +125,7 @@
     font-weight: 620;
   }
 
-  :is(.zoar-atlas-workspace, .zoar-atlas-add, .zoar-atlas-close, .zoar-atlas-card-action) {
+  :is(.zoar-atlas-workspace, .zoar-atlas-add, .zoar-atlas-new-tab, .zoar-atlas-close, .zoar-atlas-card-action) {
     min-block-size: 30px;
     border: 1px solid transparent;
     border-radius: var(--zoar-radius-pill);
@@ -179,7 +181,7 @@
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--zoar-atlas-muted) 35%, transparent);
   }
 
-  :is(.zoar-atlas-add, .zoar-atlas-close) {
+  :is(.zoar-atlas-add, .zoar-atlas-new-tab, .zoar-atlas-close) {
     display: grid;
     flex: none;
     place-items: center;
@@ -190,6 +192,8 @@
       inline-size: 14px;
       block-size: 14px;
       background: currentColor;
+      -moz-context-properties: fill;
+      fill: currentColor;
       mask: var(--atlas-tool-icon) center / contain no-repeat;
     }
   }
@@ -199,8 +203,13 @@
     color: var(--zoar-atlas-muted);
   }
 
+  .zoar-atlas-new-tab {
+    --atlas-tool-icon: url("chrome://browser/content/zoar/icons/new-tab.svg");
+    color: var(--atlas-folder-ink);
+  }
+
   .zoar-atlas-add {
-    --atlas-tool-icon: url("chrome://global/skin/icons/folder.svg");
+    --atlas-tool-icon: url("chrome://browser/content/zoar/icons/folder.svg");
     position: relative;
     color: var(--atlas-folder-ink);
 
@@ -459,16 +468,18 @@
         inline-size: 100%;
         block-size: 100%;
         background-color: currentColor;
+        -moz-context-properties: fill;
+        fill: currentColor;
         mask: var(--atlas-state-icon) center / contain no-repeat;
       }
     }
 
     [data-atlas-state="pinned"] {
-      --atlas-state-icon: url("chrome://browser/skin/pin-12.svg");
+      --atlas-state-icon: url("chrome://browser/content/zoar/icons/pin.svg");
     }
 
     [data-atlas-state="favorite"] {
-      --atlas-state-icon: url("chrome://browser/skin/bookmark.svg");
+      --atlas-state-icon: url("chrome://browser/content/zoar/icons/favorite.svg");
     }
 
     [data-atlas-state="busy"] {
