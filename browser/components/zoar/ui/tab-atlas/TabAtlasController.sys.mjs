@@ -2,7 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { TabAtlasView } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasView.sys.mjs";
+import {
+  TabAtlasView,
+  removeClosingAtlasPanel,
+} from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasView.sys.mjs";
 import { openAtlasEditor } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasEditing.sys.mjs";
 import { listenForAtlasDrag } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasDrag.sys.mjs";
 
@@ -116,7 +119,9 @@ export class TabAtlasController {
   destroy() {
     this.#destroyed = true;
     this.#close();
-    this.#document.querySelector("[data-atlas-closing]")?.remove();
+    removeClosingAtlasPanel(
+      this.#document.querySelector("[data-atlas-closing]")
+    );
     this.#button?.removeEventListener("command", this.#toggle);
     this.#button?.remove();
     if (this.#localized) {
@@ -161,7 +166,7 @@ export class TabAtlasController {
     if (!browserArea || !canShowAtlas(this.#commands.getSnapshot())) {
       return;
     }
-    doc.querySelector("[data-atlas-closing]")?.remove();
+    removeClosingAtlasPanel(doc.querySelector("[data-atlas-closing]"));
     const view = new TabAtlasView(win, this.#fallback);
     const { panel } = view;
     const lifetime = new win.AbortController();

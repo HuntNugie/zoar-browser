@@ -403,8 +403,18 @@ add_task(async function test_atlas_native_surface_priority_and_keyboard() {
     closing.getAnimations().map(animation => animation.finished)
   );
   Assert.ok(!closing.isConnected);
+  Assert.ok(closing.hidden, "The closing frame was released before removal");
 
   await openAtlas(win);
+  toggle(win).doCommand();
+  const interrupted = win.document.querySelector("[data-atlas-closing]");
+  Assert.ok(interrupted?.isConnected, "The outro is still running");
+  toggle(win).doCommand();
+  Assert.ok(panel(win), "The Atlas can reopen during the outro");
+  Assert.ok(
+    interrupted.hidden && !interrupted.isConnected,
+    "Reopening also releases the previous closing frame"
+  );
   await UrlbarTestUtils.openTrustPanel(win);
   Assert.ok(!panel(win));
   Assert.equal(win.document.getElementById("trustpanel-popup").state, "open");

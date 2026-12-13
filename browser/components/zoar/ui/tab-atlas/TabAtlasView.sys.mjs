@@ -30,6 +30,17 @@ export function button(doc, className, label) {
   return node;
 }
 
+export function removeClosingAtlasPanel(panel) {
+  if (!panel?.isConnected) {
+    return;
+  }
+  panel.style.animation = "none";
+  panel.hidden = true;
+  // Tear down the closing animation's frame before detaching the subtree.
+  panel.getBoundingClientRect();
+  panel.remove();
+}
+
 function setText(node, value) {
   if (node.textContent !== value) {
     node.textContent = value;
@@ -268,13 +279,14 @@ export class TabAtlasView {
       this.panel.remove();
       return;
     }
-    this.panel.removeAttribute("id");
-    this.panel.setAttribute("aria-hidden", "true");
-    this.panel.inert = true;
-    this.panel.dataset.atlasClosing = "";
+    const { panel } = this;
+    panel.removeAttribute("id");
+    panel.setAttribute("aria-hidden", "true");
+    panel.inert = true;
+    panel.dataset.atlasClosing = "";
     Promise.allSettled(
-      this.panel.getAnimations().map(animation => animation.finished)
-    ).then(() => this.panel.remove());
+      panel.getAnimations().map(animation => animation.finished)
+    ).then(() => removeClosingAtlasPanel(panel));
   }
 
   render(snapshot, folderId, revealLocation) {
