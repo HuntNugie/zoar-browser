@@ -14,6 +14,10 @@ const EDIT_ACTIONS = {
   workspace: ["workspace.create", "workspace.rename", "workspace.delete"],
 };
 
+function actionLabel(type) {
+  return "zoar-atlas-action-" + type.replace(".", "-");
+}
+
 function ordered(records) {
   return [...records].sort((first, second) => first.order - second.order);
 }
@@ -119,38 +123,59 @@ export function openAtlasEditor(
       (type !== "tab.reorder" || peers.length)
   );
   const doc = opener.ownerDocument;
+  const local = new doc.defaultView.AbortController();
+  const close = restore => {
+    signal.removeEventListener("abort", close);
+    local.abort();
+    view.editorHost.replaceChildren();
+    opener.setAttribute("aria-expanded", "false");
+    opener.removeAttribute("aria-controls");
+    if (restore === true) {
+      if (opener.isConnected) {
+        opener.focus({ preventScroll: true });
+      } else {
+        view.focusWorkspace();
+      }
+    }
+  };
+  signal.addEventListener("abort", close, { once: true });
+  const listen = { signal: local.signal };
+  const popover = element(doc, "div", "zoar-atlas-popover");
+  popover.id = "zoar-atlas-popover";
+  opener.setAttribute("aria-expanded", "true");
+  opener.setAttribute("aria-controls", popover.id);
+  view.editorHost.append(popover);
+  view.anchorEditor(opener, local.signal);
+
   const form = element(doc, "form", "zoar-atlas-editor");
-  form.setAttribute("aria-label", "");
-  doc.l10n.setAttributes(form, "zoar-atlas-editor");
+  const heading = element(doc, "h2", "zoar-atlas-edit-heading");
+  heading.id = "zoar-atlas-edit-heading";
+  form.setAttribute("aria-labelledby", heading.id);
   const controls = element(doc, "div", "zoar-atlas-edit-fields");
   const buttons = element(doc, "div", "zoar-atlas-edit-buttons");
   const cancel = button(doc, "", "zoar-atlas-cancel");
   cancel.dataset.atlasCancel = "";
   const submit = button(doc, "", "zoar-atlas-apply");
   submit.dataset.atlasApply = "";
-  const choice = picker(
-    doc,
-    form,
-    "operation",
-    "zoar-atlas-operation",
-    actions.map(type => ({
-      value: type,
-      label: "zoar-atlas-action-" + type.replace(".", "-"),
-    }))
-  );
-  choice.parentElement.hidden = actions.length === 1;
   buttons.append(cancel, submit);
-  form.append(controls, buttons);
+  form.append(heading, controls, buttons);
 
-  const renderFields = () => {
-    const type = choice.value;
+  let type;
+  const renderFields = action => {
+    type = action;
     const destructive = type.endsWith(".delete");
+    form.dataset.atlasOperation = type;
+    doc.l10n.setAttributes(heading, actionLabel(type));
     controls.replaceChildren();
     submit.type = destructive ? "button" : "submit";
     submit.toggleAttribute("data-atlas-destructive", destructive);
     doc.l10n.setAttributes(
       submit,
-      destructive ? "zoar-atlas-confirm-delete" : "zoar-atlas-apply"
+      destructive
+        ? "zoar-atlas-confirm-delete"
+        : type.endsWith(".rename")
+          ? "zoar-atlas-save-name"
+          : actionLabel(type)
     );
     if (type.endsWith(".rename") || type.endsWith(".create")) {
       const input = element(doc, "input");
@@ -202,8 +227,11 @@ export function openAtlasEditor(
         folderOptions(graph, workspaces.value)
       );
       destination.value = tab.membership.folderId ?? "";
-      workspaces.addEventListener("change", () =>
-        addOptions(doc, destination, folderOptions(graph, workspaces.value))
+      workspaces.addEventListener(
+        "change",
+        () =>
+          addOptions(doc, destination, folderOptions(graph, workspaces.value)),
+        listen
       );
     } else {
       picker(doc, controls, "direction", "zoar-atlas-order-position", [
@@ -222,12 +250,16 @@ export function openAtlasEditor(
         }))
       );
     }
+    popover.replaceChildren(form);
+    const focusField = controls.querySelector("input, select");
+    (focusField ?? cancel).focus();
+    if (type.endsWith(".rename")) {
+      focusField.select();
+    }
   };
 
-  choice.addEventListener("change", renderFields, { signal });
-  cancel.addEventListener("click", onCancel, { signal });
+  cancel.addEventListener("click", onCancel, listen);
   const commit = () => {
-    const type = choice.value;
     const read = name => form.elements.namedItem(name).value;
     let fields;
     switch (type) {
@@ -292,35 +324,90 @@ export function openAtlasEditor(
     "submit",
     event => {
       event.preventDefault();
-      if (!choice.value.endsWith(".delete")) {
+      if (!type.endsWith(".delete")) {
         commit();
       }
     },
-    { signal }
+    listen
   );
   submit.addEventListener(
     "click",
     () => {
-      if (choice.value.endsWith(".delete")) {
+      if (type.endsWith(".delete")) {
         commit();
       }
     },
-    { signal }
+    listen
   );
-  renderFields();
-  view.editorHost.append(form);
-  (choice.parentElement.hidden
-    ? controls.querySelector("input, select")
-    : choice
-  )?.focus();
-  return restore => {
-    form.remove();
-    if (restore) {
-      if (opener.isConnected) {
-        opener.focus({ preventScroll: true });
-      } else {
-        view.focusWorkspace();
+
+  if (kind === "new-folder") {
+    renderFields(actions[0]);
+  } else {
+    const menu = element(
+      doc,
+      "div",
+      "zoar-atlas-menu",
+      kind === "workspace"
+        ? "zoar-atlas-workspace-menu"
+        : "zoar-atlas-action-menu"
+    );
+    menu.setAttribute("role", "group");
+    if (kind === "workspace") {
+      for (const row of ordered(graph.workspaces)) {
+        const item = button(doc, "zoar-atlas-workspace-option");
+        item.dataset.atlasWorkspaceChoice = row.id;
+        item.style.setProperty("--atlas-workspace-color", row.color);
+        item.setAttribute("aria-pressed", String(row.id === workspaceId));
+        const name = element(doc, "bdi");
+        name.textContent = row.name;
+        item.append(name);
+        item.addEventListener(
+          "click",
+          () =>
+            onSubmit(
+              { type: "workspace.select", workspaceId: row.id },
+              graphRevision
+            ),
+          listen
+        );
+        menu.append(item);
       }
+      menu.append(element(doc, "hr"));
     }
-  };
+    for (const action of actions) {
+      const item = button(doc, "", actionLabel(action));
+      item.dataset.atlasOperation = action;
+      item.toggleAttribute(
+        "data-atlas-destructive",
+        action.endsWith(".delete")
+      );
+      item.addEventListener("click", () => renderFields(action), listen);
+      menu.append(item);
+    }
+    menu.addEventListener(
+      "keydown",
+      event => {
+        if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+          return;
+        }
+        const items = [...menu.querySelectorAll("button")];
+        const current = items.indexOf(doc.activeElement);
+        const offset = event.key === "ArrowUp" ? -1 : 1;
+        const next =
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? items.length - 1
+              : (current + offset + items.length) % items.length;
+        event.preventDefault();
+        items[next]?.focus();
+      },
+      listen
+    );
+    popover.append(menu);
+    (
+      menu.querySelector('[aria-pressed="true"]') ?? menu.firstElementChild
+    ).focus();
+  }
+  return close;
 }

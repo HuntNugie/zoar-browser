@@ -8,7 +8,11 @@ zoar-atlas-toggle =
 
 zoar-atlas-title = Tab Atlas
 zoar-atlas-workspace =
-    .aria-label = Workspace in this window
+    .aria-label = Switch workspace, current workspace is { $name }
+zoar-atlas-workspace-menu =
+    .aria-label = Workspaces and workspace actions
+zoar-atlas-action-menu =
+    .aria-label = Actions
 zoar-atlas-close =
     .aria-label = Close Tab Atlas
     .title = Close Tab Atlas
@@ -16,38 +20,45 @@ zoar-atlas-breadcrumbs =
     .aria-label = Folder path
 
 zoar-atlas-folders = Folders
-zoar-atlas-tabs = Tabs in this window
+zoar-atlas-tabs = Tabs
 zoar-atlas-unassigned = Unassigned tabs in this window
-zoar-atlas-empty-workspace = This workspace has no folders or tabs in this window.
-zoar-atlas-empty-folder = This folder has no subfolders or tabs in this window.
+zoar-atlas-empty-workspace = No folders or tabs here yet.
+zoar-atlas-empty-folder = This folder is empty in this window.
 zoar-atlas-untitled = Untitled tab
 
 zoar-atlas-state-selected = Selected
 zoar-atlas-state-pending = Pending restore
 zoar-atlas-state-unloaded = Unloaded
 zoar-atlas-state-pinned = Pinned
+    .title = Pinned
 zoar-atlas-state-favorite = Favorite
+    .title = Favorite
 zoar-atlas-state-busy = Loading
+    .title = Loading
 zoar-atlas-state-unavailable = Use the tab strip
 zoar-atlas-state-metadata-pending = Saving tab details
+zoar-atlas-folder-count =
+    { $count ->
+        [one] { $count } tab
+       *[other] { $count } tabs
+    }
 
 zoar-atlas-tab-error = Could not select this tab. It may have closed or moved to another window.
 zoar-atlas-workspace-error = Could not switch workspaces. Choose a workspace to try again.
 
-zoar-atlas-new-folder = New folder
-zoar-atlas-manage-workspace = Manage workspace
+zoar-atlas-new-folder =
+    .aria-label = New folder
+    .title = New folder
 zoar-atlas-card-actions =
     .aria-label = Actions for { $name }
     .title = Actions for { $name }
 zoar-atlas-card-actions-generic =
     .aria-label = Tab actions
     .title = Tab actions
-zoar-atlas-editor =
-    .aria-label = Edit Tab Atlas
-zoar-atlas-operation = Action
 zoar-atlas-name = Name
 zoar-atlas-cancel = Cancel
 zoar-atlas-apply = Apply
+zoar-atlas-save-name = Save
 zoar-atlas-confirm-delete = Delete
 zoar-atlas-confirm-folder = Delete “{ $name }”? Its folders and tabs will move to the parent. Firefox tabs stay open.
 zoar-atlas-confirm-workspace = Delete “{ $name }”? Its folders and tabs will move to Inbox. Firefox tabs stay open.

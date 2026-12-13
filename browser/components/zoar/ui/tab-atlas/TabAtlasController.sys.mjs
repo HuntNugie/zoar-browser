@@ -116,6 +116,7 @@ export class TabAtlasController {
   destroy() {
     this.#destroyed = true;
     this.#close();
+    this.#document.querySelector("[data-atlas-closing]")?.remove();
     this.#button?.removeEventListener("command", this.#toggle);
     this.#button?.remove();
     if (this.#localized) {
@@ -160,6 +161,7 @@ export class TabAtlasController {
     if (!browserArea || !canShowAtlas(this.#commands.getSnapshot())) {
       return;
     }
+    doc.querySelector("[data-atlas-closing]")?.remove();
     const view = new TabAtlasView(win, this.#fallback);
     const { panel } = view;
     const lifetime = new win.AbortController();
@@ -291,7 +293,6 @@ export class TabAtlasController {
       listen
     );
     panel.addEventListener("click", this.#onClick, listen);
-    panel.addEventListener("change", this.#onWorkspace, listen);
     listenForAtlasDrag(
       panel,
       signal,
@@ -357,6 +358,10 @@ export class TabAtlasController {
     if (Object.hasOwn(target.dataset, "atlasClose")) {
       this.#close("toggle");
     } else if (target.dataset.atlasEdit && !scope.busy) {
+      if (target.getAttribute("aria-expanded") === "true") {
+        this.#cancelEditor(scope);
+        return;
+      }
       scope.closeEditor?.(false);
       scope.view.clearError();
       scope.closeEditor = openAtlasEditor(
@@ -385,15 +390,6 @@ export class TabAtlasController {
       this.#execute(scope, {
         type: "tab.select",
         tabId: target.dataset.atlasTab,
-      });
-    }
-  };
-
-  #onWorkspace = event => {
-    if (event.target.matches(".zoar-atlas-workspace")) {
-      this.#execute(this.#scope, {
-        type: "workspace.select",
-        workspaceId: event.target.value,
       });
     }
   };
@@ -451,7 +447,7 @@ export class TabAtlasController {
     this.#scope = null;
     scope.closeEditor?.(false);
     scope.lifetime.abort();
-    scope.view.destroy();
+    scope.view.destroy(restore === "toggle" || restore === "content");
     this.#button.setAttribute("aria-expanded", "false");
     this.#button.removeAttribute("aria-controls");
     if (restore === "content" && !this.#nativeSurfaceOpen()) {

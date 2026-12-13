@@ -57,6 +57,12 @@ function project(snapshot, folderId) {
     folder => folder.workspaceId === workspace.id
   );
   const byId = new Map(folders.map(folder => [folder.id, folder]));
+  const children = new Map();
+  for (const folder of folders) {
+    const siblings = children.get(folder.parentId) ?? [];
+    siblings.push(folder);
+    children.set(folder.parentId, siblings);
+  }
   const trail = [];
   for (
     let folder = byId.get(folderId);
@@ -68,26 +74,35 @@ function project(snapshot, folderId) {
   folderId = trail[0]?.id ?? null;
   const tabs = [];
   const unassigned = [];
+  const counts = new Map();
   for (const tab of snapshot.tabs) {
-    if (!tab.membership) {
-      if (!folderId) {
-        unassigned.push(tab);
+    const membership = tab.membership;
+    if (!membership && !folderId) {
+      unassigned.push(tab);
+    } else if (membership?.workspaceId === workspace.id) {
+      if (membership.folderId === folderId) {
+        tabs.push(tab);
       }
-    } else if (
-      tab.membership.workspaceId === workspace.id &&
-      tab.membership.folderId === folderId
-    ) {
-      tabs.push(tab);
+      const id = membership.folderId;
+      counts.set(id, (counts.get(id) ?? 0) + 1);
     }
   }
   tabs.sort((a, b) => a.membership.order - b.membership.order);
+  const visibleFolders = (children.get(folderId) ?? []).sort(compareOrder);
   return {
     workspace,
     folderId,
     trail: [workspace, ...trail.reverse()],
-    folders: folders
-      .filter(folder => folder.parentId === folderId)
-      .sort(compareOrder),
+    folders: visibleFolders.map(folder => {
+      let tabCount = 0;
+      const descendants = [folder];
+      while (descendants.length) {
+        const { id } = descendants.pop();
+        tabCount += counts.get(id) ?? 0;
+        descendants.push(...(children.get(id) ?? []));
+      }
+      return { ...folder, tabCount };
+    }),
     tabs,
     unassigned,
   };
@@ -148,15 +163,16 @@ export class TabAtlasView {
     const header = element(doc, "header", "zoar-atlas-header");
     const title = element(doc, "h1", null, "zoar-atlas-title");
     title.id = "zoar-atlas-title";
-    this.#workspace = element(
-      doc,
-      "select",
-      "zoar-atlas-workspace",
-      "zoar-atlas-workspace"
-    );
+    this.#workspace = button(doc, "zoar-atlas-workspace");
+    this.#workspace.dataset.atlasEdit = "workspace";
+    this.#workspace.setAttribute("aria-expanded", "false");
+    this.#workspace.append(element(doc, "bdi"));
+    const newFolder = button(doc, "zoar-atlas-add", "zoar-atlas-new-folder");
+    newFolder.dataset.atlasEdit = "new-folder";
+    newFolder.setAttribute("aria-expanded", "false");
     const close = button(doc, "zoar-atlas-close", "zoar-atlas-close");
     close.dataset.atlasClose = "";
-    header.append(title, this.#workspace, close);
+    header.append(title, this.#workspace, newFolder, close);
 
     this.#scroll = element(doc, "div", "zoar-atlas-scroll");
     this.#trail = element(
@@ -165,12 +181,6 @@ export class TabAtlasView {
       "zoar-atlas-breadcrumbs",
       "zoar-atlas-breadcrumbs"
     );
-    const tools = element(doc, "div", "zoar-atlas-tools");
-    const newFolder = button(doc, "", "zoar-atlas-new-folder");
-    const workspaceActions = button(doc, "", "zoar-atlas-manage-workspace");
-    newFolder.dataset.atlasEdit = "new-folder";
-    workspaceActions.dataset.atlasEdit = "workspace";
-    tools.append(newFolder, workspaceActions);
     this.editorHost = element(doc, "div", "zoar-atlas-editor-host");
     this.#folders = this.#addGroup("zoar-atlas-folders");
     this.#tabs = this.#addGroup("zoar-atlas-tabs");
@@ -183,9 +193,9 @@ export class TabAtlasView {
     );
     this.#error = element(doc, "p", "zoar-atlas-error");
     this.#error.setAttribute("role", "status");
-    this.#scroll.prepend(this.#trail, tools, this.editorHost);
+    this.#scroll.prepend(this.#trail);
     this.#scroll.append(this.#empty);
-    this.panel.append(header, this.#error, this.#scroll);
+    this.panel.append(header, this.#scroll, this.#error, this.editorHost);
   }
 
   #addGroup(label) {
@@ -193,6 +203,7 @@ export class TabAtlasView {
     const section = element(doc, "section", "zoar-atlas-group");
     const heading = element(doc, "h2", null, label);
     const list = element(doc, "div", "zoar-atlas-grid");
+    list.dataset.atlasGroup = label;
     section.append(heading, list);
     this.#scroll.append(section);
     return list;
@@ -216,9 +227,54 @@ export class TabAtlasView {
     this.#error.textContent = "";
   }
 
-  destroy() {
+  anchorEditor(opener, signal) {
+    const panel = this.panel;
+    const host = this.editorHost;
+    const win = this.#window;
+    const place = () => {
+      const bounds = panel.getBoundingClientRect();
+      const anchor = opener.isConnected ? opener : this.#workspace;
+      const target = anchor.getBoundingClientRect();
+      const gap = 8;
+      const width = host.offsetWidth;
+      const height = host.offsetHeight;
+      const left = Math.max(
+        gap,
+        Math.min(bounds.width - width - gap, target.right - bounds.left - width)
+      );
+      const top = Math.max(
+        gap,
+        Math.min(target.bottom + 4, win.innerHeight - height - gap) - bounds.top
+      );
+      host.style.left = left + "px";
+      host.style.top = top + "px";
+    };
+    const observer = new win.ResizeObserver(place);
+    observer.observe(panel);
+    observer.observe(host);
+    panel.addEventListener("scroll", place, { capture: true, signal });
+    signal.addEventListener("abort", () => observer.disconnect(), {
+      once: true,
+    });
+    place();
+  }
+
+  destroy(animate = false) {
     this.#window.cancelAnimationFrame(this.#frame);
-    this.panel.remove();
+    if (
+      !animate ||
+      this.#window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      this.panel.remove();
+      return;
+    }
+    this.panel.removeAttribute("id");
+    this.panel.setAttribute("aria-hidden", "true");
+    this.panel.inert = true;
+    this.panel.dataset.atlasClosing = "";
+    Promise.allSettled(
+      this.panel.getAnimations().map(animation => animation.finished)
+    ).then(() => this.panel.remove());
   }
 
   render(snapshot, folderId, revealLocation) {
@@ -228,18 +284,19 @@ export class TabAtlasView {
     const keepFocus = this.panel.contains(focused);
     const projected = project(snapshot, folderId);
     const { workspace, folders, tabs, unassigned, trail } = projected;
-    const workspaces = [...snapshot.graph.workspaces].sort(compareOrder);
-    reconcileChildren(
-      this.#workspace,
-      workspaces,
-      item => item.id,
-      () => element(doc, "option"),
-      (node, item) => {
-        node.value = item.id;
-        setText(node, item.name);
-      }
-    )(Infinity);
-    this.#workspace.value = workspace.id;
+    setText(this.#workspace.firstElementChild, workspace.name);
+    doc.l10n.setAttributes(this.#workspace, "zoar-atlas-workspace", {
+      name: workspace.name,
+    });
+    this.#workspace.style.setProperty(
+      "--atlas-workspace-color",
+      workspace.color
+    );
+    this.panel.dataset.atlasColumns = Math.min(
+      3,
+      Math.max(1, folders.length, tabs.length, unassigned.length)
+    );
+    this.#trail.hidden = trail.length === 1;
     reconcileChildren(
       this.#trail,
       trail,
@@ -283,7 +340,19 @@ export class TabAtlasView {
     batch();
     if (revealLocation) {
       this.#scroll.scrollTop = 0;
-      this.#trail.lastElementChild.focus({ preventScroll: true });
+      if (this.#trail.hidden) {
+        this.focusWorkspace();
+      } else {
+        this.#trail.lastElementChild.focus({ preventScroll: true });
+      }
+      this.#scroll.getAnimations().forEach(animation => animation.cancel());
+      if (
+        !this.#window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        this.#scroll.animate([{ opacity: 0.66 }, { opacity: 1 }], {
+          duration: 120,
+        });
+      }
     } else if (keepFocus && doc.activeElement !== focused) {
       if (focused.isConnected) {
         focused.focus({ preventScroll: true });
@@ -312,6 +381,11 @@ export class TabAtlasView {
             name: row.name,
           });
           setText(title, row.name);
+          this.#document.l10n.setAttributes(
+            title.nextElementSibling,
+            "zoar-atlas-folder-count",
+            { count: row.tabCount }
+          );
           return;
         }
         node.dataset.atlasTab = row.persistentId ?? "";
@@ -374,7 +448,9 @@ export class TabAtlasView {
     icon.setAttribute("aria-hidden", "true");
     const content = element(doc, "span", "zoar-atlas-card-content");
     content.append(element(doc, "bdi", "zoar-atlas-card-title"));
-    if (!isFolder) {
+    if (isFolder) {
+      content.append(element(doc, "span", "zoar-atlas-card-location"));
+    } else {
       const badges = element(doc, "span", "zoar-atlas-badges");
       for (const state of [...TAB_STATES, "unavailable", "metadata-pending"]) {
         const badge = element(doc, "span", null, "zoar-atlas-state-" + state);
@@ -387,6 +463,7 @@ export class TabAtlasView {
     const item = element(doc, "div", "zoar-atlas-item");
     const action = button(doc, "zoar-atlas-card-action");
     action.dataset.atlasEdit = isFolder ? "folder" : "tab";
+    action.setAttribute("aria-expanded", "false");
     item.append(card, action);
     return item;
   }

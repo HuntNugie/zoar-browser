@@ -107,9 +107,8 @@ function card(atlas, name) {
 }
 
 function chooseWorkspace(win, atlas, id) {
-  const select = atlas.querySelector("select");
-  select.value = id;
-  select.dispatchEvent(new win.Event("change", { bubbles: true }));
+  atlas.querySelector(".zoar-atlas-workspace").click();
+  atlas.querySelector(`[data-atlas-workspace-choice="${id}"]`).click();
   return TestUtils.waitForCondition(
     () => ZoarWindow.getCommands(win).getSnapshot().selectedWorkspaceId === id,
     "The workspace selection changed through the facade"
@@ -223,7 +222,10 @@ add_task(
 
     const atlas = await openAtlas(first);
     Assert.equal(atlas.getAttribute("role"), "dialog");
-    Assert.equal(first.document.activeElement, atlas.querySelector("select"));
+    Assert.equal(
+      first.document.activeElement,
+      atlas.querySelector(".zoar-atlas-workspace")
+    );
     Assert.equal(toggle(first).getAttribute("aria-expanded"), "true");
     Assert.ok(
       first.document.getElementById("TabsToolbar").getBoundingClientRect()
@@ -379,11 +381,28 @@ add_task(async function test_atlas_native_surface_priority_and_keyboard() {
   const bounds = atlas.getBoundingClientRect();
   const nativeBar = win.gURLBar;
   Assert.greater(bounds.top, nativeBar.getBoundingClientRect().bottom);
-  Assert.lessOrEqual(bounds.width, 900);
+  Assert.lessOrEqual(bounds.width, 676);
+  const address = win.document
+    .getElementById("urlbar-container")
+    .getBoundingClientRect();
+  const trigger = toggle(win).getBoundingClientRect();
+  Assert.less(
+    Math.min(
+      Math.abs(address.right - trigger.left),
+      Math.abs(address.left - trigger.right)
+    ),
+    20
+  );
   Assert.equal(win.getComputedStyle(atlas).animationDuration, "0.24s");
   EventUtils.synthesizeKey("KEY_Escape", {}, win);
   Assert.ok(!panel(win));
   Assert.equal(win.document.activeElement, toggle(win));
+  const closing = win.document.querySelector("[data-atlas-closing]");
+  Assert.ok(closing?.inert, "The closing surface cannot capture input");
+  await Promise.allSettled(
+    closing.getAnimations().map(animation => animation.finished)
+  );
+  Assert.ok(!closing.isConnected);
 
   await openAtlas(win);
   await UrlbarTestUtils.openTrustPanel(win);
@@ -439,7 +458,10 @@ add_task(async function test_atlas_direction_and_dpi() {
     Assert.equal(win.devicePixelRatio, 1.25);
     Assert.equal(win.getComputedStyle(atlas).direction, "rtl");
     Assert.ok(bounds.left >= 0 && bounds.right <= win.innerWidth);
-    Assert.equal(win.document.activeElement, atlas.querySelector("select"));
+    Assert.equal(
+      win.document.activeElement,
+      atlas.querySelector(".zoar-atlas-workspace")
+    );
   } finally {
     if (win && !win.closed) {
       await BrowserTestUtils.closeWindow(win);

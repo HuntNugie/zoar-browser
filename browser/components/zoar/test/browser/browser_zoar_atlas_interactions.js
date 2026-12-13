@@ -58,7 +58,7 @@ function change(ctx, node, value) {
 }
 
 function operation(ctx, type) {
-  change(ctx, editor(ctx).elements.operation, type);
+  ctx.panel.querySelector(`button[data-atlas-operation="${type}"]`).click();
 }
 
 function submit(ctx) {
@@ -112,7 +112,8 @@ function command(ctx, type, fields) {
 }
 
 function selectWorkspace(ctx, id) {
-  change(ctx, ctx.panel.querySelector(".zoar-atlas-workspace"), id);
+  ctx.panel.querySelector(".zoar-atlas-workspace").click();
+  ctx.panel.querySelector(`[data-atlas-workspace-choice="${id}"]`).click();
   return TestUtils.waitForCondition(
     () => ctx.commands.getSnapshot().selectedWorkspaceId === id
   );
@@ -169,9 +170,10 @@ add_task(async function test_folder_and_workspace_forms() {
   const inbox = ctx.commands.getSnapshot().graph.defaultWorkspaceId;
   action(ctx, "workspace");
   Assert.ok(
-    !editor(ctx).querySelector('[value="workspace.delete"]'),
+    !ctx.panel.querySelector('[data-atlas-operation="workspace.delete"]'),
     "Inbox deletion is unavailable"
   );
+  operation(ctx, "workspace.create");
   editor(ctx).elements.name.value = "Edit project";
   submit(ctx);
   await live(ctx, "saved");
@@ -194,6 +196,8 @@ add_task(async function test_folder_and_workspace_forms() {
   const child = await folderByEditor(ctx, "Empty child");
   Assert.equal(child.parentId, root.id);
   action(ctx, "folder", child.id);
+  operation(ctx, "folder.rename");
+  Assert.equal(editor(ctx).elements.name.selectionEnd, "Empty child".length);
   editor(ctx).elements.name.value = "Renamed child";
   submit(ctx);
   await live(ctx, "saved");
@@ -202,11 +206,16 @@ add_task(async function test_folder_and_workspace_forms() {
   Assert.equal(renamed.parentId, root.id);
 
   action(ctx, "folder", child.id);
-  editor(ctx).elements.operation.focus();
+  Assert.ok(!editor(ctx), "Opening folder actions does not open a form");
   EventUtils.synthesizeKey("KEY_ArrowDown", {}, ctx.win);
+  Assert.equal(
+    ctx.win.document.activeElement.dataset.atlasOperation,
+    "folder.move"
+  );
+  EventUtils.synthesizeKey("KEY_Enter", {}, ctx.win);
   await TestUtils.waitForCondition(
-    () => editor(ctx)?.elements.operation.value === "folder.move",
-    "The native action selector supports keyboard navigation"
+    () => editor(ctx)?.dataset.atlasOperation === "folder.move",
+    "The context menu supports keyboard navigation and activation"
   );
   editor(ctx).elements.destination.value = sibling.id;
   submit(ctx);
@@ -252,6 +261,7 @@ add_task(async function test_folder_and_workspace_forms() {
   );
 
   action(ctx, "folder", sibling.id);
+  operation(ctx, "folder.rename");
   editor(ctx).elements.name.value = "Stale rename";
   Assert.equal(
     (
@@ -453,6 +463,7 @@ add_task(
     Assert.equal(row(ctx, first.id).membership.folderId, null);
 
     action(ctx, "workspace");
+    operation(ctx, "workspace.create");
     editor(ctx).elements.name.value = "Tab destination";
     submit(ctx);
     const otherWorkspace = await graphRecord(
@@ -461,6 +472,7 @@ add_task(
       "Tab destination"
     );
     action(ctx, "tab", first.id);
+    operation(ctx, "tab.move");
     change(ctx, editor(ctx).elements.workspace, otherWorkspace.id);
     submit(ctx);
     await live(ctx, "native-save");
@@ -470,6 +482,7 @@ add_task(
     Assert.ok(!first.tab.linkedPanel && !second.tab.linkedPanel);
 
     action(ctx, "tab", second.id);
+    operation(ctx, "tab.move");
     change(ctx, editor(ctx).elements.workspace, otherWorkspace.id);
     ctx.win.gBrowser.removeTab(second.tab, { animate: false });
     await TestUtils.waitForCondition(
