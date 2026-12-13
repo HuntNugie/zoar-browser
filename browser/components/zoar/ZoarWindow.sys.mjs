@@ -24,24 +24,31 @@ export class ZoarWindowLifecycle {
   }
 
   init(window) {
-    if (
-      window.closed ||
-      !window.gBrowser ||
-      this.#windows.has(window) ||
-      !this.#profile.ensureInitialized()
-    ) {
+    if (window.closed || !window.gBrowser || this.#windows.has(window)) {
       return;
     }
 
-    this.#windows.set(window, {
-      phase: "initialized",
-      lifetime: new AbortController(),
-    });
+    try {
+      if (!this.#profile.ensureInitialized()) {
+        return;
+      }
+      const lifetime = new AbortController();
+      const profileSignal = this.#profile.signal;
+      this.#windows.set(window, {
+        phase: "initialized",
+        lifetime,
+        profileSignal,
+        signal: AbortSignal.any([lifetime.signal, profileSignal]),
+      });
+    } catch (error) {
+      this.uninit(window);
+      console.error("Zoar window initialization failed", error);
+    }
   }
 
   onDelayedStartup(window) {
     const state = this.#windows.get(window);
-    if (state?.phase !== "initialized" || this.#profile.signal.aborted) {
+    if (state?.phase !== "initialized" || state.signal.aborted) {
       return;
     }
 
@@ -50,18 +57,34 @@ export class ZoarWindowLifecycle {
   }
 
   async #waitForReadiness(state, delayedStartupPromise) {
+    const { signal } = state;
+    let onAbort;
+    const cancelled = new Promise(resolve => {
+      onAbort = () => resolve(false);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
     try {
-      await Promise.all([delayedStartupPromise, this.#waitForSessionStore()]);
+      // The race handles late rejections without cancelling native promises.
+      const ready = Promise.all([
+        delayedStartupPromise,
+        Promise.resolve().then(() => {
+          if (!signal.aborted) {
+            return this.#waitForSessionStore();
+          }
+          return undefined;
+        }),
+      ]).then(() => true);
+      if ((await Promise.race([ready, cancelled])) && !signal.aborted) {
+        state.phase = "ready";
+      }
     } catch (error) {
-      if (!this.#isAborted(state)) {
+      if (!signal.aborted) {
         state.phase = "failed";
+        state.lifetime.abort();
         console.error("Zoar window readiness failed", error);
       }
-      return;
-    }
-
-    if (!this.#isAborted(state)) {
-      state.phase = "ready";
+    } finally {
+      signal.removeEventListener("abort", onAbort);
     }
   }
 
@@ -74,11 +97,7 @@ export class ZoarWindowLifecycle {
 
   getPhase(window) {
     const state = this.#windows.get(window);
-    return state && !this.#isAborted(state) ? state.phase : null;
-  }
-
-  #isAborted(state) {
-    return state.lifetime.signal.aborted || this.#profile.signal.aborted;
+    return state && !state.profileSignal.aborted ? state.phase : null;
   }
 }
 

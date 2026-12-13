@@ -24,6 +24,7 @@ async function openZoarTestWindow(options) {
 }
 
 add_task(async function test_native_window_lifecycle() {
+  Assert.ok(Services.prefs.getBoolPref("zoar.enabled"), "Enabled at startup");
   const first = await openZoarTestWindow();
   const second = await openZoarTestWindow();
   Assert.ok(ZoarProfile.initialized, "The profile lifecycle is initialized");
@@ -102,6 +103,14 @@ add_task(async function test_controlled_readiness_and_shutdown() {
   lifecycle.uninit(win);
   lifecycle.uninit(win);
   lifecycle.init(win);
+  let completionSettled = false;
+  completion.then(() => {
+    completionSettled = true;
+  });
+  await TestUtils.waitForCondition(
+    () => completionSettled,
+    "Window close settles the Zoar wait before SessionStore resolves"
+  );
   sessionReady.resolve();
   await Promise.all([completion, otherCompletion]);
   Assert.equal(lifecycle.getPhase(win), null, "Late completion keeps window closed");
@@ -114,6 +123,14 @@ add_task(async function test_controlled_readiness_and_shutdown() {
   const closingCompletion = lifecycle.onDelayedStartup(closingWin);
   profile.observe(null, "profile-before-change");
   profile.shutdown();
+  let closingSettled = false;
+  closingCompletion.then(() => {
+    closingSettled = true;
+  });
+  await TestUtils.waitForCondition(
+    () => closingSettled,
+    "Profile shutdown settles the Zoar wait before native startup resolves"
+  );
   pending.resolve();
   await closingCompletion;
   Assert.deepEqual(removed, added, "Profile shutdown removes the observer once");
@@ -123,6 +140,32 @@ add_task(async function test_controlled_readiness_and_shutdown() {
   const lateWin = { gBrowser: {} };
   lifecycle.init(lateWin);
   Assert.equal(lifecycle.getPhase(lateWin), null, "Shutdown blocks new windows");
+});
+
+add_task(async function test_late_readiness_rejection_after_cancellation() {
+  const profile = new ZoarProfileLifecycle({
+    addObserver() {},
+    removeObserver() {},
+  });
+  const sessionReady = Promise.withResolvers();
+  const delayed = Promise.withResolvers();
+  const lifecycle = new ZoarWindowLifecycle(profile, () => sessionReady.promise);
+  const win = { gBrowser: {}, delayedStartupPromise: delayed.promise };
+  lifecycle.init(win);
+  const completion = lifecycle.onDelayedStartup(win);
+  await Promise.resolve();
+  lifecycle.uninit(win);
+
+  let settled = false;
+  completion.then(() => {
+    settled = true;
+  });
+  await TestUtils.waitForCondition(() => settled, "Zoar wait settles on unload");
+  sessionReady.reject(new Error("Expected late SessionStore rejection"));
+  delayed.reject(new Error("Expected late native startup rejection"));
+  await TestUtils.waitForTick();
+  Assert.equal(lifecycle.getPhase(win), null, "Late failures cannot revive state");
+  profile.shutdown();
 });
 
 add_task(async function test_controlled_readiness_failure_is_contained() {

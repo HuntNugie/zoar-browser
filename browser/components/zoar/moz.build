@@ -3,12 +3,20 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 MOZ_SRC_FILES += [
+    "ZoarFeatureFlags.sys.mjs",
     "ZoarStartup.sys.mjs",
     "ZoarWindow.sys.mjs",
 ]
+
+JS_PREFERENCE_FILES += ["zoar.js"]
 
 EXTRA_COMPONENTS += ["ZoarComponents.manifest"]
 
 JAR_MANIFESTS += ["jar.mn"]
 
-BROWSER_CHROME_MANIFESTS += ["test/browser/browser.toml"]
+BROWSER_CHROME_MANIFESTS += [
+    "test/browser/browser-lifecycle.toml",
+    "test/browser/browser.toml",
+]
+
+XPCSHELL_TESTS_MANIFESTS += ["test/xpcshell/xpcshell.toml"]
