@@ -98,9 +98,15 @@ add_task(async function test_identity_over_native_load_unload_and_undo() {
     "valid",
     "Fresh tab has valid metadata"
   );
+  await TestUtils.waitForCondition(() => JSON.parse(raw(tab)).workspaceId);
   Assert.deepEqual(Object.keys(JSON.parse(raw(tab))).sort(), [
+    "favorite",
+    "folderId",
     "id",
+    "order",
+    "position",
     "schemaVersion",
+    "workspaceId",
   ]);
 
   let loaded = BrowserTestUtils.browserLoaded(

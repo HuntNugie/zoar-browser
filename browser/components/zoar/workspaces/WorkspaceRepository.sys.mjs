@@ -31,6 +31,8 @@ export class WorkspaceRepository {
   #tail;
   #closing = false;
   #closePromise;
+  #subscribers = new Set();
+  #view;
 
   constructor({
     directory,
@@ -58,11 +60,36 @@ export class WorkspaceRepository {
     return this.#ready;
   }
 
+  get view() {
+    return (this.#view ??= Object.freeze({
+      ready: this.#ready,
+      getSnapshot: () => this.getSnapshot(),
+      subscribe: listener => this.subscribe(listener),
+    }));
+  }
+
   getSnapshot() {
     return this.#snapshot;
   }
 
+  subscribe(listener) {
+    if (typeof listener !== "function") {
+      throw new TypeError("Expected a workspace snapshot listener");
+    }
+    if (!this.#closing) {
+      this.#subscribers.add(listener);
+    }
+    return () => this.#subscribers.delete(listener);
+  }
+
   #publish(health, reason, graph = this.#snapshot.graph) {
+    if (
+      health === this.#snapshot.health &&
+      reason === this.#snapshot.reason &&
+      graph === this.#snapshot.graph
+    ) {
+      return this.#snapshot;
+    }
     this.#snapshot = Object.freeze({
       revision:
         this.#snapshot.revision + Number(graph !== this.#snapshot.graph),
@@ -70,6 +97,15 @@ export class WorkspaceRepository {
       health,
       reason,
     });
+    for (const listener of [...this.#subscribers]) {
+      if (this.#subscribers.has(listener)) {
+        try {
+          listener(this.#snapshot);
+        } catch {
+          console.error("Zoar workspace snapshot listener failed");
+        }
+      }
+    }
     return this.#snapshot;
   }
 
@@ -173,17 +209,25 @@ export class WorkspaceRepository {
     );
   }
 
-  update(transform) {
+  update(transform, { expectedRevision } = {}) {
     if (this.#closing) {
       return Promise.resolve({ status: "closed", snapshot: this.#snapshot });
     }
-    const operation = this.#tail.then(() => this.#commit(transform));
+    const operation = this.#tail.then(() =>
+      this.#commit(transform, expectedRevision)
+    );
     this.#tail = operation.catch(() => {});
     return operation;
   }
 
-  async #commit(transform) {
+  async #commit(transform, expectedRevision) {
     const current = this.#snapshot;
+    if (
+      expectedRevision !== undefined &&
+      expectedRevision !== current.revision
+    ) {
+      return { status: "stale-revision", snapshot: current };
+    }
     if (current.health === "read-only") {
       return { status: "read-only", snapshot: current };
     }
@@ -203,6 +247,9 @@ export class WorkspaceRepository {
             : "transform-failed",
         snapshot: current,
       };
+    }
+    if (JSON.stringify(candidate) === JSON.stringify(current.graph)) {
+      return { status: "unchanged", snapshot: current };
     }
     try {
       await this.#writeGraph(this.#backupPath, current.graph);
@@ -225,6 +272,7 @@ export class WorkspaceRepository {
   shutdown() {
     this.#closing = true;
     this.#closePromise ??= this.#tail.then(() => {
+      this.#subscribers.clear();
       this.#shutdownClient.removeBlocker(this.#onShutdown);
     });
     return this.#closePromise;

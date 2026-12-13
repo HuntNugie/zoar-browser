@@ -1,6 +1,8 @@
 [DEFAULT]
 prefs = ["zoar.enabled=true"]
 
+["browser_zoar_domain_commands.js"]
+
 ["browser_zoar_fallback.js"]
 
 ["browser_zoar_tab_identity.js"]

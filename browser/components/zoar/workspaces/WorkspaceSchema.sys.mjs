@@ -27,14 +27,14 @@ function requireFields(record, fields) {
   }
 }
 
-function readId(id) {
+export function readId(id) {
   if (typeof id !== "string" || !UUID.test(id)) {
     throw new WorkspaceGraphError("invalid-id");
   }
   return id.toLowerCase();
 }
 
-function readName(name) {
+export function readName(name) {
   if (
     typeof name !== "string" ||
     !name.trim() ||
@@ -49,14 +49,14 @@ function readName(name) {
   return name;
 }
 
-function readOrder(order) {
+export function readOrder(order) {
   if (!Number.isSafeInteger(order) || order < 0) {
     throw new WorkspaceGraphError("invalid-order");
   }
   return order || 0;
 }
 
-function readPosition(position) {
+export function readPosition(position) {
   requireFields(position, ["x", "y"]);
   const { x, y } = position;
   if (

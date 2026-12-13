@@ -5,6 +5,7 @@
 import { ZoarFeatureFlags } from "moz-src:///browser/components/zoar/ZoarFeatureFlags.sys.mjs";
 import { FirefoxSessionAdapter } from "moz-src:///browser/components/zoar/adapters/firefox/FirefoxSessionAdapter.sys.mjs";
 import { TabIdentityManager } from "moz-src:///browser/components/zoar/session/TabIdentityManager.sys.mjs";
+import { ZoarCommands } from "moz-src:///browser/components/zoar/commands/ZoarCommands.sys.mjs";
 import { WorkspaceRepository } from "moz-src:///browser/components/zoar/workspaces/WorkspaceRepository.sys.mjs";
 
 export const ZoarStartup = Object.freeze({
@@ -21,6 +22,7 @@ export class ZoarProfileLifecycle {
   #lifetime = null;
   #tabIdentityManager = null;
   #workspaceRepository = null;
+  #commands = null;
   #createWorkspaceRepository;
 
   constructor(
@@ -57,6 +59,13 @@ export class ZoarProfileLifecycle {
     return (this.#workspaceRepository ??= this.#createWorkspaceRepository());
   }
 
+  get commands() {
+    const repository = this.workspaceRepository;
+    return repository
+      ? (this.#commands ??= new ZoarCommands(repository))
+      : null;
+  }
+
   ensureInitialized() {
     if (this.#shutdown || !this.#featureFlags.enabled) {
       return false;
@@ -83,6 +92,8 @@ export class ZoarProfileLifecycle {
     this.#shutdown = true;
     if (this.#lifetime) {
       this.#lifetime.abort();
+      this.#commands?.shutdown();
+      this.#commands = null;
       this.#tabIdentityManager = null;
       this.#workspaceRepository?.shutdown();
       this.#workspaceRepository = null;

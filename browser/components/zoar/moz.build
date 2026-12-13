@@ -5,6 +5,9 @@
 MOZ_SRC_FILES += [
     "adapters/firefox/FirefoxSessionAdapter.sys.mjs",
     "adapters/firefox/FirefoxTabAdapter.sys.mjs",
+    "commands/WorkspaceCommands.sys.mjs",
+    "commands/ZoarCommands.sys.mjs",
+    "session/SessionReconciler.sys.mjs",
     "session/TabIdentityManager.sys.mjs",
     "session/TabMetadata.sys.mjs",
     "tabs/TabRegistry.sys.mjs",

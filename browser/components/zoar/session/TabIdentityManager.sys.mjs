@@ -116,4 +116,29 @@ export class TabIdentityManager {
       this.#records.delete(tab);
     }
   }
+
+  readOwned(tab, id) {
+    if (this.#owners.get(id) !== tab) {
+      return null;
+    }
+    const state = this.#session.read(tab);
+    if (
+      !state ||
+      (state.copyToken && !this.#handledCopies.has(state.copyToken))
+    ) {
+      return null;
+    }
+    const metadata = parseTabMetadata(state.raw);
+    return metadata.status === "valid" && metadata.id === id
+      ? { raw: state.raw, value: metadata.value }
+      : null;
+  }
+
+  writeOwned(tab, id, expectedRaw, raw) {
+    if (this.readOwned(tab, id)?.raw !== expectedRaw) {
+      return false;
+    }
+    this.#session.write(tab, raw);
+    return true;
+  }
 }

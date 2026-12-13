@@ -90,15 +90,18 @@ export class ZoarWindowLifecycle {
           window.gBrowser?.tabContainer &&
           !lazy.PrivateBrowsingUtils.isWindowPrivate(window)
         ) {
-          state.tabRegistry = new TabRegistry(
-            new FirefoxTabAdapter(
-              window.gBrowser,
-              this.#profile.tabIdentityManager
-            ),
-            signal
+          const adapter = new FirefoxTabAdapter(
+            window.gBrowser,
+            this.#profile.tabIdentityManager
           );
+          state.tabRegistry = new TabRegistry(adapter, signal);
           try {
-            state.workspaceRepository = this.#profile.workspaceRepository;
+            state.workspaceRepository = this.#profile.workspaceRepository?.view;
+            state.commands = this.#profile.commands?.attachWindow(
+              state.tabRegistry,
+              adapter,
+              signal
+            );
           } catch {
             console.warn("Zoar workspace repository could not start");
           }
@@ -139,6 +142,13 @@ export class ZoarWindowLifecycle {
     const state = this.#windows.get(window);
     return state?.phase === "ready" && !state.signal.aborted
       ? (state.workspaceRepository ?? null)
+      : null;
+  }
+
+  getCommands(window) {
+    const state = this.#windows.get(window);
+    return state?.phase === "ready" && !state.signal.aborted
+      ? (state.commands ?? null)
       : null;
   }
 }

@@ -22,6 +22,7 @@ add_task(async function test_zoar_is_inactive_on_default_startup() {
   Assert.equal(ZoarWindow.getPhase(window), null);
   Assert.equal(ZoarWindow.getTabRegistry(window), null);
   Assert.equal(ZoarWindow.getWorkspaceRepository(window), null);
+  Assert.equal(ZoarWindow.getCommands(window), null);
 
   const win = await BrowserTestUtils.openNewBrowserWindow();
   try {
@@ -60,6 +61,7 @@ add_task(async function test_zoar_is_inactive_on_default_startup() {
     "Disabled Zoar never creates a workspace file"
   );
   Assert.ok(!ZoarProfile.initialized);
+  Assert.equal(SessionStore.getCustomWindowValue(window, "zoar.window.v1"), "");
 });
 
 add_task(async function test_native_custom_values_adopt_when_zoar_is_disabled() {

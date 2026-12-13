@@ -44,7 +44,8 @@ add_task(
     Assert.equal(ZoarWindow.getTabRegistry(privateWin), null);
     await BrowserTestUtils.closeWindow(privateWin);
 
-    const initial = await repo.ready;
+    await repo.ready;
+    const initial = repo.getSnapshot();
     const graph = initial.graph;
     Assert.equal(
       graph.workspaces.find(
@@ -52,34 +53,35 @@ add_task(
       ).name,
       "Inbox"
     );
-    const folderId = Services.uuid.generateUUID().toString().slice(1, -1);
-    const result = await repo.update(current => ({
-      ...current,
-      folders: [
-        ...current.folders,
-        {
-          id: folderId,
-          workspaceId: current.defaultWorkspaceId,
-          parentId: null,
-          name: "Shared empty folder",
-          position: { x: 0, y: 0 },
-          order: 0,
-        },
-      ],
-    }));
+    const result = await ZoarWindow.getCommands(first).execute({
+      type: "folder.create",
+      expectedRevision: initial.revision,
+      workspaceId: graph.defaultWorkspaceId,
+      parentId: null,
+      name: "Shared empty folder",
+      position: { x: 0, y: 0 },
+      order: 0,
+    });
     Assert.equal(result.status, "committed");
     Assert.equal(sameRepository.getSnapshot().revision, initial.revision + 1);
     Assert.equal(
       sameRepository.getSnapshot().graph.folders.at(-1).id,
-      folderId
+      result.id
     );
 
     await BrowserTestUtils.closeWindow(first);
     Assert.equal(ZoarWindow.getWorkspaceRepository(first), null);
     Assert.strictEqual(ZoarWindow.getWorkspaceRepository(second), repo);
     Assert.equal(
-      (await repo.update(current => current)).status,
-      "committed",
+      (
+        await ZoarWindow.getCommands(second).execute({
+          type: "folder.rename",
+          expectedRevision: result.revision,
+          folderId: result.id,
+          name: "Shared empty folder",
+        })
+      ).status,
+      "unchanged",
       "Closing a window does not shut down the profile repository"
     );
     await BrowserTestUtils.closeWindow(second);
@@ -109,7 +111,7 @@ add_task(
       lifecycle.init(win);
       await lifecycle.onDelayedStartup(win);
       Assert.equal(lifecycle.getPhase(win), "ready");
-      Assert.strictEqual(lifecycle.getWorkspaceRepository(win), repo);
+      Assert.strictEqual(lifecycle.getWorkspaceRepository(win), repo.view);
       Assert.equal((await repo.ready).health, "read-only");
 
       const registry = lifecycle.getTabRegistry(win);

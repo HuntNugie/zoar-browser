@@ -24,6 +24,7 @@ const TAB_EVENTS = [
 ];
 
 const WINDOW_EVENTS = ["SSWindowStateReady", "SSWindowRestored"];
+const WINDOW_METADATA_KEY = "zoar.window.v1";
 
 let nextTabId = 0;
 
@@ -52,6 +53,7 @@ export class FirefoxTabAdapter {
   #onChange = null;
   #identity;
   #unsubscribeIdentity;
+  #sessionListener = null;
 
   constructor(browser, identity) {
     this.#browser = browser;
@@ -71,8 +73,18 @@ export class FirefoxTabAdapter {
     this.#unsubscribeIdentity = this.#identity.subscribe(onChange);
   }
 
-  handleEvent() {
+  handleEvent(event) {
     this.#onChange?.();
+    if (event.type.startsWith("SS")) {
+      this.#sessionListener?.();
+    }
+  }
+
+  observeSession(listener) {
+    this.#sessionListener = listener;
+    return () => {
+      this.#sessionListener = null;
+    };
   }
 
   onLocationChange(_browser, webProgress) {
@@ -137,6 +149,53 @@ export class FirefoxTabAdapter {
     return tab?.isConnected && !tab.closing && browser.openTabs.includes(tab)
       ? tab
       : null;
+  }
+
+  readOwned(runtimeId, persistentId) {
+    const tab = this.#browser && this.#liveTab(this.#browser, runtimeId);
+    return tab ? this.#identity.readOwned(tab, persistentId) : null;
+  }
+
+  writeOwned(runtimeId, persistentId, expectedRaw, raw) {
+    const tab = this.#browser && this.#liveTab(this.#browser, runtimeId);
+    return Boolean(
+      tab && this.#identity.writeOwned(tab, persistentId, expectedRaw, raw)
+    );
+  }
+
+  #sessionWindow() {
+    const browser = this.#browser;
+    const window = browser?.tabContainer.ownerDocument.defaultView;
+    if (
+      !window ||
+      window.closed ||
+      !browser.openTabs.some(tab =>
+        lazy.SessionStore.getCustomTabValueStatus(tab)
+      )
+    ) {
+      return null;
+    }
+    return window;
+  }
+
+  readWindow() {
+    const window = this.#sessionWindow();
+    return window
+      ? lazy.SessionStore.getCustomWindowValue(window, WINDOW_METADATA_KEY)
+      : null;
+  }
+
+  writeWindow(expectedRaw, raw) {
+    const window = this.#sessionWindow();
+    if (
+      !window ||
+      lazy.SessionStore.getCustomWindowValue(window, WINDOW_METADATA_KEY) !==
+        expectedRaw
+    ) {
+      return false;
+    }
+    lazy.SessionStore.setCustomWindowValue(window, WINDOW_METADATA_KEY, raw);
+    return true;
   }
 
   #run(action) {
@@ -223,6 +282,7 @@ export class FirefoxTabAdapter {
     this.#unsubscribeIdentity = null;
     this.#identity = null;
     this.#onChange = null;
+    this.#sessionListener = null;
     this.#browser = null;
     this.#tabs.clear();
   }
