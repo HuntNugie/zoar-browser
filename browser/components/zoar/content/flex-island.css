@@ -151,6 +151,11 @@
       --urlbar-box-background-color-hover: color-mix(in srgb, currentColor 22%, transparent);
       --urlbar-box-background-color-active: color-mix(in srgb, currentColor 28%, transparent);
 
+      &[breakout] {
+        /* Keep native controls clickable as the address container resizes. */
+        width: anchor-size(--zoar-address inline, var(--urlbar-width));
+      }
+
       > .urlbar-input-container {
         outline-color: transparent;
       }
