@@ -115,10 +115,14 @@
   display: flex;
   flex-direction: column;
   padding: var(--zoar-space-small);
-  border: 1px solid var(--zoar-flyout-border);
+  border: 1px solid transparent;
   border-radius: var(--zoar-flyout-radius);
   color: var(--zoar-atlas-ink);
-  background: radial-gradient(ellipse at 18% 0, var(--zoar-flyout-highlight), transparent 68%) var(--zoar-flyout-background);
+  background:
+    radial-gradient(ellipse at 18% 0, var(--zoar-flyout-highlight), transparent 68%),
+    var(--zoar-flyout-sheen),
+    var(--zoar-flyout-background);
+  backdrop-filter: var(--zoar-flyout-backdrop);
   box-shadow: var(--zoar-flyout-shadow);
   font: var(--zoar-font-size-body) / 1.35 var(--zoar-font-family);
   animation: zoar-command-enter var(--zoar-motion-quick) ease-out both;
@@ -164,7 +168,7 @@
   min-block-size: 36px;
   padding: 5px 10px;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--zoar-atlas-card) 67%, transparent);
+  background: color-mix(in srgb, var(--zoar-atlas-card) 90%, transparent);
   box-sizing: border-box;
   cursor: default;
 

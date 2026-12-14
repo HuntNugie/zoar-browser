@@ -50,12 +50,22 @@
 
     > #nav-bar-customization-target {
       anchor-name: --zoar-island-end;
-      max-inline-size: calc(50% + var(--zoar-island-track) / 2 - 8px);
+      flex: 1 1 auto;
+      min-inline-size: 0;
+      max-inline-size: none;
+
+      @media (min-width: 720px) {
+        max-inline-size: calc(50% + var(--zoar-island-track) / 2 - 8px);
+      }
 
       > toolbarspring:not(#vertical-spacer):has(~ #urlbar-container) {
         min-inline-size: 0;
         max-inline-size: none;
         flex: 0 1 clamp(0px, calc(24vw - 165px), 192px);
+
+        @media (max-width: 620px) {
+          display: none;
+        }
       }
 
       > #urlbar-container ~ toolbarspring:not(#vertical-spacer) {
@@ -68,6 +78,10 @@
         flex: 1 1 auto;
         min-inline-size: min(160px, 30vw);
         width: auto;
+
+        @media (max-width: 620px) {
+          min-inline-size: 92px;
+        }
       }
 
       > #zoar-atlas-button {
@@ -84,7 +98,17 @@
       }
     }
 
+    @media (max-width: 620px) {
+      --toolbarbutton-outer-padding: 1px;
+      --toolbarbutton-inner-padding: 6px;
+
+      > #PanelUI-button {
+        margin-inline-start: 4px;
+      }
+    }
+
     > #PanelUI-button {
+      flex: none;
       margin-inline-start: auto;
     }
 

@@ -50,9 +50,14 @@ zoar-atlas-empty-workspace = No folders or tabs here yet.
 zoar-atlas-empty-folder = This folder is empty in this window.
 zoar-atlas-untitled = Untitled tab
 
-zoar-atlas-state-selected = Selected
+zoar-atlas-state-selected = Active
+    .title = Active tab
+zoar-atlas-state-loaded = Loaded
+    .title = Loaded in background
 zoar-atlas-state-pending = Pending restore
+    .title = Pending restore — click to load
 zoar-atlas-state-unloaded = Unloaded
+    .title = Unloaded — click to load
 zoar-atlas-state-pinned = Pinned
     .title = Pinned
 zoar-atlas-state-favorite = Favorite
@@ -61,10 +66,27 @@ zoar-atlas-state-busy = Loading
     .title = Loading
 zoar-atlas-state-unavailable = Use the tab strip
 zoar-atlas-state-metadata-pending = Saving tab details
+zoar-atlas-folder-empty = Empty
 zoar-atlas-folder-count =
     { $count ->
         [one] { $count } tab
        *[other] { $count } tabs
+    }
+zoar-atlas-folder-subfolders-only =
+    { $folders ->
+        [one] { $folders } folder
+       *[other] { $folders } folders
+    }
+zoar-atlas-folder-count-with-subfolders =
+    { $folders ->
+        [one] { $folders } folder · { $tabs ->
+            [one] { $tabs } tab
+           *[other] { $tabs } tabs
+        }
+       *[other] { $folders } folders · { $tabs ->
+            [one] { $tabs } tab
+           *[other] { $tabs } tabs
+        }
     }
 
 zoar-atlas-tab-error = Could not select this tab. It may have closed or moved to another window.

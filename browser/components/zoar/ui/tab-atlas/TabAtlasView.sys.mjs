@@ -5,6 +5,7 @@
 const CARD_BATCH_SIZE = 240;
 const TAB_STATES = [
   "selected",
+  "loaded",
   "pending",
   "unloaded",
   "pinned",
@@ -90,11 +91,9 @@ function project(snapshot, folderId) {
   for (const tab of snapshot.tabs) {
     const membership = tab.membership;
     if (tab.pinned) {
+      // Native pinned tabs are presented in the window-level Pinned section
+      // rather than inside folder tab lists, so exclude them from folder counts.
       pinned.push(tab);
-      if (membership?.workspaceId === workspace.id) {
-        const id = membership.folderId;
-        counts.set(id, (counts.get(id) ?? 0) + 1);
-      }
       continue;
     }
     if (!membership && !folderId) {
@@ -118,13 +117,14 @@ function project(snapshot, folderId) {
     trail: [workspace, ...trail.reverse()],
     folders: visibleFolders.map(folder => {
       let tabCount = 0;
+      const subfolderCount = (children.get(folder.id) ?? []).length;
       const descendants = [folder];
       while (descendants.length) {
         const { id } = descendants.pop();
         tabCount += counts.get(id) ?? 0;
         descendants.push(...(children.get(id) ?? []));
       }
-      return { ...folder, tabCount };
+      return { ...folder, tabCount, subfolderCount };
     }),
     pinned,
     tabs,
@@ -191,7 +191,13 @@ export class TabAtlasView {
     this.#workspace = button(doc, "zoar-atlas-workspace");
     this.#workspace.dataset.atlasEdit = "workspace";
     this.#workspace.setAttribute("aria-expanded", "false");
-    this.#workspace.append(element(doc, "bdi"));
+    const workspaceInner = element(doc, "span", "zoar-atlas-workspace-inner");
+    const workspaceIcon = element(doc, "span", "zoar-atlas-workspace-icon");
+    workspaceIcon.setAttribute("aria-hidden", "true");
+    const workspaceCaret = element(doc, "span", "zoar-atlas-workspace-caret");
+    workspaceCaret.setAttribute("aria-hidden", "true");
+    workspaceInner.append(workspaceIcon, element(doc, "bdi"), workspaceCaret);
+    this.#workspace.append(workspaceInner);
     const newFolder = button(doc, "zoar-atlas-add", "zoar-atlas-new-folder");
     newFolder.dataset.atlasEdit = "new-folder";
     newFolder.setAttribute("aria-expanded", "false");
@@ -331,7 +337,7 @@ export class TabAtlasView {
     const keepFocus = this.panel.contains(focused);
     const projected = project(snapshot, folderId);
     const { workspace, folders, pinned, tabs, unassigned, trail } = projected;
-    setText(this.#workspace.firstElementChild, workspace.name);
+    setText(this.#workspace.querySelector("bdi"), workspace.name);
     this.#workspace.title = workspace.name;
     doc.l10n.setAttributes(this.#workspace, "zoar-atlas-workspace", {
       name: workspace.name,
@@ -433,21 +439,38 @@ export class TabAtlasView {
         const content = node.lastElementChild;
         const title = content.firstElementChild;
         if (isFolder) {
+          const hasSubfolders = row.subfolderCount > 0;
+          const isEmpty = row.tabCount === 0 && !hasSubfolders;
           node.dataset.atlasFolder = row.id;
-          node.firstElementChild.toggleAttribute(
-            "data-nested",
-            Boolean(row.parentId)
-          );
+          node.title = row.name;
+          node.toggleAttribute("data-has-subfolders", hasSubfolders);
+          node.toggleAttribute("data-empty-folder", isEmpty);
+          node.firstElementChild.toggleAttribute("data-nested", hasSubfolders);
           action.dataset.atlasEditId = row.id;
           this.#document.l10n.setAttributes(action, "zoar-atlas-card-actions", {
             name: row.name,
           });
           setText(title, row.name);
-          this.#document.l10n.setAttributes(
-            title.nextElementSibling,
-            "zoar-atlas-folder-count",
-            { count: row.tabCount }
-          );
+          const meta = title.nextElementSibling;
+          if (isEmpty) {
+            this.#document.l10n.setAttributes(meta, "zoar-atlas-folder-empty");
+          } else if (hasSubfolders && row.tabCount > 0) {
+            this.#document.l10n.setAttributes(
+              meta,
+              "zoar-atlas-folder-count-with-subfolders",
+              { folders: row.subfolderCount, tabs: row.tabCount }
+            );
+          } else if (hasSubfolders) {
+            this.#document.l10n.setAttributes(
+              meta,
+              "zoar-atlas-folder-subfolders-only",
+              { folders: row.subfolderCount }
+            );
+          } else {
+            this.#document.l10n.setAttributes(meta, "zoar-atlas-folder-count", {
+              count: row.tabCount,
+            });
+          }
           return;
         }
         node.dataset.atlasTab = row.persistentId ?? "";
@@ -460,7 +483,18 @@ export class TabAtlasView {
         } else {
           node.removeAttribute("aria-current");
         }
+        const isUnloaded = row.residency === "unloaded";
+        const isLoadedBackground =
+          !row.selected && !row.busy && row.residency === "inserted";
+        node.dataset.atlasResidency = row.busy
+          ? "loading"
+          : row.selected
+            ? "active"
+            : isUnloaded
+              ? "unloaded"
+              : "loaded";
         const location = displayLocation(row.url);
+        node.title = row.title || location || "";
         if (row.title || location) {
           this.#document.l10n.setAttributes(action, "zoar-atlas-card-actions", {
             name: row.title || location,
@@ -483,8 +517,9 @@ export class TabAtlasView {
         const badges = content.lastElementChild;
         const visible = [
           row.selected,
+          isLoadedBackground,
           row.pending,
-          row.residency === "unloaded",
+          isUnloaded,
           row.pinned,
           row.membership?.favorite,
           row.busy,

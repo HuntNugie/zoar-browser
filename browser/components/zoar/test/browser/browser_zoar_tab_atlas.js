@@ -563,3 +563,284 @@ add_task(async function test_atlas_black_shell_narrow_and_accessibility() {
     await BrowserTestUtils.closeWindow(win);
   }
 });
+
+add_task(
+  async function test_atlas_r2_hierarchy_states_glass_and_compact_toolbar() {
+    const win = await atlasWindow();
+    const gBrowser = win.gBrowser;
+    const initial = gBrowser.selectedTab;
+    try {
+      const { id: wsId } = await execute(
+        win,
+        {
+          type: "workspace.create",
+          name: "Product Studio",
+          color: "#7354b1",
+          order: 30,
+        },
+        "committed"
+      );
+      const { id: parentId } = await execute(
+        win,
+        {
+          type: "folder.create",
+          workspaceId: wsId,
+          parentId: null,
+          name: "Design Systems",
+          position: { x: 0, y: 0 },
+          order: 0,
+        },
+        "committed"
+      );
+      const { id: childId } = await execute(
+        win,
+        {
+          type: "folder.create",
+          workspaceId: wsId,
+          parentId: parentId,
+          name: "Foundations with a long nested folder label",
+          position: { x: 0, y: 0 },
+          order: 0,
+        },
+        "committed"
+      );
+      const { id: grandChildId } = await execute(
+        win,
+        {
+          type: "folder.create",
+          workspaceId: wsId,
+          parentId: childId,
+          name: "Tokens and motion specification folder",
+          position: { x: 0, y: 0 },
+          order: 0,
+        },
+        "committed"
+      );
+      const { id: pinnedOnlyFolderId } = await execute(
+        win,
+        {
+          type: "folder.create",
+          workspaceId: wsId,
+          parentId: null,
+          name: "Pinned Only Folder",
+          position: { x: 0, y: 0 },
+          order: 1,
+        },
+        "committed"
+      );
+
+      // Pinned tab assigned to Pinned Only Folder: must NOT inflate its folder count.
+      const pinnedTab = await BrowserTestUtils.openNewForegroundTab(
+        gBrowser,
+        secureFixture + "?r2=pinned"
+      );
+      const pinnedId = await ownedTabId(win, pinnedTab);
+      await execute(win, {
+        type: "tab.move",
+        tabId: pinnedId,
+        workspaceId: wsId,
+        folderId: pinnedOnlyFolderId,
+      });
+      gBrowser.pinTab(pinnedTab);
+
+      // Background loaded tab as loose tab at Product Studio root.
+      const loadedTab = await BrowserTestUtils.openNewForegroundTab(
+        gBrowser,
+        secureFixture + "?r2=loaded"
+      );
+      const loadedId = await ownedTabId(win, loadedTab);
+      await execute(win, {
+        type: "tab.move",
+        tabId: loadedId,
+        workspaceId: wsId,
+        folderId: null,
+      });
+
+      // Active tab at Product Studio root.
+      const activeTab = await BrowserTestUtils.openNewForegroundTab(
+        gBrowser,
+        secureFixture + "?r2=active"
+      );
+      const activeId = await ownedTabId(win, activeTab);
+      await execute(win, {
+        type: "tab.move",
+        tabId: activeId,
+        workspaceId: wsId,
+        folderId: null,
+      });
+
+      // Single unloaded tab inside grandchild folder.
+      const lazyTargetURL = lazyURL + "?r2-single";
+      const lazyTab = gBrowser.addWebTab(lazyTargetURL, {
+        createLazyBrowser: true,
+        lazyTabTitle: "Single Lazy Reference",
+      });
+      let lazyInsertions = 0;
+      lazyTab.addEventListener("TabBrowserInserted", () => lazyInsertions++);
+      const requestsBefore = requests;
+      const lazyId = await TestUtils.waitForCondition(
+        () =>
+          ZoarWindow.getTabRegistry(win)
+            .getSnapshot()
+            .tabs.find(row => row.url === lazyTargetURL)?.persistentId
+      );
+      await execute(win, {
+        type: "tab.move",
+        tabId: lazyId,
+        workspaceId: wsId,
+        folderId: grandChildId,
+      });
+
+      win.resizeTo(1280, 740);
+      await TestUtils.waitForCondition(() => win.innerWidth >= 1200);
+      const atlas = await openAtlas(win);
+      await chooseWorkspace(win, atlas, wsId);
+      await win.document.l10n.translateFragment(atlas);
+
+      // Workspace label must not truncate prematurely when ample space exists.
+      const wsLabel = atlas.querySelector(".zoar-atlas-workspace bdi");
+      Assert.lessOrEqual(
+        wsLabel.scrollWidth,
+        wsLabel.clientWidth + 1,
+        "Short workspace name fits without premature ellipsis"
+      );
+
+      // Liquid Glass translucent surface & reduced-transparency fallback.
+      const glassBg = InspectorUtils.colorToRGBA(
+        win.getComputedStyle(atlas).backgroundColor
+      );
+      Assert.ok(
+        glassBg.a > 0.7 && glassBg.a < 0.95,
+        "Atlas uses balanced translucent Liquid Glass surface"
+      );
+      Assert.stringContains(
+        win.getComputedStyle(atlas).backdropFilter,
+        "blur(",
+        "Atlas applies CSS backdrop-filter blur"
+      );
+
+      // Folder subfolder visual distinction and accurate counts.
+      const parentCard = await TestUtils.waitForCondition(() =>
+        card(atlas, "Design Systems")
+      );
+      Assert.ok(
+        parentCard.hasAttribute("data-has-subfolders"),
+        "Folder with subfolders carries data-has-subfolders"
+      );
+      Assert.ok(
+        parentCard.querySelector(".zoar-atlas-folder-icon[data-nested]"),
+        "Folder with subfolders uses stacked Lucide folders icon"
+      );
+      Assert.stringContains(
+        parentCard.querySelector(".zoar-atlas-card-location").textContent,
+        "1 folder · 1 tab",
+        "Parent folder displays accurate subfolder and non-pinned tab counts"
+      );
+
+      // Pinned-only folder does not show contradictory count.
+      const pinnedOnlyCard = card(atlas, "Pinned Only Folder");
+      Assert.ok(
+        pinnedOnlyCard.hasAttribute("data-empty-folder"),
+        "Folder containing only hoisted pinned tab is marked empty"
+      );
+      Assert.equal(
+        pinnedOnlyCard.querySelector(".zoar-atlas-card-location").textContent,
+        "Empty",
+        "Pinned-only folder count does not contradict its folder contents"
+      );
+
+      // Native tab states: Active vs Loaded at root.
+      const activeCard = atlas.querySelector(`[data-atlas-tab="${activeId}"]`);
+      const loadedCard = atlas.querySelector(`[data-atlas-tab="${loadedId}"]`);
+      Assert.ok(!activeCard.querySelector('[data-atlas-state="selected"]').hidden);
+      Assert.ok(activeCard.querySelector('[data-atlas-state="loaded"]').hidden);
+      Assert.ok(!loadedCard.querySelector('[data-atlas-state="loaded"]').hidden);
+      Assert.ok(loadedCard.querySelector('[data-atlas-state="selected"]').hidden);
+      Assert.ok(
+        loadedCard.querySelector('[data-atlas-state="loaded"]').title,
+        "Loaded badge provides an accessible tooltip"
+      );
+
+      // Drill down 3 levels and verify single-line breadcrumb + compact single-tab card.
+      await openFolder(win, atlas, parentCard);
+      await openFolder(
+        win,
+        atlas,
+        await TestUtils.waitForCondition(() =>
+          card(atlas, "Foundations with a long nested folder label")
+        )
+      );
+      await openFolder(
+        win,
+        atlas,
+        await TestUtils.waitForCondition(() =>
+          card(atlas, "Tokens and motion specification folder")
+        )
+      );
+      await win.document.l10n.translateFragment(atlas);
+      const crumbs = [...atlas.querySelectorAll(".zoar-atlas-crumb")];
+      Assert.equal(crumbs.length, 4, "Four breadcrumb segments are present");
+      const crumbRows = new Set(
+        crumbs.map(node => Math.round(node.getBoundingClientRect().top))
+      );
+      Assert.equal(crumbRows.size, 1, "Long breadcrumbs stay on a single line");
+
+      const singleCard = atlas.querySelector(`[data-atlas-tab="${lazyId}"]`);
+      const singleWidth = singleCard.getBoundingClientRect().width;
+      Assert.less(
+        singleWidth,
+        260,
+        "Single tab card preserves grid card proportions instead of stretching full width"
+      );
+      const unloadedBadge = singleCard.querySelector(
+        '[data-atlas-state="unloaded"]'
+      );
+      Assert.ok(!unloadedBadge.hidden, "Unloaded state is visible");
+      Assert.ok(unloadedBadge.title, "Unloaded state provides a tooltip");
+      Assert.equal(lazyInsertions, 0, "Passive Atlas browsing does not insert lazy tab");
+      Assert.equal(requests, requestsBefore, "No passive document requests occurred");
+
+      // Reduced transparency fallback returns solid surface.
+      await SpecialPowers.pushPrefEnv({
+        set: [["ui.prefersReducedTransparency", 1]],
+      });
+      try {
+        await TestUtils.waitForCondition(
+          () => win.getComputedStyle(atlas).backdropFilter === "none",
+          "Reduced transparency disables backdrop blur"
+        );
+        const solidBg = InspectorUtils.colorToRGBA(
+          win.getComputedStyle(atlas).backgroundColor
+        );
+        Assert.equal(solidBg.a, 1, "Reduced transparency uses a solid surface");
+      } finally {
+        await SpecialPowers.popPrefEnv();
+      }
+
+      // Compact 500px window: Flex Island keeps Atlas button inside shell without colliding with Settings.
+      win.resizeTo(500, 700);
+      await TestUtils.waitForCondition(() => win.innerWidth <= 510);
+      const islandRect = win.document
+        .getElementById("zoar-flex-island-surface")
+        .getBoundingClientRect();
+      const atlasBtnRect = toggle(win).getBoundingClientRect();
+      const panelBtnRect = win.document
+        .getElementById("PanelUI-button")
+        .getBoundingClientRect();
+      Assert.ok(
+        atlasBtnRect.left >= islandRect.left - 1 &&
+          atlasBtnRect.right <= islandRect.right + 1,
+        "At 500px, Tab Atlas button stays inside Flex Island"
+      );
+      Assert.lessOrEqual(
+        atlasBtnRect.right,
+        panelBtnRect.left + 1,
+        "At 500px, Tab Atlas button does not collide with Settings button"
+      );
+
+      gBrowser.selectedTab = initial;
+    } finally {
+      await BrowserTestUtils.closeWindow(win);
+    }
+  }
+);
