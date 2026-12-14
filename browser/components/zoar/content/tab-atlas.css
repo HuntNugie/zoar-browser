@@ -4,7 +4,7 @@
 
 #navigator-toolbox[data-zoar-chrome] #zoar-atlas-button {
   --zoar-atlas-stylesheet: mounted;
-  list-style-image: url("chrome://browser/content/zoar/icons/atlas.svg");
+  list-style-image: var(--zoar-icon-atlas);
   -moz-context-properties: fill;
   fill: currentColor;
   margin-inline: var(--zoar-space-unit);
@@ -25,6 +25,7 @@
   --atlas-padding: clamp(12px, 2.2vw, 22px);
   --atlas-radius: 26px;
   --atlas-width: 676px;
+  --atlas-fit: min(var(--atlas-width), calc(100% - 2 * var(--zoar-layout-gutter)));
   --atlas-sheen: light-dark(#fff, #cebbf4);
   --atlas-folder-ink: light-dark(#543299, #e8d9ff);
   --atlas-folder-top: light-dark(#e9dbff, #503d6d);
@@ -33,11 +34,10 @@
   --atlas-hover: color-mix(in srgb, var(--zoar-color-primary) 23%, transparent);
   position: fixed;
   z-index: calc(var(--browser-area-z-index-tabbox) + 1);
-  inset-inline: 0;
+  left: clamp(var(--zoar-layout-gutter), calc(var(--zoar-atlas-center) - var(--atlas-fit) / 2), calc(100% - var(--atlas-fit) - var(--zoar-layout-gutter)));
   inset-block-start: calc(var(--zoar-atlas-anchor) + 7px);
-  inline-size: min(var(--atlas-width), calc(100% - 2 * var(--zoar-layout-gutter)));
+  inline-size: var(--atlas-fit);
   max-block-size: calc(var(--zoar-atlas-space) - 14px);
-  margin-inline: auto;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -144,12 +144,12 @@
   .zoar-atlas-workspace {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     flex: 0 1 auto;
     inline-size: max-content;
     min-inline-size: 86px;
     max-inline-size: 48%;
-    padding-inline: 9px;
+    padding-inline: 8px;
     border-color: var(--atlas-hairline);
     background: color-mix(in srgb, var(--zoar-atlas-card) 56%, transparent);
     font-size: var(--zoar-font-size-label);
@@ -181,6 +181,17 @@
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--zoar-atlas-muted) 35%, transparent);
   }
 
+  .zoar-atlas-workspace::before {
+    flex-basis: 12px;
+    block-size: 12px;
+    background: color-mix(in srgb, var(--atlas-workspace-color) 45%, currentColor);
+    box-shadow: none;
+    border-radius: 0;
+    -moz-context-properties: fill;
+    fill: currentColor;
+    mask: var(--zoar-icon-workspace) center / contain no-repeat;
+  }
+
   :is(.zoar-atlas-add, .zoar-atlas-new-tab, .zoar-atlas-close) {
     display: grid;
     flex: none;
@@ -199,34 +210,18 @@
   }
 
   .zoar-atlas-close {
-    --atlas-tool-icon: url("chrome://global/skin/icons/close.svg");
+    --atlas-tool-icon: var(--zoar-icon-close);
     color: var(--zoar-atlas-muted);
   }
 
   .zoar-atlas-new-tab {
-    --atlas-tool-icon: url("chrome://browser/content/zoar/icons/new-tab.svg");
+    --atlas-tool-icon: var(--zoar-icon-new-tab);
     color: var(--atlas-folder-ink);
   }
 
   .zoar-atlas-add {
-    --atlas-tool-icon: url("chrome://browser/content/zoar/icons/folder.svg");
-    position: relative;
+    --atlas-tool-icon: var(--zoar-icon-folder-new);
     color: var(--atlas-folder-ink);
-
-    &::before {
-      margin-inline-end: 4px;
-    }
-
-    &::after {
-      content: "";
-      position: absolute;
-      inset-block-end: 5px;
-      inset-inline-end: 4px;
-      inline-size: 9px;
-      block-size: 9px;
-      background: currentColor;
-      mask: url("chrome://global/skin/icons/plus.svg") center / contain no-repeat;
-    }
   }
 
   .zoar-atlas-scroll {
@@ -371,10 +366,16 @@
     &::after {
       content: "";
       position: absolute;
-      inset: 4px 3px auto;
-      block-size: 1px;
-      border-radius: 1px;
-      background: #fff6;
+      inset: 1px 7px;
+      background: #fff;
+      opacity: 0.84;
+      -moz-context-properties: fill;
+      fill: currentColor;
+      mask: var(--atlas-folder-glyph, var(--zoar-icon-folder)) center / contain no-repeat;
+    }
+
+    &[data-nested] {
+      --atlas-folder-glyph: var(--zoar-icon-folder-nested);
     }
   }
 
@@ -406,8 +407,15 @@
     opacity: 0.75;
 
     &::before {
-      content: "···";
-      font-weight: 750;
+      content: "";
+      display: inline-block;
+      inline-size: 13px;
+      block-size: 13px;
+      vertical-align: middle;
+      background-color: currentColor;
+      -moz-context-properties: fill;
+      fill: currentColor;
+      mask: var(--zoar-icon-controls) center / contain no-repeat;
     }
 
     &:is(:hover, :focus-visible, [aria-expanded="true"]) {
@@ -456,7 +464,7 @@
       clip-path: inset(50%);
     }
 
-    :is([data-atlas-state="pinned"], [data-atlas-state="favorite"], [data-atlas-state="busy"]) {
+    :is([data-atlas-state="pinned"], [data-atlas-state="favorite"], [data-atlas-state="unloaded"], [data-atlas-state="busy"]) {
       inline-size: 11px;
       block-size: 11px;
       font-size: 0;
@@ -475,11 +483,15 @@
     }
 
     [data-atlas-state="pinned"] {
-      --atlas-state-icon: url("chrome://browser/content/zoar/icons/pin.svg");
+      --atlas-state-icon: var(--zoar-icon-pin);
     }
 
     [data-atlas-state="favorite"] {
-      --atlas-state-icon: url("chrome://browser/content/zoar/icons/favorite.svg");
+      --atlas-state-icon: var(--zoar-icon-favorite);
+    }
+
+    [data-atlas-state="unloaded"] {
+      --atlas-state-icon: var(--zoar-icon-unload);
     }
 
     [data-atlas-state="busy"] {
@@ -548,6 +560,26 @@
       &:focus-visible {
         outline-offset: -2px;
       }
+    }
+
+    [data-atlas-operation$=".move"],
+    [data-atlas-operation="tab.reorder"] { --atlas-menu-icon: var(--zoar-icon-move); }
+
+    [data-atlas-operation$=".rename"] { --atlas-menu-icon: var(--zoar-icon-rename); }
+    [data-atlas-operation$=".delete"] { --atlas-menu-icon: var(--zoar-icon-delete); }
+    [data-atlas-operation="tab.pin"] { --atlas-menu-icon: var(--zoar-icon-pin); }
+    [data-atlas-operation="tab.unpin"] { --atlas-menu-icon: var(--zoar-icon-unpin); }
+    [data-atlas-operation="tab.close"] { --atlas-menu-icon: var(--zoar-icon-close); }
+    [data-atlas-operation="workspace.create"] { --atlas-menu-icon: var(--zoar-icon-workspace); }
+
+    > [data-atlas-operation]::before {
+      content: "";
+      flex: 0 0 16px;
+      block-size: 16px;
+      background-color: currentColor;
+      -moz-context-properties: fill;
+      fill: currentColor;
+      mask: var(--atlas-menu-icon) center / contain no-repeat;
     }
 
     > hr {

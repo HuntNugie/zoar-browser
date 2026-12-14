@@ -412,6 +412,10 @@ export class TabAtlasView {
         const title = content.firstElementChild;
         if (isFolder) {
           node.dataset.atlasFolder = row.id;
+          node.firstElementChild.toggleAttribute(
+            "data-nested",
+            Boolean(row.parentId)
+          );
           action.dataset.atlasEditId = row.id;
           this.#document.l10n.setAttributes(action, "zoar-atlas-card-actions", {
             name: row.name,

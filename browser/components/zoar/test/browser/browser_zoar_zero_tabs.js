@@ -5,6 +5,9 @@
 const { AppUiTestDelegate } = ChromeUtils.importESModule(
   "resource://testing-common/AppUiTestDelegate.sys.mjs"
 );
+const { CustomizableUI } = ChromeUtils.importESModule(
+  "moz-src:///browser/components/customizableui/CustomizableUI.sys.mjs"
+);
 const { ZoarWindow } = ChromeUtils.importESModule(
   "moz-src:///browser/components/zoar/ZoarWindow.sys.mjs"
 );
@@ -256,6 +259,8 @@ add_task(async function test_native_modes_are_scoped_to_the_affected_window() {
 
 add_task(async function test_native_extensions_and_download_panels() {
   const win = await openWindow();
+  win.resizeTo(1120, 720);
+  await TestUtils.waitForCondition(() => Math.abs(win.outerWidth - 1120) < 12);
   await waitForStrip(win, true);
   const original = win.gBrowser.selectedBrowser;
   const extension = ExtensionTestUtils.loadExtension({
@@ -280,8 +285,36 @@ add_task(async function test_native_extensions_and_download_panels() {
     );
     const popup = AppUiTestDelegate.awaitExtensionPanel(win, extension.id, true);
     EventUtils.synthesizeMouseAtCenter(action, {}, win);
-    Assert.ok(await popup, "Native action popup opens from the extensions panel");
-    await AppUiTestDelegate.closeBrowserAction(win, extension.id);
+    const extensionView = await popup;
+    Assert.ok(extensionView, "Native action popup opens from the extensions panel");
+    const panel = extensionView.closest("panel");
+    panel.hidePopup();
+    await BrowserTestUtils.waitForPopupEvent(panel, "hidden");
+
+    const widget = action.closest('[id$="-browser-action"]');
+    CustomizableUI.addWidgetToArea(widget.id, CustomizableUI.AREA_NAVBAR);
+    Assert.equal(
+      CustomizableUI.getPlacementOfWidget(widget.id).area,
+      CustomizableUI.AREA_NAVBAR,
+      "Firefox retains the user's pinned toolbar placement"
+    );
+    const pinnedWidget = doc.getElementById(widget.id);
+    Assert.equal(pinnedWidget, widget, "Firefox keeps the original widget");
+    if (pinnedWidget.closest("#overflowed-extensions-list")) {
+      await win.gUnifiedExtensions.togglePanel();
+      await TestUtils.waitForCondition(() => extensionsPanel.state === "open");
+    }
+    const pinnedPopup = AppUiTestDelegate.awaitExtensionPanel(
+      win,
+      extension.id,
+      true
+    );
+    pinnedWidget.querySelector(".unified-extensions-item-action-button").click();
+    const pinnedView = await pinnedPopup;
+    Assert.ok(pinnedView, "A pinned extension still opens its native popup");
+    const pinnedPanel = pinnedView.closest("panel");
+    pinnedPanel.hidePopup();
+    await BrowserTestUtils.waitForPopupEvent(pinnedPanel, "hidden");
 
     await openControls(win);
     const downloads = doc.getElementById("downloadsPanel");
@@ -298,4 +331,105 @@ add_task(async function test_native_extensions_and_download_panels() {
     await extension.unload();
     await BrowserTestUtils.closeWindow(win);
   }
+});
+
+add_task(async function test_unified_island_composes_native_controls() {
+  const win = await openWindow();
+  win.resizeTo(1120, 720);
+  await TestUtils.waitForCondition(() => Math.abs(win.outerWidth - 1120) < 12);
+  await waitForStrip(win, true);
+  await SimpleTest.promiseFocus(win);
+  win.gBrowser.selectedBrowser.focus();
+  await TestUtils.waitForCondition(() => !win.gURLBar.focused);
+  const doc = win.document;
+  const get = id => doc.getElementById(id);
+  const address = get("urlbar-container");
+  const input = win.gURLBar.inputField;
+  const surface = get("zoar-flex-island-surface");
+  const more = get("PanelUI-menu-button");
+  const nav = get("nav-bar");
+  const target = get("nav-bar-customization-target");
+  Assert.equal(win.gURLBar.parentElement, address);
+  Assert.equal(address.parentElement, target);
+  Assert.equal(more.parentElement.parentElement, nav);
+  Assert.equal(surface.parentElement, nav);
+  Assert.equal(win.getComputedStyle(surface).pointerEvents, "none");
+  Assert.equal(win.getComputedStyle(surface).backgroundColor, "rgb(11, 11, 13)");
+
+  function inside(node) {
+    const rect = node.getBoundingClientRect();
+    const shell = surface.getBoundingClientRect();
+    return (
+      rect.width > 0 &&
+      rect.left >= shell.left - 1 &&
+      rect.right <= shell.right + 1
+    );
+  }
+  await TestUtils.waitForCondition(() => inside(address) && inside(more));
+  Assert.ok(inside(get("zoar-atlas-button")), "Atlas is inside the continuous shell");
+  if (BrowserTestUtils.isVisible(get("unified-extensions-button"))) {
+    Assert.ok(inside(get("unified-extensions-button")), "Extensions stays inside");
+  }
+  const idleWidth = input.getBoundingClientRect().width;
+  const moreLeft = more.getBoundingClientRect().left;
+  Assert.greater(
+    idleWidth,
+    more.getBoundingClientRect().width,
+    "The native input receives more space than a utility button"
+  );
+  win.gURLBar.focus();
+  await TestUtils.waitForCondition(
+    () => input.getBoundingClientRect().width > idleWidth,
+    "Address editing grows the native input"
+  );
+  Assert.less(
+    Math.abs(more.getBoundingClientRect().left - moreLeft),
+    1,
+    "Address editing does not move the More control"
+  );
+  Assert.equal(win.gURLBar.inputField, input);
+  win.gURLBar.view.close();
+  win.gBrowser.selectedBrowser.focus();
+
+  for (const [id, icon] of [
+    ["back-button", "back"],
+    ["forward-button", "forward"],
+    ["reload-button", "reload"],
+    ["stop-button", "stop"],
+    ["zoar-atlas-button", "atlas"],
+    ["unified-extensions-button", "extensions"],
+    ["PanelUI-menu-button", "controls"],
+  ]) {
+    const uri = `chrome://browser/content/zoar/icons/${icon}.svg`;
+    Assert.equal(win.getComputedStyle(get(id)).listStyleImage, `url("${uri}")`);
+    const response = await fetch(uri);
+    Assert.ok(response.ok, `Packaged chrome icon ${icon} resolves`);
+  }
+
+  await openControls(win);
+  const manager = get("zoar-manage-profiles");
+  Assert.ok(manager, "More exposes a native profiles path when needed");
+  if (BrowserTestUtils.isVisible(manager)) {
+    const opened = BrowserTestUtils.waitForNewTab(
+      win.gBrowser,
+      "about:profiles",
+      true
+    );
+    manager.doCommand();
+    await BrowserTestUtils.removeTab(await opened);
+  } else {
+    Assert.ok(
+      [get("appMenu-profiles-button"), get("appMenu-empty-profiles-button")].some(
+        node => BrowserTestUtils.isVisible(node)
+      ),
+      "The built-in Firefox profiles entry is visible"
+    );
+  }
+  await closeControls(win);
+
+  get("zoar-toggle-native-tabs").doCommand();
+  await waitForStrip(win, false);
+  Assert.equal(win.getComputedStyle(surface).display, "none");
+  Assert.equal(more.parentElement.parentElement, nav);
+  await BrowserTestUtils.closeWindow(win);
 });

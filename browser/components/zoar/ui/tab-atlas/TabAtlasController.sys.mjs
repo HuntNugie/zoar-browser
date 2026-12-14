@@ -174,6 +174,7 @@ export class TabAtlasController {
     const scope = (this.#scope = { view, lifetime, folderId: null });
     const listen = { signal };
     const capture = { signal, capture: true };
+    const island = doc.getElementById("zoar-flex-island-surface");
     browserArea.append(panel);
     const place = () => {
       const area = browserArea.getBoundingClientRect();
@@ -186,6 +187,11 @@ export class TabAtlasController {
         this.#close("toggle");
         return;
       }
+      const shell = island?.getBoundingClientRect();
+      panel.style.setProperty(
+        "--zoar-atlas-center",
+        shell?.width ? shell.left + shell.width / 2 + "px" : "50%"
+      );
       panel.style.setProperty("--zoar-atlas-anchor", top + "px");
       panel.style.setProperty("--zoar-atlas-space", available + "px");
     };
@@ -198,6 +204,9 @@ export class TabAtlasController {
     const observer = new win.ResizeObserver(place);
     observer.observe(browserArea);
     observer.observe(this.#navBar);
+    if (island) {
+      observer.observe(island);
+    }
     signal.addEventListener("abort", () => observer.disconnect(), {
       once: true,
     });

@@ -20,6 +20,7 @@ const SUPPORTED_THEMES = new Set([
 const STYLESHEETS = [
   "chrome://browser/content/zoar/tokens.css",
   "chrome://browser/content/zoar/chrome.css",
+  "chrome://browser/content/zoar/icons.css",
   "chrome://browser/content/zoar/flex-island.css",
   "chrome://browser/content/zoar/tab-atlas.css",
 ];
@@ -36,6 +37,7 @@ export class ZoarChromeController {
   #root;
   #toolbox;
   #navBar;
+  #islandSurface;
   #repository;
   #commands;
   #atlas;
@@ -186,6 +188,11 @@ export class ZoarChromeController {
     ) {
       throw new Error("Zoar chrome styles could not be applied");
     }
+    this.#islandSurface = this.#window.document.createXULElement("box");
+    this.#islandSurface.id = "zoar-flex-island-surface";
+    this.#islandSurface.setAttribute("aria-hidden", "true");
+    this.#islandSurface.setAttribute("skipintoolbarset", "true");
+    this.#navBar.append(this.#islandSurface);
     this.#updateAtlas();
   }
 
@@ -216,6 +223,8 @@ export class ZoarChromeController {
 
   #unmount() {
     this.#tabStrip.unmount();
+    this.#islandSurface?.remove();
+    this.#islandSurface = null;
     if (this.#atlas) {
       try {
         this.#atlas.destroy();

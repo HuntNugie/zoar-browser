@@ -113,3 +113,5 @@ zoar-open-download-panel =
     .label = Show Downloads Panel
 zoar-reopen-tab =
     .label = Reopen Closed Tab
+zoar-manage-profiles =
+    .label = Manage Firefox Profiles

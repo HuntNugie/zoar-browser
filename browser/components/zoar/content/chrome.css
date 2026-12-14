@@ -15,59 +15,54 @@
   }
 }
 
-#navigator-toolbox[data-zoar-tab-strip-hidden] {
-  > #nav-bar {
-    :is(#back-button, #forward-button, #reload-button, #unified-extensions-button, #PanelUI-menu-button) {
-      -moz-context-properties: fill;
-      fill: currentColor;
-    }
+#navigator-toolbox[data-zoar-tab-strip-hidden] > #nav-bar {
+  :is(#back-button, #forward-button, #reload-button, #stop-button, #unified-extensions-button, #PanelUI-menu-button) {
+    -moz-context-properties: fill;
+    fill: currentColor;
+  }
 
-    #back-button {
-      list-style-image: url("chrome://browser/content/zoar/icons/back.svg");
-    }
+  #back-button { list-style-image: var(--zoar-icon-back); }
+  #forward-button { list-style-image: var(--zoar-icon-forward); }
+  #reload-button { list-style-image: var(--zoar-icon-reload); }
+  #stop-button { list-style-image: var(--zoar-icon-stop); }
+  #unified-extensions-button { list-style-image: var(--zoar-icon-extensions); }
+  #PanelUI-menu-button { list-style-image: var(--zoar-icon-controls); }
 
-    #forward-button {
-      list-style-image: url("chrome://browser/content/zoar/icons/forward.svg");
-    }
+  #downloads-indicator-anchor {
+    list-style-image: var(--zoar-icon-downloads);
+  }
 
-    #reload-button {
-      list-style-image: url("chrome://browser/content/zoar/icons/reload.svg");
-    }
-
-    #unified-extensions-button {
-      list-style-image: url("chrome://browser/content/zoar/icons/extensions.svg");
-      --toolbarbutton-border-radius: var(--zoar-radius-pill);
-    }
-
-    #PanelUI-menu-button {
-      list-style-image: url("chrome://browser/content/zoar/icons/controls.svg");
-      --toolbarbutton-border-radius: var(--zoar-radius-pill);
-    }
-
-    #nav-bar-customization-target > #fxa-toolbar-menu-button:not([badge-status], [showing-callout], [open]) {
-      display: none;
-    }
-
-    #nav-bar-customization-target:has(> #unified-extensions-button:not([hidden])) {
-      > #zoar-atlas-button + toolbarspring:not(#vertical-spacer) {
-        display: none;
-      }
-
-      @media (min-width: 900px) {
-        > #zoar-atlas-button {
-          margin-inline-end: 0;
-        }
-
-        > #unified-extensions-button {
-          margin-inline-end: auto;
-        }
-      }
-    }
+  #nav-bar-customization-target > #fxa-toolbar-menu-button:not([badge-status], [showing-callout], [open]) {
+    display: none;
   }
 }
 
-#zoar-open-download-panel {
-  list-style-image: url("chrome://browser/content/zoar/icons/downloads.svg");
-  -moz-context-properties: fill;
-  fill: currentColor;
+#appMenu-mainView {
+  #zoar-open-download-panel, #appMenu-downloads-button { --zoar-menu-icon: var(--zoar-icon-downloads); }
+  #zoar-reopen-tab { --zoar-menu-icon: var(--zoar-icon-restore); }
+  #appMenu-settings-button { --zoar-menu-icon: var(--zoar-icon-settings); }
+  #appMenu-history-button { --zoar-menu-icon: var(--zoar-icon-history); }
+  #appMenu-bookmarks-button { --zoar-menu-icon: var(--zoar-icon-bookmarks); }
+  #appMenu-new-tab-button2 { --zoar-menu-icon: var(--zoar-icon-new-tab); }
+  :is(#appMenu-extensions-themes-button, #appMenu-unified-extensions-button) { --zoar-menu-icon: var(--zoar-icon-extensions); }
+  :is(#zoar-manage-profiles, #appMenu-empty-profiles-button) { --zoar-menu-icon: var(--zoar-icon-profile); }
+
+  :is(#zoar-open-download-panel, #zoar-reopen-tab, #appMenu-downloads-button, #appMenu-settings-button, #appMenu-history-button,
+      #appMenu-bookmarks-button, #appMenu-new-tab-button2, #appMenu-extensions-themes-button, #appMenu-unified-extensions-button,
+      #zoar-manage-profiles, #appMenu-empty-profiles-button) {
+    list-style-image: var(--zoar-menu-icon);
+    -moz-context-properties: fill;
+    fill: currentColor;
+
+    > .toolbarbutton-icon {
+      display: inline-block;
+      inline-size: 16px;
+      block-size: 16px;
+      margin-inline-end: 8px;
+    }
+  }
+
+  .panel-subview-body:has(> :is(#appMenu-empty-profiles-button, #appMenu-profiles-button):not([hidden])) > #zoar-manage-profiles {
+    display: none;
+  }
 }

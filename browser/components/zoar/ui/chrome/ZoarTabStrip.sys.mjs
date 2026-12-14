@@ -23,6 +23,7 @@ export class ZoarTabStrip {
   #menuToggle;
   #downloads;
   #undo;
+  #profiles;
   #atlasButton;
   #menuButton;
   #showNative = false;
@@ -49,7 +50,8 @@ export class ZoarTabStrip {
       !downloads ||
       !win.DownloadsPanel?.showPanel ||
       !doc.getElementById("cmd_newNavigatorTabNoEvent") ||
-      !doc.getElementById("History:UndoCloseTab")
+      !doc.getElementById("History:UndoCloseTab") ||
+      !win.openTrustedLinkIn
     ) {
       throw new Error("Zoar alternate tab controls are unavailable");
     }
@@ -97,6 +99,10 @@ export class ZoarTabStrip {
     });
     this.#downloads.setAttribute("closemenu", "none");
     doc.l10n.setAttributes(this.#downloads, "zoar-open-download-panel");
+    this.#profiles = add("zoar-manage-profiles", newTab, () => {
+      win.openTrustedLinkIn("about:profiles", "tab");
+    });
+    doc.l10n.setAttributes(this.#profiles, "zoar-manage-profiles");
 
     win.addEventListener("resize", update, { signal });
     for (const event of NATIVE_TAB_EVENTS) {
@@ -163,9 +169,11 @@ export class ZoarTabStrip {
     this.#menuToggle?.remove();
     this.#downloads?.remove();
     this.#undo?.remove();
+    this.#profiles?.remove();
     this.#menuToggle = null;
     this.#downloads = null;
     this.#undo = null;
+    this.#profiles = null;
     this.#atlasButton = null;
     this.#menuButton = null;
   }

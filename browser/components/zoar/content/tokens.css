@@ -41,8 +41,6 @@
   --zoar-chrome-toolbox: light-dark(var(--zoar-color-lavender), var(--zoar-color-dark));
   --zoar-chrome-toolbar: light-dark(var(--zoar-color-chrome), color-mix(in srgb, var(--zoar-color-dark) 70%, var(--zoar-color-ink)));
   --zoar-chrome-divider: light-dark(var(--zoar-color-border), var(--zoar-color-accent));
-  --zoar-flex-island-inline-size: 400px;
-  --zoar-flex-island-radius: 22px;
   --zoar-flex-island-surface: #0b0b0d;
   --zoar-flex-island-ink: #fdfbff;
   --zoar-flex-island-border: #756b81;

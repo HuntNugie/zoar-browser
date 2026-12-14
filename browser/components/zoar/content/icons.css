@@ -1,0 +1,33 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+:root {
+  --zoar-icon-atlas: url("chrome://browser/content/zoar/icons/atlas.svg");
+  --zoar-icon-back: url("chrome://browser/content/zoar/icons/back.svg");
+  --zoar-icon-bookmarks: url("chrome://browser/content/zoar/icons/bookmarks.svg");
+  --zoar-icon-close: url("chrome://browser/content/zoar/icons/close.svg");
+  --zoar-icon-controls: url("chrome://browser/content/zoar/icons/controls.svg");
+  --zoar-icon-copy-link: url("chrome://browser/content/zoar/icons/copy-link.svg");
+  --zoar-icon-delete: url("chrome://browser/content/zoar/icons/delete.svg");
+  --zoar-icon-downloads: url("chrome://browser/content/zoar/icons/downloads.svg");
+  --zoar-icon-extensions: url("chrome://browser/content/zoar/icons/extensions.svg");
+  --zoar-icon-favorite: url("chrome://browser/content/zoar/icons/favorite.svg");
+  --zoar-icon-folder: url("chrome://browser/content/zoar/icons/folder.svg");
+  --zoar-icon-folder-nested: url("chrome://browser/content/zoar/icons/folder-nested.svg");
+  --zoar-icon-folder-new: url("chrome://browser/content/zoar/icons/folder-new.svg");
+  --zoar-icon-forward: url("chrome://browser/content/zoar/icons/forward.svg");
+  --zoar-icon-history: url("chrome://browser/content/zoar/icons/history.svg");
+  --zoar-icon-move: url("chrome://browser/content/zoar/icons/move.svg");
+  --zoar-icon-new-tab: url("chrome://browser/content/zoar/icons/new-tab.svg");
+  --zoar-icon-pin: url("chrome://browser/content/zoar/icons/pin.svg");
+  --zoar-icon-profile: url("chrome://browser/content/zoar/icons/profile.svg");
+  --zoar-icon-reload: url("chrome://browser/content/zoar/icons/reload.svg");
+  --zoar-icon-rename: url("chrome://browser/content/zoar/icons/rename.svg");
+  --zoar-icon-restore: url("chrome://browser/content/zoar/icons/restore.svg");
+  --zoar-icon-settings: url("chrome://browser/content/zoar/icons/settings.svg");
+  --zoar-icon-stop: url("chrome://browser/content/zoar/icons/stop.svg");
+  --zoar-icon-unload: url("chrome://browser/content/zoar/icons/unload.svg");
+  --zoar-icon-unpin: url("chrome://browser/content/zoar/icons/unpin.svg");
+  --zoar-icon-workspace: url("chrome://browser/content/zoar/icons/workspace.svg");
+}
