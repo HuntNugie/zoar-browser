@@ -106,6 +106,27 @@ function card(atlas, name) {
   );
 }
 
+async function openFolder(win, atlas, target) {
+  const folderId = target.dataset.atlasFolder;
+  target.scrollIntoView({ block: "nearest", inline: "nearest" });
+  await TestUtils.waitForCondition(() => {
+    const rect = target.getBoundingClientRect();
+    return target.contains(
+      win.document.elementFromPoint(
+        rect.left + rect.width / 2,
+        rect.top + rect.height / 2
+      )
+    );
+  }, `Pointer reaches ${target.textContent}`);
+  click(win, target);
+  await TestUtils.waitForCondition(
+    () =>
+      atlas.querySelector("[aria-current=location]")?.dataset.atlasFolder ===
+      folderId,
+    "The clicked folder is the current Atlas location"
+  );
+}
+
 function chooseWorkspace(win, atlas, id) {
   atlas.querySelector(".zoar-atlas-workspace").click();
   atlas.querySelector(`[data-atlas-workspace-choice="${id}"]`).click();
@@ -254,33 +275,28 @@ add_task(
       !rootFolder.querySelector("case"),
       "Folder text was rendered as text"
     );
-    const receivesPointerHits = await TestUtils.waitForCondition(() => {
-      const bounds = rootFolder.getBoundingClientRect();
-      return rootFolder.contains(
-        first.document.elementFromPoint(
-          bounds.left + bounds.width / 2,
-          bounds.top + bounds.height / 2
-        )
-      );
-    }, "Atlas finishes layout and exposes the folder to pointer hit testing");
-    Assert.ok(
-      receivesPointerHits,
-      "The Atlas card receives pointer hits above the native content area"
-    );
-    click(first, rootFolder);
+    await openFolder(first, atlas, rootFolder);
     const emptyFolder = await TestUtils.waitForCondition(
       () => card(atlas, "Empty folder"),
       "The root folder exposes its empty child"
     );
-    click(first, emptyFolder);
+    await openFolder(first, atlas, emptyFolder);
     Assert.ok(!atlas.querySelector(".zoar-atlas-empty").hidden);
     await first.document.l10n.translateFragment(atlas);
     Assert.stringContains(
       atlas.querySelector(".zoar-atlas-empty").textContent,
       "This folder"
     );
-    click(first, atlas.querySelector('[data-atlas-folder="' + folderId + '"]'));
-    click(first, await TestUtils.waitForCondition(() => card(atlas, "Nested")));
+    await openFolder(
+      first,
+      atlas,
+      atlas.querySelector(`.zoar-atlas-crumb[data-atlas-folder="${folderId}"]`)
+    );
+    await openFolder(
+      first,
+      atlas,
+      await TestUtils.waitForCondition(() => card(atlas, "Nested"))
+    );
     const existingCard = atlas.querySelector(
       '[data-atlas-tab="' + existingId + '"]'
     );
@@ -303,7 +319,14 @@ add_task(
     await SpecialPowers.spawn(existing.linkedBrowser, [], () => {
       content.document.title = "Updated Atlas title";
     });
-    await TestUtils.waitForCondition(() => card(atlas, "Updated Atlas title"));
+    await TestUtils.waitForCondition(
+      () => existing.label === "Updated Atlas title",
+      "The native tab receives the content title"
+    );
+    await TestUtils.waitForCondition(
+      () => card(atlas, "Updated Atlas title"),
+      "Atlas renders the new native tab title"
+    );
     Assert.equal(card(atlas, "Updated Atlas title"), existingCard);
     Assert.equal(first.document.activeElement, existingCard);
     existingCard.click();
@@ -315,12 +338,17 @@ add_task(
       "Successful Atlas selection restores native content focus"
     );
 
-    const reopened = await openAtlas(first);
-    click(first, card(reopened, "<Case studies>"));
-    click(
-      first,
-      await TestUtils.waitForCondition(() => card(reopened, "Nested"))
-    );
+    const reopenNested = async () => {
+      const opened = await openAtlas(first);
+      for (const name of ["<Case studies>", "Nested"]) {
+        const folder = await TestUtils.waitForCondition(() =>
+          card(opened, name)
+        );
+        await openFolder(first, opened, folder);
+      }
+      return opened;
+    };
+    const reopened = await reopenNested();
     const selectedCard = reopened.querySelector(
       '[data-atlas-tab="' + existingId + '"]'
     );
@@ -344,12 +372,7 @@ add_task(
     Assert.equal(requests, beforeRequests + 1);
     Assert.ok(!other.linkedPanel);
 
-    const staleAtlas = await openAtlas(first);
-    click(first, card(staleAtlas, "<Case studies>"));
-    click(
-      first,
-      await TestUtils.waitForCondition(() => card(staleAtlas, "Nested"))
-    );
+    const staleAtlas = await reopenNested();
     const staleCard = staleAtlas.querySelector(
       '[data-atlas-tab="' + existingId + '"]'
     );

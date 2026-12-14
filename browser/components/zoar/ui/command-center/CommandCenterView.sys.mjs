@@ -117,6 +117,7 @@ export class CommandCenterView {
     if (choice.details.length) {
       const details = element(doc, "bdi", "zoar-command-detail");
       details.textContent = choice.details.join(" › ");
+      words.title = `${choice.title}\n${details.textContent}`;
       words.append(details);
     }
     row.append(icon, words);

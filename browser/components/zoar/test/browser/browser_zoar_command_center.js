@@ -189,6 +189,105 @@ add_task(
   }
 );
 
+add_task(
+  async function test_command_destination_keeps_empty_atlas_header_readable() {
+    await SpecialPowers.pushPrefEnv({ set: [["ui.prefersReducedMotion", 1]] });
+    const win = await browserWindow();
+    try {
+      const workspaceName =
+        "Visual review and accessibility research workspaces";
+      const workspace = await execute(win, {
+        type: "workspace.create",
+        name: workspaceName,
+        color: "#7c56a8",
+        order: 1,
+      });
+      const addFolder = (name, parentId, order) =>
+        execute(win, {
+          type: "folder.create",
+          workspaceId: workspace.id,
+          name,
+          parentId,
+          order,
+          position: { x: 0, y: 0 },
+        });
+      const parent = await addFolder(
+        "Visual review reference library",
+        null,
+        0
+      );
+      const folderName =
+        "Empty nested layout regression folder with a long title";
+      await addFolder(folderName, parent.id, 0);
+      await addFolder("Second nested folder", parent.id, 1);
+
+      await openCenter(win);
+      query(win, "visual review reference library");
+      (await pick(win, "folder", "Visual review reference library")).click();
+      const parentAtlas = await TestUtils.waitForCondition(() => {
+        const atlas = get(win, "zoar-tab-atlas");
+        return atlas?.querySelector("[aria-current=location]")?.textContent ===
+          "Visual review reference library"
+          ? atlas
+          : null;
+      });
+      const parentWidth = parentAtlas.getBoundingClientRect().width;
+      parentAtlas.querySelector("[data-atlas-command-center]").click();
+      query(win, "empty nested layout regression folder");
+      await pick(win, "folder", folderName);
+      EventUtils.synthesizeKey("KEY_Enter", {}, win);
+      const atlas = await TestUtils.waitForCondition(() => {
+        const panel = get(win, "zoar-tab-atlas");
+        return panel?.querySelector("[aria-current=location]")?.textContent ===
+          folderName
+          ? panel
+          : null;
+      });
+      await win.document.l10n.translateFragment(atlas);
+      Assert.ok(!atlas.querySelector(".zoar-atlas-empty").hidden);
+
+      const header = atlas.querySelector("header");
+      const title = get(win, "zoar-atlas-title");
+      const selector = header.querySelector(".zoar-atlas-workspace");
+      const assertHeader = () => {
+        const range = win.document.createRange();
+        range.selectNodeContents(title);
+        const lines = new Set(
+          Array.from(range.getClientRects(), rect => rect.top)
+        );
+        Assert.equal(lines.size, 1, "The title is rendered on one line");
+        Assert.greaterOrEqual(title.clientWidth, title.scrollWidth);
+        Assert.greaterOrEqual(header.clientWidth, header.scrollWidth);
+        Assert.greater(selector.querySelector("bdi").clientWidth, 60);
+        Assert.stringContains(
+          selector.getAttribute("aria-label"),
+          workspaceName
+        );
+        const bounds = header.getBoundingClientRect();
+        for (const button of header.querySelectorAll("button")) {
+          const rect = button.getBoundingClientRect();
+          Assert.ok(rect.left >= bounds.left && rect.right <= bounds.right);
+        }
+        Assert.ok(atlas.getBoundingClientRect().right <= win.innerWidth);
+      };
+      assertHeader();
+      Assert.equal(
+        atlas.getBoundingClientRect().width,
+        parentWidth,
+        "The empty folder keeps the Atlas panel width"
+      );
+      win.resizeTo(560, 650);
+      await TestUtils.waitForCondition(() => win.innerWidth <= 560);
+      Assert.equal(get(win, "zoar-tab-atlas"), atlas);
+      assertHeader();
+      Assert.equal(win.document.activeElement, selector);
+    } finally {
+      await BrowserTestUtils.closeWindow(win);
+      await SpecialPowers.popPrefEnv();
+    }
+  }
+);
+
 add_task(async function test_stale_targets_and_downloads_command() {
   const win = await browserWindow();
   const staleTab = await openFixture(win, "Stale result fixture");
@@ -334,6 +433,58 @@ add_task(async function test_command_center_in_a_narrow_rtl_window() {
     }
   }
 });
+
+add_task(
+  async function test_native_security_panels_take_priority_in_a_compact_window() {
+    const win = await browserWindow();
+    try {
+      win.resizeTo(520, 650);
+      await TestUtils.waitForCondition(() => win.innerWidth <= 530);
+      const tab = await BrowserTestUtils.openNewForegroundTab(
+        win.gBrowser,
+        "https://test1.example.com/"
+      );
+      await openCenter(win);
+      Assert.greaterOrEqual(center(win).getBoundingClientRect().width, 320);
+      const trustShown = BrowserTestUtils.waitForEvent(
+        win.document,
+        "popupshown",
+        true,
+        event => event.target.id === "trustpanel-popup"
+      );
+      EventUtils.synthesizeMouseAtCenter(get(win, "trust-icon"), {}, win);
+      const trust = (await trustShown).target;
+      Assert.ok(!center(win), "The native Trust Panel closes Command Center");
+      const trustHidden = BrowserTestUtils.waitForEvent(trust, "popuphidden");
+      trust.hidePopup();
+      await trustHidden;
+
+      await openCenter(win);
+      const notifications = win.PopupNotifications;
+      const promptShown = BrowserTestUtils.waitForEvent(
+        notifications.panel,
+        "popupshown"
+      );
+      await SpecialPowers.spawn(tab.linkedBrowser, [], () => {
+        content.navigator.geolocation.getCurrentPosition(() => {});
+      });
+      await promptShown;
+      Assert.ok(
+        notifications.getNotification("geolocation", tab.linkedBrowser),
+        "Firefox shows the real location permission request"
+      );
+      Assert.ok(!center(win), "The permission prompt takes precedence");
+      const promptHidden = BrowserTestUtils.waitForEvent(
+        notifications.panel,
+        "popuphidden"
+      );
+      notifications.panel.firstElementChild.secondaryButton.click();
+      await promptHidden;
+    } finally {
+      await BrowserTestUtils.closeWindow(win);
+    }
+  }
+);
 
 add_task(async function test_failure_returns_window_to_native_controls() {
   const win = await browserWindow();

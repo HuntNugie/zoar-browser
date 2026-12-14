@@ -108,7 +108,9 @@ function project(snapshot, folderId) {
     }
   }
   tabs.sort((a, b) => a.membership.order - b.membership.order);
-  pinned.sort((a, b) => (a.membership?.order ?? 0) - (b.membership?.order ?? 0));
+  pinned.sort(
+    (a, b) => (a.membership?.order ?? 0) - (b.membership?.order ?? 0)
+  );
   const visibleFolders = (children.get(folderId) ?? []).sort(compareOrder);
   return {
     workspace,
@@ -197,9 +199,13 @@ export class TabAtlasView {
     newTab.dataset.atlasNewTab = "";
     const close = button(doc, "zoar-atlas-close", "zoar-atlas-close");
     close.dataset.atlasClose = "";
-    header.append(title, this.#workspace);
+    const tools = element(doc, "div", "zoar-atlas-tools");
     if (showCommandCenter) {
-      const search = button(doc, "zoar-atlas-command-center", "zoar-command-open");
+      const search = button(
+        doc,
+        "zoar-atlas-command-center",
+        "zoar-command-open"
+      );
       search.dataset.atlasCommandCenter = "";
       search.setAttribute("aria-haspopup", "listbox");
       search.setAttribute(
@@ -208,9 +214,10 @@ export class TabAtlasView {
           ? "Meta+Shift+Space"
           : "Control+Shift+Space"
       );
-      header.append(search);
+      tools.append(search);
     }
-    header.append(newTab, newFolder, close);
+    tools.append(newTab, newFolder, close);
+    header.append(title, this.#workspace, tools);
 
     this.#scroll = element(doc, "div", "zoar-atlas-scroll");
     this.#trail = element(
@@ -325,6 +332,7 @@ export class TabAtlasView {
     const projected = project(snapshot, folderId);
     const { workspace, folders, pinned, tabs, unassigned, trail } = projected;
     setText(this.#workspace.firstElementChild, workspace.name);
+    this.#workspace.title = workspace.name;
     doc.l10n.setAttributes(this.#workspace, "zoar-atlas-workspace", {
       name: workspace.name,
     });
@@ -332,19 +340,20 @@ export class TabAtlasView {
       "--atlas-workspace-color",
       workspace.color
     );
-    this.panel.dataset.atlasColumns = Math.min(
-      3,
-      Math.max(1, pinned.length, folders.length, tabs.length, unassigned.length)
-    );
     this.#trail.hidden = trail.length === 1;
     reconcileChildren(
       this.#trail,
       trail,
       item => item.id,
-      () => button(doc, "zoar-atlas-crumb"),
+      () => {
+        const crumb = button(doc, "zoar-atlas-crumb");
+        crumb.append(element(doc, "bdi"));
+        return crumb;
+      },
       (node, item, current) => {
         node.dataset.atlasFolder = item === workspace ? "" : item.id;
-        setText(node, item.name);
+        node.title = item.name;
+        setText(node.firstElementChild, item.name);
         if (current) {
           node.setAttribute("aria-current", "location");
         } else {
@@ -405,7 +414,7 @@ export class TabAtlasView {
         : null;
       const replacement =
         focused.dataset.atlasEdit === "tab" ? card?.nextElementSibling : card;
-      (focused.isConnected ? focused : replacement ?? this.#workspace).focus({
+      (focused.isConnected ? focused : (replacement ?? this.#workspace)).focus({
         preventScroll: true,
       });
     }
