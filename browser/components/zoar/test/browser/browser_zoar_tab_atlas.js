@@ -382,16 +382,13 @@ add_task(async function test_atlas_native_surface_priority_and_keyboard() {
   const nativeBar = win.gURLBar;
   Assert.greater(bounds.top, nativeBar.getBoundingClientRect().bottom);
   Assert.lessOrEqual(bounds.width, 676);
-  const address = win.document
-    .getElementById("urlbar-container")
+  const island = win.document
+    .getElementById("zoar-flex-island-surface")
     .getBoundingClientRect();
   const trigger = toggle(win).getBoundingClientRect();
-  Assert.less(
-    Math.min(
-      Math.abs(address.right - trigger.left),
-      Math.abs(address.left - trigger.right)
-    ),
-    20
+  Assert.ok(
+    trigger.left >= island.left && trigger.right <= island.right + 1,
+    "Atlas stays inside the island alongside the native extension button"
   );
   Assert.equal(win.getComputedStyle(atlas).animationDuration, "0.24s");
   EventUtils.synthesizeKey("KEY_Escape", {}, win);
@@ -500,7 +497,7 @@ add_task(async function test_atlas_black_shell_narrow_and_accessibility() {
     const bar = win.gURLBar;
     await TestUtils.waitForCondition(() => !bar.hasAttribute("open"));
     Assert.equal(
-      win.getComputedStyle(bar.querySelector(".urlbar-background"))
+      win.getComputedStyle(win.document.getElementById("zoar-flex-island-surface"))
         .backgroundColor,
       "rgb(11, 11, 13)",
       theme

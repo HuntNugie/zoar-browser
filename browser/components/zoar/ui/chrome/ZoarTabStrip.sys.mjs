@@ -143,6 +143,13 @@ export class ZoarTabStrip {
         rect.right <= win.innerWidth
       );
     };
+    const atlasAvailable =
+      this.#atlasButton.isConnected &&
+      (visible(this.#atlasButton) ||
+        doc.getElementById("nav-bar").hasAttribute("data-zoar-search") ||
+        this.#atlasButton.getAnimations().some(animation =>
+          animation.transitionProperty === "max-inline-size"
+        ));
     const nativeOnly =
       this.#showNative ||
       Services.prefs.getBoolPref(VERTICAL_TABS_PREF, false) ||
@@ -154,7 +161,7 @@ export class ZoarTabStrip {
       nativeTabs.some(
         tab => tab.hidden || tab.group || tab.splitview || tab.userContextId
       ) ||
-      !visible(this.#atlasButton) ||
+      !atlasAvailable ||
       !visible(this.#menuButton);
     win.TabBarVisibility.setZoarStripHidden(!nativeOnly);
   }

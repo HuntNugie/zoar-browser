@@ -166,8 +166,9 @@
       flex: 0 0 10px;
       block-size: 10px;
       background-color: currentColor;
-      mask: url("chrome://global/skin/icons/chevron.svg") center / contain no-repeat;
-      rotate: 90deg;
+      -moz-context-properties: fill;
+      fill: currentColor;
+      mask: var(--zoar-icon-dropdown) center / contain no-repeat;
       opacity: 0.72;
     }
   }

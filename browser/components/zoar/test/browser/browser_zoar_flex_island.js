@@ -102,27 +102,19 @@ add_task(async function test_native_input_and_revision_owned_layout() {
 
   await BrowserTestUtils.withNewTab(securePage, async browser => {
     browser.focus();
-    const surface = getBackground(window);
-    const radius = parseFloat(getComputedStyle(surface).borderTopLeftRadius);
-    Assert.greater(radius, 10, "Idle native outline is visibly rounded");
-    Assert.lessOrEqual(radius, 22, "Radius respects native input height");
+    const surface = document.getElementById("zoar-flex-island-surface");
+    const background = getBackground(window);
+    Assert.equal(getComputedStyle(surface).backgroundColor, "rgb(11, 11, 13)");
+    Assert.equal(getComputedStyle(background).backgroundColor, "rgba(0, 0, 0, 0)");
+    Assert.equal(getComputedStyle(background).outlineStyle, "none");
 
     await SimpleTest.promiseFocus(window);
     EventUtils.synthesizeKey("l", { accelKey: true });
     await TestUtils.waitForCondition(() => urlBar.focused);
     urlBar.view.close();
     await TestUtils.waitForCondition(
-      () =>
-        [surface, urlBar.querySelector(".urlbar-input-container")].some(
-          element => {
-            const style = getComputedStyle(element);
-            return (
-              style.outlineStyle === "solid" &&
-              parseFloat(style.outlineWidth) > 0
-            );
-          }
-        ),
-      "Keyboard focus has a visible outline"
+      () => getComputedStyle(surface).borderTopColor === "rgb(191, 167, 247)",
+      "The whole Island highlights when the native input is focused"
     );
 
     const destination = securePage + "?submitted=yes";
@@ -136,6 +128,10 @@ add_task(async function test_native_input_and_revision_owned_layout() {
       "Enter uses native URL submission"
     );
 
+    await TestUtils.waitForCondition(
+      () => !document.getElementById("nav-bar").hasAttribute("data-zoar-search"),
+      "Native navigation restores browsing presentation"
+    );
     const back = BrowserTestUtils.waitForLocationChange(gBrowser, securePage);
     document.getElementById("back-button").click();
     await back;
@@ -518,3 +514,46 @@ add_task(
     }
   }
 );
+
+add_task(async function test_bookmark_keyboard_command_without_chrome_star() {
+  const { PlacesUtils } = ChromeUtils.importESModule(
+    "resource://gre/modules/PlacesUtils.sys.mjs"
+  );
+  const uri = securePage + "?keyboard-bookmark";
+  await SpecialPowers.pushPrefEnv({
+    set: [["browser.bookmarks.editDialog.showForNewBookmarks", true]],
+  });
+  const win = await openIslandWindow();
+  try {
+    await BrowserTestUtils.withNewTab({ gBrowser: win.gBrowser, url: uri }, async browser => {
+      await SimpleTest.promiseFocus(win);
+      browser.focus();
+      const star = win.document.getElementById("star-button-box");
+      await TestUtils.waitForCondition(
+        () => win.getComputedStyle(star).display === "none"
+      );
+      const opened = BrowserTestUtils.waitForEvent(
+        win.document,
+        "popupshown",
+        true,
+        event => event.target.id === "editBookmarkPanel"
+      );
+      EventUtils.synthesizeKey("d", { accelKey: true }, win);
+      const panel = (await opened).target;
+      Assert.equal(panel.state, "open", "Firefox opens its bookmark editor");
+      panel.hidePopup();
+      await BrowserTestUtils.waitForPopupEvent(panel, "hidden");
+      await TestUtils.waitForCondition(
+        () => PlacesUtils.bookmarks.fetch({ url: uri }),
+        "Firefox saves the bookmark after closing its editor"
+      );
+    });
+  } finally {
+    const item = await PlacesUtils.bookmarks.fetch({ url: uri });
+    if (item) {
+      await PlacesUtils.bookmarks.remove(item.guid);
+    }
+    await BrowserTestUtils.closeWindow(win);
+    await SpecialPowers.popPrefEnv();
+  }
+});

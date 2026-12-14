@@ -45,16 +45,17 @@
   #navigator-toolbox[data-zoar-tab-strip-hidden] > #nav-bar:has(> #zoar-flex-island-surface) {
     --zoar-island-track: clamp(340px, 53vw, 720px);
     --zoar-island-height: calc(var(--urlbar-min-height) + 4px);
-    --zoar-island-glow: color-mix(in srgb, var(--zoar-color-primary) 25%, transparent);
+    --zoar-island-outline: color-mix(in srgb, var(--zoar-color-primary) 34%, transparent);
     isolation: isolate;
 
     > #nav-bar-customization-target {
-      max-inline-size: calc(50% + var(--zoar-island-track) / 2 - 40px);
+      anchor-name: --zoar-island-end;
+      max-inline-size: calc(50% + var(--zoar-island-track) / 2 - 8px);
 
       > toolbarspring:not(#vertical-spacer):has(~ #urlbar-container) {
-        flex: 1 1 0;
+        min-inline-size: 0;
         max-inline-size: none;
-        transition: flex-grow var(--zoar-motion-standard) ease;
+        flex: 0 1 clamp(0px, calc(24vw - 165px), 192px);
       }
 
       > #urlbar-container ~ toolbarspring:not(#vertical-spacer) {
@@ -63,17 +64,19 @@
 
       > #urlbar-container {
         anchor-name: --zoar-address;
-        flex: 3 1 200px;
-        min-inline-size: min(170px, 32vw);
+        --urlbar-margin-inline: 0px;
+        flex: 1 1 auto;
+        min-inline-size: min(160px, 30vw);
         width: auto;
-
-        #urlbar:not([open], [breakout-extend]) {
-          --urlbar-background-border: 1px solid transparent;
-        }
       }
 
       > #zoar-atlas-button {
         margin-inline: 0;
+      }
+
+      > :is(#zoar-atlas-button, #unified-extensions-button) {
+        max-inline-size: 52px;
+        transition: max-inline-size var(--zoar-motion-quick) ease;
       }
 
       > #downloads-button:not([progress], [open], [notification], [attention="info"], [attention="warning"], [attention="severe"]) {
@@ -82,15 +85,14 @@
     }
 
     > #PanelUI-button {
-      anchor-name: --zoar-more;
-      margin-inline-end: auto;
+      margin-inline-start: auto;
     }
 
-    :is(#zoar-atlas-button, #unified-extensions-button, #PanelUI-menu-button, #downloads-button, #nav-bar-overflow-button) {
+    :is(#zoar-atlas-button, #unified-extensions-button, #downloads-button) {
       color: var(--zoar-flex-island-ink);
       --toolbarbutton-icon-fill: var(--zoar-flex-island-ink);
-      --toolbarbutton-hover-background: #ffffff21;
-      --toolbarbutton-active-background: #bfa7f74a;
+      --toolbarbutton-background-color-hover: #ffffff21;
+      --toolbarbutton-background-color-active: #bfa7f74a;
       --toolbarbutton-border-radius: var(--zoar-radius-pill);
       --focus-outline-color: var(--zoar-color-primary);
     }
@@ -105,21 +107,99 @@
       pointer-events: none;
       z-index: -1;
       inset-inline-start: anchor(--zoar-address start);
-      inset-inline-end: calc(anchor(--zoar-more end) - 3px);
+      inset-inline-end: anchor(--zoar-island-end end);
       inset-block: max(1px, calc((100% - var(--zoar-island-height)) / 2));
       box-sizing: border-box;
       background-color: var(--zoar-flex-island-surface);
-      border: 1px solid var(--zoar-island-glow);
+      border: 1px solid var(--zoar-island-outline);
       border-radius: var(--zoar-radius-pill);
-      box-shadow: inset 0 1px #ffffff19;
+      transition: border-color var(--zoar-motion-quick) ease;
     }
 
-    &:has(#urlbar[focused]:not([open])) > #zoar-flex-island-surface {
-      border-color: var(--zoar-color-primary);
+    &:is([data-zoar-search], :has(#urlbar[focused])) {
+      --zoar-island-outline: var(--zoar-color-primary);
     }
 
-    &:has(#urlbar[focused]) > #nav-bar-customization-target > toolbarspring:not(#vertical-spacer):has(~ #urlbar-container) {
-      flex-grow: 0.25;
+    &[data-zoar-search] {
+      #nav-bar-customization-target > :is(#zoar-atlas-button, #unified-extensions-button:not([attention], [open])) {
+        min-inline-size: 0;
+        max-inline-size: 0;
+        padding-inline: 0;
+        overflow: clip;
+        visibility: hidden;
+      }
+
+      &:has(#urlbar[open][breakout-extend]:not([noresults])) > #zoar-flex-island-surface {
+        border-color: transparent;
+      }
+    }
+
+    #urlbar {
+      color-scheme: dark;
+      --toolbar-field-text-color: var(--zoar-flex-island-ink);
+      --toolbar-field-text-color-focus: var(--zoar-flex-island-ink);
+      --urlbar-background-background-color: transparent;
+      --urlbar-background-background-color-focused: transparent;
+      --urlbar-background-border: none;
+      --urlbar-background-border-breakout: none;
+      --urlbar-background-outline-focused: none;
+      --urlbar-background-box-shadow-breakout: none;
+      --urlbar-background-box-shadow-breakout-compact: none;
+      --urlbar-input-container-border: var(--urlbar-input-container-border-width) solid transparent;
+      --urlbar-box-background-color: color-mix(in srgb, currentColor 16%, transparent);
+      --urlbar-box-background-color-focus: var(--urlbar-box-background-color);
+      --urlbar-box-background-color-hover: color-mix(in srgb, currentColor 22%, transparent);
+      --urlbar-box-background-color-active: color-mix(in srgb, currentColor 28%, transparent);
+
+      > .urlbar-input-container {
+        outline-color: transparent;
+      }
+
+      #star-button-box {
+        display: none;
+      }
+
+      .urlbar-input::selection {
+        background-color: var(--zoar-color-primary);
+        color: var(--zoar-flex-island-surface);
+      }
+
+      > .urlbar-background {
+        background-color: transparent;
+        border: none;
+        outline: none;
+        box-shadow: none;
+      }
+
+      &[open][breakout-extend]:not([noresults]) {
+        --urlbar-background-inset-breakout: 0px;
+        --urlbar-background-border-radius: 18px;
+        --urlbar-background-border-top-radius-breakout-compact: 18px;
+        --urlbarview-background-color-hover: #211d2b;
+        --urlbarview-background-color-selected: #33294b;
+        --urlbarview-text-color-selected: var(--zoar-flex-island-ink);
+        --urlbarview-text-color-action: #d0c7df;
+        --urlbarview-separator-color: #393243;
+
+        > .urlbar-background {
+          background-color: var(--zoar-flex-island-surface);
+          border: 1px solid var(--zoar-island-outline);
+          box-shadow: 0 12px 28px #09051159;
+        }
+
+        > .urlbarView {
+          box-sizing: border-box;
+          width: 100%;
+          margin-inline: 0;
+          padding-inline: var(--urlbarView-results-padding);
+        }
+      }
+
+      .urlbarView-favicon[src="chrome://global/skin/icons/search-glass.svg"] {
+        content: var(--zoar-icon-search);
+        -moz-context-properties: fill;
+        fill: currentColor;
+      }
     }
 
     @media (max-width: 760px) {

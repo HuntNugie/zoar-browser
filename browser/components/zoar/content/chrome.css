@@ -26,13 +26,13 @@
   #reload-button { list-style-image: var(--zoar-icon-reload); }
   #stop-button { list-style-image: var(--zoar-icon-stop); }
   #unified-extensions-button { list-style-image: var(--zoar-icon-extensions); }
-  #PanelUI-menu-button { list-style-image: var(--zoar-icon-controls); }
+  #PanelUI-menu-button { list-style-image: var(--zoar-icon-settings); }
 
   #downloads-indicator-anchor {
     list-style-image: var(--zoar-icon-downloads);
   }
 
-  #nav-bar-customization-target > #fxa-toolbar-menu-button:not([badge-status], [showing-callout], [open]) {
+  #nav-bar-customization-target > #fxa-toolbar-menu-button:not([showing-callout], [open]) {
     display: none;
   }
 }

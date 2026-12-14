@@ -1,8 +1,16 @@
-<!-- This Source Code Form is subject to the terms of the Mozilla Public
-   - License, v. 2.0. If a copy of the MPL was not distributed with this
-   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="context-fill" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M4 7h4m4 0h8M4 17h8m4 0h4"/>
-  <circle cx="10" cy="7" r="2"/>
-  <circle cx="14" cy="17" r="2"/>
+<!-- Lucide 0.456.0, icons/ellipsis.svg. See LICENSE-lucide and LICENSE-feather. -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="context-fill"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <circle cx="12" cy="12" r="1" />
+  <circle cx="19" cy="12" r="1" />
+  <circle cx="5" cy="12" r="1" />
 </svg>

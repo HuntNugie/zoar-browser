@@ -11,6 +11,7 @@
   --zoar-icon-copy-link: url("chrome://browser/content/zoar/icons/copy-link.svg");
   --zoar-icon-delete: url("chrome://browser/content/zoar/icons/delete.svg");
   --zoar-icon-downloads: url("chrome://browser/content/zoar/icons/downloads.svg");
+  --zoar-icon-dropdown: url("chrome://browser/content/zoar/icons/dropdown.svg");
   --zoar-icon-extensions: url("chrome://browser/content/zoar/icons/extensions.svg");
   --zoar-icon-favorite: url("chrome://browser/content/zoar/icons/favorite.svg");
   --zoar-icon-folder: url("chrome://browser/content/zoar/icons/folder.svg");
@@ -25,6 +26,7 @@
   --zoar-icon-reload: url("chrome://browser/content/zoar/icons/reload.svg");
   --zoar-icon-rename: url("chrome://browser/content/zoar/icons/rename.svg");
   --zoar-icon-restore: url("chrome://browser/content/zoar/icons/restore.svg");
+  --zoar-icon-search: url("chrome://browser/content/zoar/icons/search.svg");
   --zoar-icon-settings: url("chrome://browser/content/zoar/icons/settings.svg");
   --zoar-icon-stop: url("chrome://browser/content/zoar/icons/stop.svg");
   --zoar-icon-unload: url("chrome://browser/content/zoar/icons/unload.svg");

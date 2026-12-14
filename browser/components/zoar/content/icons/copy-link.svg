@@ -1,6 +1,15 @@
-<!-- This Source Code Form is subject to the terms of the Mozilla Public
-   - License, v. 2.0. If a copy of the MPL was not distributed with this
-   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="context-fill" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M10 7.6l2-2a3.5 3.5 0 0 1 5 5l-2.4 2.4a3.5 3.5 0 0 1-4.9 0m4.3 3.4-2 2a3.5 3.5 0 0 1-5-5l2.4-2.4a3.5 3.5 0 0 1 4.9 0"/>
+<!-- Lucide 0.456.0, icons/link.svg. See LICENSE-lucide and LICENSE-feather. -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="context-fill"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
 </svg>

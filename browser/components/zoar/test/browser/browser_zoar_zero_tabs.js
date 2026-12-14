@@ -15,6 +15,12 @@ const { TabStateFlusher } = ChromeUtils.importESModule(
   "resource:///modules/sessionstore/TabStateFlusher.sys.mjs"
 );
 
+const { UrlbarTestUtils } = ChromeUtils.importESModule(
+  "resource://testing-common/UrlbarTestUtils.sys.mjs"
+);
+
+UrlbarTestUtils.init(this);
+
 const HIDDEN = "data-zoar-tab-strip-hidden";
 const fixture =
   "data:text/html,<!doctype html><title>Zoar native zero tabs</title><p>Isolated fixture</p>";
@@ -365,7 +371,12 @@ add_task(async function test_unified_island_composes_native_controls() {
       rect.right <= shell.right + 1
     );
   }
-  await TestUtils.waitForCondition(() => inside(address) && inside(more));
+  await TestUtils.waitForCondition(() => inside(address));
+  Assert.ok(!inside(more), "Settings is outside the continuous shell");
+  Assert.equal(win.getComputedStyle(get("star-button-box")).display, "none");
+  const inputStyle = win.getComputedStyle(get("urlbar").querySelector(".urlbar-background"));
+  Assert.equal(inputStyle.backgroundColor, "rgba(0, 0, 0, 0)");
+  Assert.equal(inputStyle.borderTopStyle, "none");
   Assert.ok(inside(get("zoar-atlas-button")), "Atlas is inside the continuous shell");
   if (BrowserTestUtils.isVisible(get("unified-extensions-button"))) {
     Assert.ok(inside(get("unified-extensions-button")), "Extensions stays inside");
@@ -377,19 +388,54 @@ add_task(async function test_unified_island_composes_native_controls() {
     more.getBoundingClientRect().width,
     "The native input receives more space than a utility button"
   );
-  win.gURLBar.focus();
-  await TestUtils.waitForCondition(
-    () => input.getBoundingClientRect().width > idleWidth,
-    "Address editing grows the native input"
-  );
+  EventUtils.synthesizeKey("l", { accelKey: true }, win);
+  await TestUtils.waitForCondition(() => nav.hasAttribute("data-zoar-search"));
+  await UrlbarTestUtils.promiseAutocompleteResultPopup({
+    window: win,
+    value: "unified island fixture",
+    fireInputEvent: true,
+  });
+  const view = win.gURLBar.querySelector(".urlbarView");
+  await TestUtils.waitForCondition(() => {
+    const panel = view.getBoundingClientRect();
+    const shell = surface.getBoundingClientRect();
+    return panel.width > 0 &&
+      Math.abs(panel.left - shell.left) <= 1 &&
+      Math.abs(panel.right - shell.right) <= 1;
+  }, "Native autocomplete aligns with both Flex Island edges");
+  Assert.greater(input.getBoundingClientRect().width, idleWidth);
+  Assert.ok(!BrowserTestUtils.isVisible(get("zoar-atlas-button")));
+  Assert.ok(isHidden(win), "Search keeps Zero Tab Interface active");
   Assert.less(
     Math.abs(more.getBoundingClientRect().left - moreLeft),
     1,
     "Address editing does not move the More control"
   );
   Assert.equal(win.gURLBar.inputField, input);
-  win.gURLBar.view.close();
+  await UrlbarTestUtils.promisePopupClose(win, () =>
+    EventUtils.synthesizeKey("KEY_Escape", {}, win)
+  );
+  await TestUtils.waitForCondition(() => !nav.hasAttribute("data-zoar-search"));
+  Assert.ok(win.gURLBar.focused, "Escape keeps Firefox's native input focus");
+  await TestUtils.waitForCondition(() => inside(get("zoar-atlas-button")));
   win.gBrowser.selectedBrowser.focus();
+
+  const extensions = get("unified-extensions-button");
+  if (BrowserTestUtils.isVisible(extensions)) {
+    extensions.setAttribute("attention", "");
+    try {
+      EventUtils.synthesizeMouseAtCenter(input, {}, win);
+      await TestUtils.waitForCondition(() => nav.hasAttribute("data-zoar-search"));
+      Assert.ok(
+        BrowserTestUtils.isVisible(extensions),
+        "An extension warning remains visible while the user edits the URL"
+      );
+    } finally {
+      extensions.removeAttribute("attention");
+      win.gBrowser.selectedBrowser.focus();
+      await TestUtils.waitForCondition(() => !nav.hasAttribute("data-zoar-search"));
+    }
+  }
 
   for (const [id, icon] of [
     ["back-button", "back"],
@@ -398,13 +444,40 @@ add_task(async function test_unified_island_composes_native_controls() {
     ["stop-button", "stop"],
     ["zoar-atlas-button", "atlas"],
     ["unified-extensions-button", "extensions"],
-    ["PanelUI-menu-button", "controls"],
+    ["PanelUI-menu-button", "settings"],
   ]) {
     const uri = `chrome://browser/content/zoar/icons/${icon}.svg`;
     Assert.equal(win.getComputedStyle(get(id)).listStyleImage, `url("${uri}")`);
     const response = await fetch(uri);
     Assert.ok(response.ok, `Packaged chrome icon ${icon} resolves`);
   }
+
+  await openControls(win);
+  const previousTab = win.gBrowser.selectedTab;
+  get("appMenu-settings-button").doCommand();
+  await TestUtils.waitForCondition(
+    () =>
+      win.gBrowser.selectedBrowser.currentURI.spec.startsWith("about:preferences"),
+    "The Settings entry navigates to actual Firefox preferences"
+  );
+  await TestUtils.waitForCondition(
+    () =>
+      get("identity-box").matches('.chromeUI[pageproxystate="valid"]') &&
+      BrowserTestUtils.isVisible(get("identity-icon-label")),
+    "Firefox displays its privileged-page identity label"
+  );
+  const identityStyle = win.getComputedStyle(get("identity-icon-box"));
+  const identityBackground = InspectorUtils.colorToRGBA(
+    identityStyle.backgroundColor
+  );
+  Assert.ok(
+    identityBackground.a > 0 && identityBackground.a < 0.4,
+    "The native identity chip gets a readable tint over the black Island"
+  );
+  if (win.gBrowser.selectedTab !== previousTab) {
+    await BrowserTestUtils.removeTab(win.gBrowser.selectedTab);
+  }
+  await closeControls(win);
 
   await openControls(win);
   const manager = get("zoar-manage-profiles");

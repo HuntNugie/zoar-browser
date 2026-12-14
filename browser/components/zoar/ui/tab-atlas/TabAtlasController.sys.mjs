@@ -104,7 +104,14 @@ export class TabAtlasController {
     doc.l10n.addResourceIds([FLUENT_RESOURCE]);
     this.#localized = true;
     doc.l10n.setAttributes(button, "zoar-atlas-toggle");
-    widgets.insertBefore(button, address.nextSibling);
+    const extensions = doc.getElementById("unified-extensions-button");
+    const anchor =
+      extensions?.parentNode === widgets &&
+      (address.compareDocumentPosition(extensions) &
+        this.#window.Node.DOCUMENT_POSITION_FOLLOWING)
+        ? extensions
+        : address;
+    anchor.after(button);
     if (
       this.#window
         .getComputedStyle(button)

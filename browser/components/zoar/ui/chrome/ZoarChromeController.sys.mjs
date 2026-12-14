@@ -38,6 +38,7 @@ export class ZoarChromeController {
   #toolbox;
   #navBar;
   #islandSurface;
+  #islandLifetime;
   #repository;
   #commands;
   #atlas;
@@ -193,6 +194,60 @@ export class ZoarChromeController {
     this.#islandSurface.setAttribute("aria-hidden", "true");
     this.#islandSurface.setAttribute("skipintoolbarset", "true");
     this.#navBar.append(this.#islandSurface);
+
+    const win = this.#window;
+    const urlbar = win.gURLBar;
+    const { inputField } = urlbar;
+    this.#islandLifetime = new win.AbortController();
+    const { signal } = this.#islandLifetime;
+    const enterSearch = () => this.#navBar.setAttribute("data-zoar-search", "");
+    const exitSearch = () => this.#navBar.removeAttribute("data-zoar-search");
+    inputField.addEventListener("input", enterSearch, { signal });
+    inputField.addEventListener(
+      "pointerdown",
+      event => {
+        if (event.button === 0) {
+          enterSearch();
+        }
+      },
+      { signal }
+    );
+    inputField.addEventListener("blur", exitSearch, { signal });
+    win.document.addEventListener(
+      "command",
+      event => {
+        if (event.target.id === "Browser:OpenLocation") {
+          enterSearch();
+        }
+      },
+      { signal, capture: true }
+    );
+    urlbar.addEventListener("SetURI", exitSearch, { signal });
+    let resultsWereOpen = urlbar.hasAttribute("open");
+    const resultsObserver = new win.MutationObserver(() => {
+      const resultsOpen = urlbar.hasAttribute("open");
+      if (resultsWereOpen && !resultsOpen) {
+        exitSearch();
+      }
+      resultsWereOpen = resultsOpen;
+    });
+    resultsObserver.observe(urlbar, { attributeFilter: ["open"] });
+    signal.addEventListener("abort", () => resultsObserver.disconnect(), {
+      once: true,
+    });
+    urlbar.addEventListener(
+      "keydown",
+      event => {
+        if (event.key === "Escape" && !event.isComposing) {
+          win.queueMicrotask(() => {
+            if (!signal.aborted && !urlbar.view.isOpen) {
+              exitSearch();
+            }
+          });
+        }
+      },
+      { signal, capture: true }
+    );
     this.#updateAtlas();
   }
 
@@ -223,6 +278,9 @@ export class ZoarChromeController {
 
   #unmount() {
     this.#tabStrip.unmount();
+    this.#islandLifetime?.abort();
+    this.#islandLifetime = null;
+    this.#navBar?.removeAttribute("data-zoar-search");
     this.#islandSurface?.remove();
     this.#islandSurface = null;
     if (this.#atlas) {

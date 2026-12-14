@@ -452,6 +452,12 @@ var BrowserPageActions = {
       document.getElementById(this.mainButtonNode.id),
       document.getElementById("identity-icon"),
     ];
+    if (
+      action?.id === "bookmark" &&
+      gNavToolbox.hasAttribute("data-zoar-tab-strip-hidden")
+    ) {
+      potentialAnchorNodes.push(document.getElementById("urlbar-container"));
+    }
     for (let node of potentialAnchorNodes) {
       if (node && !node.hidden) {
         let bounds = window.windowUtils.getBoundsWithoutFlushing(node);
