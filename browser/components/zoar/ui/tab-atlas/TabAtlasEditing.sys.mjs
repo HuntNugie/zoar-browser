@@ -6,11 +6,28 @@ import {
   button,
   element,
 } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasView.sys.mjs";
+import {
+  clampSpatialPosition,
+  getSpatialConfig,
+} from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasSpatial.sys.mjs";
 
 const EDIT_ACTIONS = {
   "new-folder": ["folder.create"],
-  folder: ["folder.rename", "folder.move", "folder.delete"],
-  tab: ["tab.move", "tab.reorder", "tab.pin", "tab.unpin", "tab.close"],
+  folder: [
+    "folder.rename",
+    "folder.move",
+    "folder.setPosition",
+    "folder.reorder",
+    "folder.delete",
+  ],
+  tab: [
+    "tab.move",
+    "tab.reorder",
+    "tab.setPosition",
+    "tab.pin",
+    "tab.unpin",
+    "tab.close",
+  ],
   workspace: ["workspace.create", "workspace.rename", "workspace.delete"],
 };
 
@@ -53,9 +70,13 @@ function folderOptions(graph, workspaceId, excluded) {
   return options;
 }
 
-function field(doc, target, node, label) {
+function field(doc, target, node, label, args) {
   const wrapper = element(doc, "label", "zoar-atlas-edit-field");
-  wrapper.append(element(doc, "span", "", label), node);
+  const title = element(doc, "span", "");
+  if (label) {
+    doc.l10n.setAttributes(title, label, args);
+  }
+  wrapper.append(title, node);
   target.append(wrapper);
   return node;
 }
@@ -117,11 +138,23 @@ export function openAtlasEditor(
           sameGroup(row.membership, tab.membership)
       )
     : [];
+  const folderPeers = folder
+    ? ordered(
+        graph.folders.filter(
+          row =>
+            row !== folder &&
+            row.workspaceId === folder.workspaceId &&
+            row.parentId === folder.parentId
+        )
+      )
+    : [];
   const actions = EDIT_ACTIONS[kind].filter(
     type =>
       (type !== "workspace.delete" ||
         workspaceId !== graph.defaultWorkspaceId) &&
+      (type !== "folder.reorder" || folderPeers.length) &&
       (type !== "tab.reorder" || peers.length) &&
+      (type !== "tab.setPosition" || !tab?.pinned) &&
       (type !== "tab.pin" || !tab?.pinned) &&
       (type !== "tab.unpin" || tab?.pinned)
   );
@@ -236,6 +269,45 @@ export function openAtlasEditor(
           addOptions(doc, destination, folderOptions(graph, workspaces.value)),
         listen
       );
+    } else if (type === "folder.setPosition" || type === "tab.setPosition") {
+      const targetKind = type === "folder.setPosition" ? "folder" : "tab";
+      const layout = view.getSpatialLayout(targetKind);
+      const { cols, maxRows } = getSpatialConfig(targetKind);
+      const maxRow = layout?.dropRows ?? Math.min(maxRows, 2);
+      const current = layout?.positions.get(id) ?? { x: 1, y: 1 };
+      const column = element(doc, "input");
+      column.type = "number";
+      column.name = "column";
+      column.min = "1";
+      column.max = String(cols);
+      column.step = "1";
+      column.required = true;
+      column.value = String(current.x);
+      field(doc, controls, column, "zoar-atlas-spatial-column", { max: cols });
+      const rowInput = element(doc, "input");
+      rowInput.type = "number";
+      rowInput.name = "row";
+      rowInput.min = "1";
+      rowInput.max = String(maxRow);
+      rowInput.step = "1";
+      rowInput.required = true;
+      rowInput.value = String(current.y);
+      field(doc, controls, rowInput, "zoar-atlas-spatial-row", { max: maxRow });
+    } else if (type === "folder.reorder") {
+      picker(doc, controls, "direction", "zoar-atlas-order-folder-position", [
+        { value: "before", label: "zoar-atlas-before" },
+        { value: "after", label: "zoar-atlas-after" },
+      ]);
+      picker(
+        doc,
+        controls,
+        "anchor",
+        "zoar-atlas-order-folder",
+        folderPeers.map(row => ({
+          value: row.id,
+          text: row.name,
+        }))
+      );
     } else {
       picker(doc, controls, "direction", "zoar-atlas-order-position", [
         { value: "before", label: "zoar-atlas-before" },
@@ -306,6 +378,37 @@ export function openAtlasEditor(
           parentId: read("destination") || null,
         };
         break;
+      case "folder.reorder":
+        fields = {
+          folderId: id,
+          anchorId: read("anchor"),
+          before: read("direction") === "before",
+        };
+        break;
+      case "folder.setPosition":
+      case "tab.setPosition": {
+        const targetKind = type === "folder.setPosition" ? "folder" : "tab";
+        const layout = view.getSpatialLayout(targetKind);
+        const maxRow =
+          layout?.dropRows ?? getSpatialConfig(targetKind).maxRows;
+        const parsed = clampSpatialPosition(
+          {
+            x: Number(read("column")),
+            y: Number(read("row")),
+          },
+          targetKind,
+          maxRow
+        );
+        if (!parsed) {
+          view.showError("zoar-atlas-feedback-position");
+          return;
+        }
+        fields =
+          targetKind === "folder"
+            ? { folderId: id, position: parsed }
+            : { tabId: id, position: parsed };
+        break;
+      }
       case "tab.move":
         fields = {
           tabId: id,

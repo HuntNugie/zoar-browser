@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { resolveSpatialLayout } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasSpatial.sys.mjs";
+
 const CARD_BATCH_SIZE = 240;
 const TAB_STATES = [
   "selected",
@@ -133,17 +135,26 @@ function project(snapshot, folderId) {
 }
 
 function reconcileChildren(container, items, key, create, update) {
-  const entries = new Map(
-    Array.from(container.children, node => [node.dataset.key, node])
-  );
+  const entries = new Map();
+  for (const node of container.children) {
+    if (!node.hasAttribute("data-atlas-guide")) {
+      entries.set(node.dataset.key, node);
+    }
+  }
   const keys = new Set(items.map(key));
   for (const [id, node] of entries) {
     if (!keys.has(id)) {
       node.remove();
     }
   }
+  const nextManaged = node => {
+    while (node?.hasAttribute("data-atlas-guide")) {
+      node = node.nextElementSibling;
+    }
+    return node;
+  };
   let position = 0;
-  let cursor = container.firstElementChild;
+  let cursor = nextManaged(container.firstElementChild);
   return limit => {
     for (let count = 0; count < limit && position < items.length; count++) {
       const item = items[position];
@@ -154,7 +165,7 @@ function reconcileChildren(container, items, key, create, update) {
       if (node !== cursor) {
         container.insertBefore(node, cursor);
       }
-      cursor = node.nextElementSibling;
+      cursor = nextManaged(node.nextElementSibling);
       position++;
     }
     return position < items.length;
@@ -174,6 +185,9 @@ export class TabAtlasView {
   #empty;
   #error;
   #scroll;
+  #layouts = new Map();
+  #guide = null;
+  #guideContainer = null;
 
   constructor(window, onFailure, showCommandCenter) {
     this.#window = window;
@@ -269,14 +283,98 @@ export class TabAtlasView {
     this.showStatus(label, true);
   }
 
-  showStatus(label, error = false) {
+  showStatus(label, error = false, args = undefined) {
     this.#error.toggleAttribute("data-atlas-error", error);
-    this.#document.l10n.setAttributes(this.#error, label);
+    if (args) {
+      this.#document.l10n.setAttributes(this.#error, label, args);
+    } else {
+      this.#document.l10n.setAttributes(this.#error, label);
+    }
   }
 
   clearError() {
     this.#error.removeAttribute("data-l10n-id");
     this.#error.textContent = "";
+  }
+
+  getSpatialLayout(kind) {
+    return this.#layouts.get(kind) ?? null;
+  }
+
+  getSpatialGrid(kind) {
+    return kind === "folder" ? this.#folders : kind === "tab" ? this.#tabs : null;
+  }
+
+  showSpatialSlots(container, cols, rows, activeSlot, invalid = false) {
+    if (!container?.isConnected) {
+      return;
+    }
+    const doc = this.#document;
+    if (this.#guideContainer && this.#guideContainer !== container) {
+      this.clearSpatialSlots();
+    }
+    this.#guideContainer = container;
+    container.dataset.atlasSpatialActive = "true";
+    container.style.setProperty("--atlas-spatial-drop-rows", String(rows));
+    const total = cols * rows;
+    const sparse = total > 64;
+    if (
+      !this.#guide ||
+      this.#guide.parentNode !== container ||
+      this.#guide.dataset.atlasGuideSparse !== String(sparse) ||
+      (!sparse && this.#guide.children.length !== total)
+    ) {
+      this.#guide?.remove();
+      const guide = element(doc, "div", "zoar-atlas-spatial-guide");
+      guide.dataset.atlasGuide = "";
+      guide.dataset.atlasGuideSparse = String(sparse);
+      guide.setAttribute("aria-hidden", "true");
+      if (sparse) {
+        const activeCell = element(doc, "span", "zoar-atlas-spatial-slot");
+        activeCell.dataset.slotActive = "";
+        guide.append(activeCell);
+      } else {
+        for (let row = 1; row <= rows; row++) {
+          for (let col = 1; col <= cols; col++) {
+            const cell = element(doc, "span", "zoar-atlas-spatial-slot");
+            cell.dataset.slotCol = String(col);
+            cell.dataset.slotRow = String(row);
+            guide.append(cell);
+          }
+        }
+      }
+      container.prepend(guide);
+      this.#guide = guide;
+    }
+    this.#guide.toggleAttribute("data-slot-invalid", invalid);
+    if (sparse) {
+      const cell = this.#guide.firstElementChild;
+      cell.hidden = !activeSlot;
+      if (activeSlot) {
+        cell.style.gridColumn = String(activeSlot.x);
+        cell.style.gridRow = String(activeSlot.y);
+      }
+      return;
+    }
+    const activeIndex = activeSlot
+      ? (activeSlot.y - 1) * cols + (activeSlot.x - 1)
+      : -1;
+    const cells = this.#guide.children;
+    for (let index = 0; index < cells.length; index++) {
+      cells[index].toggleAttribute("data-slot-active", index === activeIndex);
+    }
+  }
+
+  clearSpatialSlots() {
+    if (this.#guideContainer) {
+      delete this.#guideContainer.dataset.atlasSpatialActive;
+      this.#guideContainer.style.removeProperty("--atlas-spatial-drop-rows");
+      this.#guideContainer = null;
+    }
+    if (this.#guide) {
+      this.#guide.remove();
+      this.#guide = null;
+    }
   }
 
   anchorEditor(opener, signal) {
@@ -313,6 +411,8 @@ export class TabAtlasView {
 
   destroy(animate = false) {
     this.#window.cancelAnimationFrame(this.#frame);
+    this.clearSpatialSlots();
+    this.#layouts.clear();
     if (
       !animate ||
       this.#window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -369,10 +469,10 @@ export class TabAtlasView {
     )(Infinity);
 
     const lists = [
-      this.#reconcileCards(this.#pinned, pinned, false),
-      this.#reconcileCards(this.#folders, folders, true),
-      this.#reconcileCards(this.#tabs, tabs, false),
-      this.#reconcileCards(this.#unassigned, unassigned, false),
+      this.#reconcileCards(this.#pinned, pinned, false, false),
+      this.#reconcileCards(this.#folders, folders, true, true),
+      this.#reconcileCards(this.#tabs, tabs, false, true),
+      this.#reconcileCards(this.#unassigned, unassigned, false, false),
     ];
     this.#empty.hidden = Boolean(
       folders.length || tabs.length || unassigned.length
@@ -410,16 +510,25 @@ export class TabAtlasView {
         });
       }
     } else if (keepFocus && doc.activeElement !== focused) {
-      // A native pin can move the active card between two rendered lists.
+      // A native pin or spatial reorder can move the focused card.
       const item = focused.closest(".zoar-atlas-item");
       const tabId = item?.firstElementChild.dataset.atlasTab;
+      const folderKey = item?.firstElementChild.dataset.atlasFolder;
       const card = tabId
         ? this.panel.querySelector(
             `[data-atlas-tab="${this.#window.CSS.escape(tabId)}"]`
           )
-        : null;
-      const replacement =
-        focused.dataset.atlasEdit === "tab" ? card?.nextElementSibling : card;
+        : folderKey
+          ? this.panel.querySelector(
+              `.zoar-atlas-card[data-atlas-folder="${this.#window.CSS.escape(folderKey)}"]`
+            )
+          : null;
+      const replacement = focused.dataset.atlasGrip
+        ? card?.parentElement?.querySelector(".zoar-atlas-card-grip")
+        : focused.dataset.atlasEdit === "tab" ||
+            focused.dataset.atlasEdit === "folder"
+          ? card?.nextElementSibling
+          : card;
       (focused.isConnected ? focused : (replacement ?? this.#workspace)).focus({
         preventScroll: true,
       });
@@ -427,17 +536,58 @@ export class TabAtlasView {
     return projected.folderId;
   }
 
-  #reconcileCards(container, items, isFolder) {
+  #reconcileCards(container, items, isFolder, allowSpatial) {
     container.parentElement.hidden = !items.length;
+    const kind = isFolder ? "folder" : "tab";
+    let layout = null;
+    if (allowSpatial && items.length) {
+      layout = resolveSpatialLayout(
+        items,
+        kind,
+        row => row.persistentId ?? row.id,
+        row => (isFolder ? row.position : row.membership?.position)
+      );
+      this.#layouts.set(kind, layout);
+      container.dataset.atlasSpatial = kind;
+      container.dataset.atlasCols = String(layout.cols);
+      container.dataset.atlasRows = String(layout.maxRow);
+      container.dataset.atlasDropRows = String(layout.dropRows);
+      container.style.setProperty("--atlas-spatial-cols", String(layout.cols));
+      container.style.setProperty("--atlas-spatial-rows", String(layout.maxRow));
+    } else {
+      if (allowSpatial) {
+        this.#layouts.delete(kind);
+      }
+      delete container.dataset.atlasSpatial;
+      delete container.dataset.atlasCols;
+      delete container.dataset.atlasRows;
+      delete container.dataset.atlasDropRows;
+      container.style.removeProperty("--atlas-spatial-cols");
+      container.style.removeProperty("--atlas-spatial-rows");
+    }
+    const ordered = layout ? layout.orderedItems : items;
     return reconcileChildren(
       container,
-      items,
+      ordered,
       row => row.persistentId ?? row.id,
       () => this.#createCard(isFolder),
       (item, row) => {
-        const [node, action] = item.children;
+        const [node, action, grip] = item.children;
         const content = node.lastElementChild;
         const title = content.firstElementChild;
+        const rowId = row.persistentId ?? row.id;
+        const slot = layout?.positions.get(rowId);
+        if (slot) {
+          item.dataset.spatialCol = String(slot.x);
+          item.dataset.spatialRow = String(slot.y);
+          item.style.setProperty("--spatial-col", String(slot.x));
+          item.style.setProperty("--spatial-row", String(slot.y));
+        } else {
+          delete item.dataset.spatialCol;
+          delete item.dataset.spatialRow;
+          item.style.removeProperty("--spatial-col");
+          item.style.removeProperty("--spatial-row");
+        }
         if (isFolder) {
           const hasSubfolders = row.subfolderCount > 0;
           const isEmpty = row.tabCount === 0 && !hasSubfolders;
@@ -448,6 +598,11 @@ export class TabAtlasView {
           node.firstElementChild.toggleAttribute("data-nested", hasSubfolders);
           action.dataset.atlasEditId = row.id;
           this.#document.l10n.setAttributes(action, "zoar-atlas-card-actions", {
+            name: row.name,
+          });
+          grip.hidden = !allowSpatial;
+          grip.dataset.atlasGripId = row.id;
+          this.#document.l10n.setAttributes(grip, "zoar-atlas-grip", {
             name: row.name,
           });
           setText(title, row.name);
@@ -478,6 +633,8 @@ export class TabAtlasView {
         node.draggable = !node.disabled;
         action.hidden = node.disabled;
         action.dataset.atlasEditId = row.persistentId ?? "";
+        grip.hidden = !allowSpatial || node.disabled;
+        grip.dataset.atlasGripId = row.persistentId ?? "";
         if (row.selected) {
           node.setAttribute("aria-current", "true");
         } else {
@@ -499,11 +656,15 @@ export class TabAtlasView {
           this.#document.l10n.setAttributes(action, "zoar-atlas-card-actions", {
             name: row.title || location,
           });
+          this.#document.l10n.setAttributes(grip, "zoar-atlas-grip", {
+            name: row.title || location,
+          });
         } else {
           this.#document.l10n.setAttributes(
             action,
             "zoar-atlas-card-actions-generic"
           );
+          this.#document.l10n.setAttributes(grip, "zoar-atlas-grip-generic");
         }
         if (row.title || location) {
           title.removeAttribute("data-l10n-id");
@@ -561,7 +722,10 @@ export class TabAtlasView {
     const action = button(doc, "zoar-atlas-card-action");
     action.dataset.atlasEdit = isFolder ? "folder" : "tab";
     action.setAttribute("aria-expanded", "false");
-    item.append(card, action);
+    const grip = button(doc, "zoar-atlas-card-grip");
+    grip.dataset.atlasGrip = isFolder ? "folder" : "tab";
+    grip.setAttribute("aria-pressed", "false");
+    item.append(card, action, grip);
     return item;
   }
 }

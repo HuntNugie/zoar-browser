@@ -59,6 +59,8 @@ const COMMAND_FIELDS = {
     workspaceId: readId,
     parentId: readParent,
   },
+  "folder.reorder": { folderId: readId, order: readOrder },
+  "folder.setPosition": { folderId: readId, position: readPosition },
   "folder.delete": {
     folderId: readId,
     confirmed: readBoolean,
@@ -80,6 +82,12 @@ const RELATIVE_TAB_ORDER = {
   before: readBoolean,
 };
 
+const RELATIVE_FOLDER_ORDER = {
+  folderId: readId,
+  anchorId: readId,
+  before: readBoolean,
+};
+
 export function parseWorkspaceCommand(input) {
   if (
     !input ||
@@ -91,7 +99,9 @@ export function parseWorkspaceCommand(input) {
   const fields = Object.entries(
     input.type === "tab.reorder" && Object.hasOwn(input, "anchorId")
       ? RELATIVE_TAB_ORDER
-      : COMMAND_FIELDS[input.type]
+      : input.type === "folder.reorder" && Object.hasOwn(input, "anchorId")
+        ? RELATIVE_FOLDER_ORDER
+        : COMMAND_FIELDS[input.type]
   );
   if (
     Object.keys(input).length !== fields.length + 2 ||
@@ -227,6 +237,83 @@ export function applyGraphCommand(graph, command, generateId) {
           ...graph,
           folders: graph.folders.map(entry =>
             entry.id === folderId ? { ...entry, parentId } : entry
+          ),
+        },
+      };
+    }
+    case "folder.setPosition": {
+      const folder = target(index.folders, folderId);
+      if (
+        folder.position.x === position.x &&
+        folder.position.y === position.y
+      ) {
+        return { id: folderId, graph };
+      }
+      return {
+        id: folderId,
+        graph: {
+          ...graph,
+          folders: graph.folders.map(entry =>
+            entry.id === folderId ? { ...entry, position } : entry
+          ),
+        },
+      };
+    }
+    case "folder.reorder": {
+      const folder = target(index.folders, folderId);
+      if (!Object.hasOwn(command, "anchorId")) {
+        if (folder.order === order) {
+          return { id: folderId, graph };
+        }
+        return {
+          id: folderId,
+          graph: {
+            ...graph,
+            folders: graph.folders.map(entry =>
+              entry.id === folderId ? { ...entry, order } : entry
+            ),
+          },
+        };
+      }
+      const anchor = target(index.folders, command.anchorId);
+      if (
+        folder === anchor ||
+        folder.workspaceId !== anchor.workspaceId ||
+        folder.parentId !== anchor.parentId
+      ) {
+        throw new WorkspaceGraphError("invalid-reorder-target");
+      }
+      const group = graph.folders
+        .filter(
+          entry =>
+            entry.workspaceId === folder.workspaceId &&
+            entry.parentId === folder.parentId
+        )
+        .sort(
+          (a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id !== b.id ? 1 : 0)
+        );
+      const original = group.indexOf(folder);
+      group.splice(original, 1);
+      const insertion = group.indexOf(anchor) + Number(!command.before);
+      if (original === insertion) {
+        return { id: folderId, graph };
+      }
+      const lower = group[insertion - 1]?.order ?? -1;
+      const upper = group[insertion]?.order ?? Number.MAX_SAFE_INTEGER;
+      group.splice(insertion, 0, folder);
+      const updates = new Map(
+        upper - lower > 1
+          ? [[folder.id, lower + 1]]
+          : group.map((entry, nextOrder) => [entry.id, nextOrder])
+      );
+      return {
+        id: folderId,
+        graph: {
+          ...graph,
+          folders: graph.folders.map(entry =>
+            updates.has(entry.id)
+              ? { ...entry, order: updates.get(entry.id) }
+              : entry
           ),
         },
       };

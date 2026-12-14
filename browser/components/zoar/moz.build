@@ -22,6 +22,7 @@ MOZ_SRC_FILES += [
     "ui/tab-atlas/TabAtlasController.sys.mjs",
     "ui/tab-atlas/TabAtlasDrag.sys.mjs",
     "ui/tab-atlas/TabAtlasEditing.sys.mjs",
+    "ui/tab-atlas/TabAtlasSpatial.sys.mjs",
     "ui/tab-atlas/TabAtlasView.sys.mjs",
     "workspaces/WorkspaceGraph.sys.mjs",
     "workspaces/WorkspaceRepository.sys.mjs",

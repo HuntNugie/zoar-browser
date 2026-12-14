@@ -24,6 +24,7 @@ browser.jar:
   content/browser/zoar/icons/folder-nested.svg (content/icons/folder-nested.svg)
   content/browser/zoar/icons/folder-new.svg (content/icons/folder-new.svg)
   content/browser/zoar/icons/forward.svg (content/icons/forward.svg)
+  content/browser/zoar/icons/grip.svg (content/icons/grip.svg)
   content/browser/zoar/icons/history.svg (content/icons/history.svg)
   content/browser/zoar/icons/move.svg (content/icons/move.svg)
   content/browser/zoar/icons/new-tab.svg (content/icons/new-tab.svg)

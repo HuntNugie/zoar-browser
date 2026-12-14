@@ -7,6 +7,8 @@ prefs = ["zoar.enabled=true"]
 
 ["browser_zoar_command_center.js"]
 
+["browser_zoar_spatial_layout.js"]
+
 ["browser_zoar_tab_atlas.js"]
 
 ["browser_zoar_zero_tabs.js"]

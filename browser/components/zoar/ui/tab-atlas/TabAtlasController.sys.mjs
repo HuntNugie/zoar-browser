@@ -8,6 +8,10 @@ import {
 } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasView.sys.mjs";
 import { openAtlasEditor } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasEditing.sys.mjs";
 import { listenForAtlasDrag } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasDrag.sys.mjs";
+import {
+  SPATIAL_NARROW_BREAKPOINT,
+  stepSpatialPosition,
+} from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasSpatial.sys.mjs";
 import { hasNativeOverlay } from "moz-src:///browser/components/zoar/ui/chrome/NativeOverlay.sys.mjs";
 
 const FLUENT_RESOURCE = "browser/zoar.ftl";
@@ -22,6 +26,7 @@ const INVALID_FEEDBACK = {
   "cross-workspace-parent": "destination",
   "cross-workspace-folder-move": "destination",
   "invalid-name": "name",
+  "invalid-position": "position",
   "closed-window": "cancelled",
 };
 
@@ -213,6 +218,22 @@ export class TabAtlasController {
       );
       panel.style.setProperty("--zoar-atlas-anchor", top + "px");
       panel.style.setProperty("--zoar-atlas-space", available + "px");
+      const narrow =
+        panel.getBoundingClientRect().width < SPATIAL_NARROW_BREAKPOINT;
+      panel.toggleAttribute("data-atlas-narrow", narrow);
+      if (scope.arrange) {
+        if (narrow || !scope.arrange.item.isConnected) {
+          view.clearSpatialSlots();
+        } else {
+          view.showSpatialSlots(
+            scope.arrange.grid,
+            scope.arrange.cols,
+            scope.arrange.dropRows,
+            scope.arrange.slot,
+            false
+          );
+        }
+      }
     };
     place();
     if (signal.aborted) {
@@ -309,17 +330,66 @@ export class TabAtlasController {
     panel.addEventListener(
       "keydown",
       event => {
-        if (
-          event.key === "Escape" &&
-          !event.isComposing &&
-          !event.defaultPrevented
-        ) {
+        if (event.isComposing || event.defaultPrevented) {
+          return;
+        }
+        if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
-          if (scope.closeEditor) {
+          if (scope.arrange) {
+            this.#cancelArrange(scope, true);
+          } else if (scope.closeEditor) {
             this.#cancelEditor(scope);
           } else {
             this.#close("toggle");
+          }
+          return;
+        }
+        if (
+          scope.arrange &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey
+        ) {
+          const arrange = scope.arrange;
+          if (!arrange.item.isConnected) {
+            this.#cancelArrange(scope, false);
+            return;
+          }
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            event.stopPropagation();
+            this.#commitArrange(scope);
+            return;
+          }
+          const rtl =
+            win.getComputedStyle(arrange.grid).direction === "rtl";
+          const next = stepSpatialPosition(
+            arrange.slot,
+            event.key,
+            arrange.kind,
+            arrange.dropRows,
+            rtl
+          );
+          if (next) {
+            event.preventDefault();
+            event.stopPropagation();
+            arrange.slot = next;
+            arrange.item.style.setProperty("--spatial-col", String(next.x));
+            arrange.item.style.setProperty("--spatial-row", String(next.y));
+            if (!panel.hasAttribute("data-atlas-narrow")) {
+              view.showSpatialSlots(
+                arrange.grid,
+                arrange.cols,
+                arrange.dropRows,
+                next,
+                false
+              );
+            }
+            view.showStatus("zoar-atlas-feedback-arrange", false, {
+              row: next.y,
+              col: next.x,
+            });
           }
         }
       },
@@ -327,11 +397,12 @@ export class TabAtlasController {
     );
     panel.addEventListener("click", this.#onClick, listen);
     listenForAtlasDrag(
-      panel,
+      view,
       signal,
       () => this.#commands.getSnapshot(),
       (command, revision) => this.#execute(scope, command, revision),
-      (label, error) => view.showStatus(label, error)
+      (label, error) => view.showStatus(label, error),
+      () => this.#cancelArrange(scope, false)
     );
 
     const unsubscribe = this.#commands.subscribe(() => {
@@ -368,6 +439,7 @@ export class TabAtlasController {
         return;
       }
       if (scope.workspaceId !== snapshot.selectedWorkspaceId) {
+        this.#cancelArrange(scope, false);
         scope.closeEditor?.(false);
         scope.closeEditor = null;
         scope.workspaceId = snapshot.selectedWorkspaceId;
@@ -378,6 +450,9 @@ export class TabAtlasController {
         scope.folderId,
         revealLocation
       );
+      if (scope.arrange && !scope.arrange.item.isConnected) {
+        this.#cancelArrange(scope, false);
+      }
     } catch (error) {
       this.#fallback(error);
     }
@@ -388,6 +463,21 @@ export class TabAtlasController {
     const scope = this.#scope;
     if (!target || target.disabled || !scope) {
       return;
+    }
+    if (target.dataset.atlasGrip && !scope.busy) {
+      if (target.dataset.atlasSuppressClick) {
+        delete target.dataset.atlasSuppressClick;
+        return;
+      }
+      if (scope.arrange?.grip === target) {
+        this.#commitArrange(scope);
+      } else {
+        this.#startArrange(scope, target);
+      }
+      return;
+    }
+    if (scope.arrange) {
+      this.#cancelArrange(scope, false);
     }
     if (Object.hasOwn(target.dataset, "atlasCommandCenter")) {
       this.#openCommandCenter?.();
@@ -432,6 +522,111 @@ export class TabAtlasController {
       });
     }
   };
+
+  #startArrange(scope, grip) {
+    this.#cancelArrange(scope, false);
+    scope.closeEditor?.(false);
+    scope.closeEditor = null;
+    scope.view.clearError();
+    const item = grip.closest(".zoar-atlas-item");
+    const grid = grip.closest(".zoar-atlas-grid[data-atlas-spatial]");
+    const snapshot = this.#commands.getSnapshot();
+    const kind = grip.dataset.atlasGrip;
+    const id = grip.dataset.atlasGripId;
+    const cols = Number(grid?.dataset.atlasCols);
+    const dropRows = Number(
+      grid?.dataset.atlasDropRows || grid?.dataset.atlasRows
+    );
+    if (!item || !grid || !snapshot?.graph || !kind || !id || !cols) {
+      scope.view.showError("zoar-atlas-feedback-target");
+      return;
+    }
+    const origin = {
+      x: Number(item.dataset.spatialCol) || 1,
+      y: Number(item.dataset.spatialRow) || 1,
+    };
+    scope.arrange = {
+      grip,
+      item,
+      grid,
+      kind,
+      id,
+      cols,
+      dropRows,
+      origin,
+      slot: { ...origin },
+      revision: snapshot.graphRevision,
+    };
+    grip.setAttribute("aria-pressed", "true");
+    item.dataset.atlasArranging = "true";
+    if (!scope.view.panel.hasAttribute("data-atlas-narrow")) {
+      scope.view.showSpatialSlots(grid, cols, dropRows, origin, false);
+    }
+    scope.view.showStatus("zoar-atlas-feedback-arrange", false, {
+      row: origin.y,
+      col: origin.x,
+    });
+    grip.focus({ preventScroll: true });
+  }
+
+  #commitArrange(scope) {
+    const arrange = scope.arrange;
+    if (!arrange) {
+      return;
+    }
+    scope.arrange = null;
+    arrange.grip.setAttribute("aria-pressed", "false");
+    delete arrange.item.dataset.atlasArranging;
+    scope.view.clearSpatialSlots();
+    const current = this.#commands.getSnapshot();
+    if (current && current.graphRevision !== arrange.revision) {
+      arrange.item.style.setProperty("--spatial-col", String(arrange.origin.x));
+      arrange.item.style.setProperty("--spatial-row", String(arrange.origin.y));
+      scope.view.showStatus("zoar-atlas-feedback-stale", true);
+      return;
+    }
+    if (
+      arrange.slot.x === arrange.origin.x &&
+      arrange.slot.y === arrange.origin.y
+    ) {
+      scope.view.showStatus("zoar-atlas-feedback-unchanged");
+      return;
+    }
+    this.#execute(
+      scope,
+      arrange.kind === "folder"
+        ? {
+            type: "folder.setPosition",
+            folderId: arrange.id,
+            position: arrange.slot,
+          }
+        : {
+            type: "tab.setPosition",
+            tabId: arrange.id,
+            position: arrange.slot,
+          },
+      arrange.revision
+    );
+  }
+
+  #cancelArrange(scope, announce) {
+    const arrange = scope.arrange;
+    if (!arrange) {
+      return;
+    }
+    scope.arrange = null;
+    arrange.grip.setAttribute("aria-pressed", "false");
+    delete arrange.item.dataset.atlasArranging;
+    arrange.item.style.setProperty("--spatial-col", String(arrange.origin.x));
+    arrange.item.style.setProperty("--spatial-row", String(arrange.origin.y));
+    scope.view.clearSpatialSlots();
+    if (announce) {
+      if (arrange.grip.isConnected) {
+        arrange.grip.focus({ preventScroll: true });
+      }
+      scope.view.showStatus("zoar-atlas-feedback-cancelled");
+    }
+  }
 
   #cancelEditor(scope) {
     scope.closeEditor?.(true);
@@ -488,6 +683,7 @@ export class TabAtlasController {
       return;
     }
     this.#scope = null;
+    this.#cancelArrange(scope, false);
     scope.closeEditor?.(false);
     scope.lifetime.abort();
     scope.view.destroy(restore === "toggle" || restore === "content");
