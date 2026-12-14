@@ -228,7 +228,9 @@ add_task(
     );
     Assert.equal(toggle(first).getAttribute("aria-expanded"), "true");
     Assert.ok(
-      first.document.getElementById("TabsToolbar").contains(gBrowser.tabContainer),
+      first.document
+        .getElementById("TabsToolbar")
+        .contains(gBrowser.tabContainer),
       "The native tab DOM remains inside its toolbar"
     );
     await chooseWorkspace(first, atlas, emptyWorkspace);
@@ -252,14 +254,17 @@ add_task(
       !rootFolder.querySelector("case"),
       "Folder text was rendered as text"
     );
-    const rootBounds = rootFolder.getBoundingClientRect();
-    Assert.ok(
-      rootFolder.contains(
+    const receivesPointerHits = await TestUtils.waitForCondition(() => {
+      const bounds = rootFolder.getBoundingClientRect();
+      return rootFolder.contains(
         first.document.elementFromPoint(
-          rootBounds.left + rootBounds.width / 2,
-          rootBounds.top + rootBounds.height / 2
+          bounds.left + bounds.width / 2,
+          bounds.top + bounds.height / 2
         )
-      ),
+      );
+    }, "Atlas finishes layout and exposes the folder to pointer hit testing");
+    Assert.ok(
+      receivesPointerHits,
       "The Atlas card receives pointer hits above the native content area"
     );
     click(first, rootFolder);
@@ -497,8 +502,9 @@ add_task(async function test_atlas_black_shell_narrow_and_accessibility() {
     const bar = win.gURLBar;
     await TestUtils.waitForCondition(() => !bar.hasAttribute("open"));
     Assert.equal(
-      win.getComputedStyle(win.document.getElementById("zoar-flex-island-surface"))
-        .backgroundColor,
+      win.getComputedStyle(
+        win.document.getElementById("zoar-flex-island-surface")
+      ).backgroundColor,
       "rgb(11, 11, 13)",
       theme
     );

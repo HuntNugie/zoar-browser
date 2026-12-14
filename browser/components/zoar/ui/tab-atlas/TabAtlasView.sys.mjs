@@ -173,7 +173,7 @@ export class TabAtlasView {
   #error;
   #scroll;
 
-  constructor(window, onFailure) {
+  constructor(window, onFailure, showCommandCenter) {
     this.#window = window;
     this.onFailure = onFailure;
     const doc = (this.#document = window.document);
@@ -197,7 +197,20 @@ export class TabAtlasView {
     newTab.dataset.atlasNewTab = "";
     const close = button(doc, "zoar-atlas-close", "zoar-atlas-close");
     close.dataset.atlasClose = "";
-    header.append(title, this.#workspace, newTab, newFolder, close);
+    header.append(title, this.#workspace);
+    if (showCommandCenter) {
+      const search = button(doc, "zoar-atlas-command-center", "zoar-command-open");
+      search.dataset.atlasCommandCenter = "";
+      search.setAttribute("aria-haspopup", "listbox");
+      search.setAttribute(
+        "aria-keyshortcuts",
+        Services.appinfo.OS === "Darwin"
+          ? "Meta+Shift+Space"
+          : "Control+Shift+Space"
+      );
+      header.append(search);
+    }
+    header.append(newTab, newFolder, close);
 
     this.#scroll = element(doc, "div", "zoar-atlas-scroll");
     this.#trail = element(

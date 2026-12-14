@@ -146,7 +146,9 @@ export class ZoarTabStrip {
     const atlasAvailable =
       this.#atlasButton.isConnected &&
       (visible(this.#atlasButton) ||
-        doc.getElementById("nav-bar").hasAttribute("data-zoar-search") ||
+        doc.getElementById("nav-bar").matches(
+          "[data-zoar-search], [data-zoar-command]"
+        ) ||
         this.#atlasButton.getAnimations().some(animation =>
           animation.transitionProperty === "max-inline-size"
         ));

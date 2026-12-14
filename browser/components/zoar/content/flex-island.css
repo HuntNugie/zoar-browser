@@ -116,11 +116,11 @@
       transition: border-color var(--zoar-motion-quick) ease;
     }
 
-    &:is([data-zoar-search], :has(#urlbar[focused])) {
+    &:is([data-zoar-search], [data-zoar-command], :has(#urlbar[focused])) {
       --zoar-island-outline: var(--zoar-color-primary);
     }
 
-    &[data-zoar-search] {
+    &:is([data-zoar-search], [data-zoar-command]) {
       #nav-bar-customization-target > :is(#zoar-atlas-button, #unified-extensions-button:not([attention], [open])) {
         min-inline-size: 0;
         max-inline-size: 0;

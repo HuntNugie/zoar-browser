@@ -1,0 +1,250 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+#nav-bar[data-zoar-command] #urlbar > .urlbar-input-container {
+  > :is(.urlbar-input-box, .searchmode-switcher, .urlbar-go-button) {
+    display: none;
+  }
+
+  > .zoar-command-field {
+    --zoar-command-stylesheet: mounted;
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-inline-size: 0;
+    gap: 8px;
+    padding-inline: 8px 4px;
+    color: var(--zoar-flex-island-ink);
+    font: var(--zoar-font-size-body) var(--zoar-font-family);
+    -moz-window-dragging: no-drag;
+  }
+}
+
+#navigator-toolbox:not([data-zoar-tab-strip-hidden]) #nav-bar[data-zoar-command] #urlbar > .urlbar-background {
+  outline: var(--zoar-focus-width) solid var(--zoar-color-primary);
+}
+
+#zoar-command-input {
+  flex: 1;
+  align-self: stretch;
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+
+  &::placeholder {
+    color: color-mix(in srgb, var(--zoar-flex-island-ink) 75%, transparent);
+  }
+
+  &::selection {
+    color: var(--zoar-flex-island-surface);
+    background: var(--zoar-color-primary);
+  }
+}
+
+.zoar-command-close {
+  display: grid;
+  place-items: center;
+  inline-size: 26px;
+  block-size: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--zoar-radius-pill);
+  background: transparent;
+  color: inherit;
+
+  &:hover {
+    background: #ffffff21;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--zoar-color-primary);
+  }
+}
+
+.zoar-atlas-command-center {
+  display: grid;
+  place-items: center;
+  inline-size: 30px;
+  block-size: 30px;
+  flex: none;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--zoar-radius-pill);
+  background: transparent;
+  transition: background-color var(--zoar-motion-quick);
+
+  &::before {
+    content: "";
+    inline-size: 16px;
+    block-size: 16px;
+    -moz-context-properties: fill;
+    fill: currentColor;
+    mask: var(--zoar-icon-search) center / contain no-repeat;
+    background: currentColor;
+  }
+
+  &:hover {
+    background: color-mix(in srgb, var(--zoar-color-primary) 23%, transparent);
+  }
+}
+
+[data-zoar-command-results] {
+  --command-gutter: 10px;
+  --command-fit: min(var(--command-width), calc(100% - 2 * var(--command-gutter)));
+  --command-sheen: light-dark(#fff, #cebbf4);
+  position: fixed;
+  z-index: calc(var(--browser-area-z-index-tabbox) + 1);
+  left: clamp(var(--command-gutter), calc(var(--command-center) - var(--command-fit) / 2), calc(100% - var(--command-fit) - var(--command-gutter)));
+  inset-block-start: calc(var(--command-top) + 7px);
+  inline-size: var(--command-fit);
+  max-block-size: min(510px, calc(var(--command-space) - 14px));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 7px;
+  border: 1px solid color-mix(in srgb, var(--zoar-atlas-border) 74%, transparent);
+  border-radius: 19px;
+  color: var(--zoar-atlas-ink);
+  background:
+    radial-gradient(ellipse at 20% 0, color-mix(in srgb, var(--command-sheen) 30%, transparent), transparent 75%),
+    color-mix(in srgb, var(--zoar-atlas-surface) 94%, transparent);
+  box-shadow:
+    inset 0 1px color-mix(in srgb, var(--command-sheen) 43%, transparent),
+    0 12px 32px #160e2535;
+  font: var(--zoar-font-size-body) / 1.35 var(--zoar-font-family);
+  animation: zoar-command-enter var(--zoar-motion-quick) ease-out both;
+
+  @media (prefers-reduced-transparency: reduce) {
+    background: var(--zoar-atlas-surface);
+  }
+
+  [hidden] {
+    display: none;
+  }
+}
+
+@keyframes zoar-command-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.zoar-command-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  min-block-size: 0;
+}
+
+.zoar-command-group + .zoar-command-group {
+  margin-block-start: 3px;
+}
+
+.zoar-command-heading {
+  padding: 5px 10px;
+  color: var(--zoar-atlas-muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.zoar-command-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-block-size: 32px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  box-sizing: border-box;
+  cursor: default;
+
+  &:hover {
+    background: color-mix(in srgb, var(--zoar-color-primary) 15%, transparent);
+  }
+
+  &[aria-selected="true"] {
+    background: color-mix(in srgb, var(--zoar-color-primary) 34%, transparent);
+    outline: 1px solid color-mix(in srgb, var(--zoar-focus-color) 46%, transparent);
+    outline-offset: -1px;
+  }
+}
+
+.zoar-command-text {
+  flex: 1;
+  min-inline-size: 0;
+
+  > bdi {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.zoar-command-detail,
+.zoar-command-states {
+  color: var(--zoar-atlas-muted);
+  font-size: 0.75rem;
+}
+
+.zoar-command-states {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  max-inline-size: 34%;
+  gap: 3px 7px;
+}
+
+.zoar-command-status {
+  color: var(--zoar-atlas-muted);
+  margin: 0;
+  padding: 12px 10px;
+}
+
+.zoar-command-icon {
+  display: inline-block;
+  inline-size: 16px;
+  block-size: 16px;
+  flex: none;
+  -moz-context-properties: fill;
+  fill: currentColor;
+  mask: var(--command-icon) center / contain no-repeat;
+  background: currentColor;
+
+  &[data-icon="search"] {
+    --command-icon: var(--zoar-icon-search);
+  }
+  &[data-icon="close"] {
+    --command-icon: var(--zoar-icon-close);
+  }
+  &[data-icon="tab"] {
+    --command-icon: var(--zoar-icon-copy-link);
+  }
+  &[data-icon="folder"] {
+    --command-icon: var(--zoar-icon-folder);
+  }
+  &[data-icon="workspace"] {
+    --command-icon: var(--zoar-icon-workspace);
+  }
+  &[data-icon="atlas"] {
+    --command-icon: var(--zoar-icon-atlas);
+  }
+  &[data-icon="new-tab"] {
+    --command-icon: var(--zoar-icon-new-tab);
+  }
+  &[data-icon="settings"] {
+    --command-icon: var(--zoar-icon-settings);
+  }
+  &[data-icon="downloads"] {
+    --command-icon: var(--zoar-icon-downloads);
+  }
+}

@@ -5,6 +5,8 @@ prefs = ["zoar.enabled=true"]
 
 ["browser_zoar_atlas_interactions.js"]
 
+["browser_zoar_command_center.js"]
+
 ["browser_zoar_tab_atlas.js"]
 
 ["browser_zoar_zero_tabs.js"]

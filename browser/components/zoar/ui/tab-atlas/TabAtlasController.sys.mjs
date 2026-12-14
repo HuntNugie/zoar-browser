@@ -8,6 +8,7 @@ import {
 } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasView.sys.mjs";
 import { openAtlasEditor } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasEditing.sys.mjs";
 import { listenForAtlasDrag } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasDrag.sys.mjs";
+import { hasNativeOverlay } from "moz-src:///browser/components/zoar/ui/chrome/NativeOverlay.sys.mjs";
 
 const FLUENT_RESOURCE = "browser/zoar.ftl";
 
@@ -70,17 +71,19 @@ export class TabAtlasController {
   #navBar;
   #commands;
   #fallback;
+  #openCommandCenter;
   #button;
   #scope;
   #localized = false;
   #destroyed = false;
 
-  constructor(window, navBar, commands, fallback) {
+  constructor(window, navBar, commands, fallback, openCommandCenter) {
     this.#window = window;
     this.#document = window.document;
     this.#navBar = navBar;
     this.#commands = commands;
     this.#fallback = fallback;
+    this.#openCommandCenter = openCommandCenter;
   }
 
   mount() {
@@ -125,10 +128,7 @@ export class TabAtlasController {
 
   destroy() {
     this.#destroyed = true;
-    this.#close();
-    removeClosingAtlasPanel(
-      this.#document.querySelector("[data-atlas-closing]")
-    );
+    this.close();
     this.#button?.removeEventListener("command", this.#toggle);
     this.#button?.remove();
     if (this.#localized) {
@@ -142,43 +142,55 @@ export class TabAtlasController {
       if (this.#scope) {
         this.#close("toggle");
       } else {
-        this.#open();
+        this.open();
       }
     } catch (error) {
       this.#fallback(error);
     }
   };
 
-  #nativeSurfaceOpen() {
-    const doc = this.#document;
-    return (
-      this.#window.gURLBar.hasAttribute("open") ||
-      this.#window.gBrowser.selectedBrowser?.hasAttribute("tabDialogShowing") ||
-      doc.querySelector(
-        "#pointerlock-warning:popover-open, #fullscreen-warning:popover-open"
-      ) ||
-      Array.from(doc.querySelectorAll("panel, menupopup")).some(
-        node => node.state === "open" || node.state === "showing"
-      )
+  close() {
+    this.#close();
+    removeClosingAtlasPanel(
+      this.#document.querySelector("[data-atlas-closing]")
     );
   }
 
-  #open() {
+  open(folderId = null) {
     const win = this.#window;
     const doc = this.#document;
-    if (this.#destroyed || this.#nativeSurfaceOpen()) {
-      return;
+    if (this.#destroyed || this.#scope || hasNativeOverlay(win)) {
+      return false;
     }
     const browserArea = doc.getElementById("browser");
-    if (!browserArea || !canShowAtlas(this.#commands.getSnapshot())) {
-      return;
+    const snapshot = this.#commands.getSnapshot();
+    if (
+      !browserArea ||
+      !canShowAtlas(snapshot) ||
+      (folderId !== null &&
+        !snapshot.graph.folders.some(
+          folder =>
+            folder.id === folderId &&
+            folder.workspaceId === snapshot.selectedWorkspaceId
+        ))
+    ) {
+      return false;
     }
     removeClosingAtlasPanel(doc.querySelector("[data-atlas-closing]"));
-    const view = new TabAtlasView(win, this.#fallback);
+    const view = new TabAtlasView(
+      win,
+      this.#fallback,
+      Boolean(this.#openCommandCenter)
+    );
     const { panel } = view;
     const lifetime = new win.AbortController();
     const { signal } = lifetime;
-    const scope = (this.#scope = { view, lifetime, folderId: null });
+    const scope = (this.#scope = {
+      view,
+      lifetime,
+      folderId,
+      workspaceId: snapshot.selectedWorkspaceId,
+    });
     const listen = { signal };
     const capture = { signal, capture: true };
     const island = doc.getElementById("zoar-flex-island-surface");
@@ -204,7 +216,7 @@ export class TabAtlasController {
     };
     place();
     if (signal.aborted) {
-      return;
+      return false;
     }
     this.#button.setAttribute("aria-controls", panel.id);
     this.#button.setAttribute("aria-expanded", "true");
@@ -342,6 +354,7 @@ export class TabAtlasController {
     if (!signal.aborted) {
       view.focusWorkspace();
     }
+    return !signal.aborted;
   }
 
   #render(scope, revealLocation = false) {
@@ -376,7 +389,9 @@ export class TabAtlasController {
     if (!target || target.disabled || !scope) {
       return;
     }
-    if (Object.hasOwn(target.dataset, "atlasClose")) {
+    if (Object.hasOwn(target.dataset, "atlasCommandCenter")) {
+      this.#openCommandCenter?.();
+    } else if (Object.hasOwn(target.dataset, "atlasClose")) {
       this.#close("toggle");
     } else if (Object.hasOwn(target.dataset, "atlasNewTab") && !scope.busy) {
       this.#close();
@@ -478,7 +493,7 @@ export class TabAtlasController {
     scope.view.destroy(restore === "toggle" || restore === "content");
     this.#button.setAttribute("aria-expanded", "false");
     this.#button.removeAttribute("aria-controls");
-    if (restore === "content" && !this.#nativeSurfaceOpen()) {
+    if (restore === "content" && !hasNativeOverlay(this.#window)) {
       this.#window.gBrowser.selectedBrowser.focus();
     } else if (restore === "toggle" && this.#button.isConnected) {
       this.#button.focus({ preventScroll: true });

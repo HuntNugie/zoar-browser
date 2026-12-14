@@ -8,6 +8,7 @@ import {
 } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasController.sys.mjs";
 
 import { ZoarTabStrip } from "moz-src:///browser/components/zoar/ui/chrome/ZoarTabStrip.sys.mjs";
+import { CommandCenterController } from "moz-src:///browser/components/zoar/ui/command-center/CommandCenterController.sys.mjs";
 
 const MARKER = "data-zoar-chrome";
 const THEME_PREF = "extensions.activeThemeID";
@@ -23,6 +24,7 @@ const STYLESHEETS = [
   "chrome://browser/content/zoar/icons.css",
   "chrome://browser/content/zoar/flex-island.css",
   "chrome://browser/content/zoar/tab-atlas.css",
+  "chrome://browser/content/zoar/command-center.css",
 ];
 const SUSPEND_ATTRIBUTES = [
   "customizing",
@@ -42,6 +44,7 @@ export class ZoarChromeController {
   #repository;
   #commands;
   #atlas;
+  #commandCenter;
   #tabStrip;
   #signal;
   #accessibilityColors;
@@ -257,18 +260,25 @@ export class ZoarChromeController {
     }
     try {
       if (!canShowAtlas(this.#commands.getSnapshot())) {
-        this.#tabStrip.unmount();
-        this.#atlas?.destroy();
-        this.#atlas = null;
+        this.#unmountNavigation();
       } else if (!this.#atlas) {
         this.#atlas = new TabAtlasController(
           this.#window,
           this.#navBar,
           this.#commands,
-          error => this.#fallback(error)
+          error => this.#fallback(error),
+          () => this.#commandCenter?.open()
         );
         this.#atlas.mount();
         this.#tabStrip.mount();
+        this.#commandCenter = new CommandCenterController(
+          this.#window,
+          this.#navBar,
+          this.#commands,
+          this.#atlas,
+          error => this.#fallback(error)
+        );
+        this.#commandCenter.mount();
       }
       this.#tabStrip.refresh();
     } catch (error) {
@@ -276,13 +286,10 @@ export class ZoarChromeController {
     }
   };
 
-  #unmount() {
+  #unmountNavigation() {
     this.#tabStrip.unmount();
-    this.#islandLifetime?.abort();
-    this.#islandLifetime = null;
-    this.#navBar?.removeAttribute("data-zoar-search");
-    this.#islandSurface?.remove();
-    this.#islandSurface = null;
+    this.#commandCenter?.destroy();
+    this.#commandCenter = null;
     if (this.#atlas) {
       try {
         this.#atlas.destroy();
@@ -291,6 +298,15 @@ export class ZoarChromeController {
       }
       this.#atlas = null;
     }
+  }
+
+  #unmount() {
+    this.#unmountNavigation();
+    this.#islandLifetime?.abort();
+    this.#islandLifetime = null;
+    this.#navBar?.removeAttribute("data-zoar-search");
+    this.#islandSurface?.remove();
+    this.#islandSurface = null;
     if (this.#marked) {
       this.#toolbox.removeAttribute(MARKER);
       this.#marked = false;

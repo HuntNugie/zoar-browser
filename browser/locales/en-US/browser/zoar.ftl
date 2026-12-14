@@ -2,6 +2,29 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
+zoar-command-open =
+    .aria-label = Open Command Center
+    .title = Open Command Center
+zoar-command-input =
+    .placeholder = Search tabs, folders, workspaces, and commands
+    .aria-label = Command Center local search
+zoar-command-close =
+    .aria-label = Close Command Center
+    .title = Close Command Center
+zoar-command-results =
+    .aria-label = Local search results
+zoar-command-group-tab = Tabs
+zoar-command-group-folder = Folders
+zoar-command-group-workspace = Workspaces
+zoar-command-group-command = Browser commands
+zoar-command-empty = No local results. Try a different search.
+zoar-command-stale = This result changed. Choose a current result to continue.
+zoar-command-workspace-failed = Firefox could not save the workspace selection. Try again.
+zoar-command-action-new-tab = New tab
+zoar-command-action-atlas = Open Tab Atlas
+zoar-command-action-settings = Open Settings
+zoar-command-action-downloads = Open Downloads
+
 zoar-atlas-toggle =
     .label = Tab Atlas
     .tooltiptext = Toggle Tab Atlas
