@@ -97,12 +97,9 @@ add_task(async function test_pinned_only_icon_dock_and_manage_pinned_tabs() {
   const ordinaryTab = await addLoadedTab(ctx, "ordinary-notes", "Design Notes");
   const lazyTab = await addLazyTab(ctx, "lazy-spec", "Unloaded Spec");
 
-  // Assign a safe cached data:image favicon on ordinaryTab to verify icon rendering.
+  // Assign a safe cached raster data:image favicon (matching Firefox FaviconUtils security policy).
   const safeDataIcon =
-    "data:image/svg+xml," +
-    encodeURIComponent(
-      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#7354b1"/></svg>'
-    );
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
   ordinaryTab.tab.setAttribute("image", safeDataIcon);
 
   let lazyInsertions = 0;

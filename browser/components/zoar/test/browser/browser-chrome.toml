@@ -9,6 +9,8 @@ prefs = ["zoar.enabled=true"]
 
 ["browser_zoar_dock_radial.js"]
 
+["browser_zoar_settings.js"]
+
 ["browser_zoar_spatial_layout.js"]
 
 ["browser_zoar_tab_atlas.js"]

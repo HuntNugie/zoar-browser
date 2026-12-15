@@ -7,6 +7,7 @@ import {
   getUnloadBlocker,
   waitForPreparation,
 } from "moz-src:///browser/components/zoar/adapters/firefox/FirefoxTabUnload.sys.mjs";
+import { safeIcon } from "moz-src:///browser/components/zoar/ui/navigation/NavigationProjection.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -53,12 +54,7 @@ function parseOpenURI(url) {
 }
 
 function safeCachedIcon(tab) {
-  const image = tab.getAttribute("image") || "";
-  return image.startsWith("data:image/") ||
-    image.startsWith("chrome://") ||
-    image.startsWith("moz-remote-image://?url=data%3Aimage%2F")
-    ? image
-    : "";
+  return safeIcon(tab.getAttribute("image") || "");
 }
 
 export class FirefoxTabAdapter {

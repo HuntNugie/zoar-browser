@@ -12,24 +12,33 @@ import { ZoarTabStrip } from "moz-src:///browser/components/zoar/ui/chrome/ZoarT
 import { CommandCenterController } from "moz-src:///browser/components/zoar/ui/command-center/CommandCenterController.sys.mjs";
 import { DynamicDockController } from "moz-src:///browser/components/zoar/ui/navigation/DynamicDockController.sys.mjs";
 import { RadialSwitcherController } from "moz-src:///browser/components/zoar/ui/navigation/RadialSwitcherController.sys.mjs";
+import {
+  observeZoarPreferences,
+  resolveNavigationState,
+} from "moz-src:///browser/components/zoar/ZoarPreferences.sys.mjs";
+import {
+  canDispatchZoarShortcut,
+  mountZoarKeyset,
+  readConfiguredShortcuts,
+} from "moz-src:///browser/components/zoar/ZoarShortcuts.sys.mjs";
+import {
+  SUPPORTED_THEME_IDS,
+  THEME_PREF,
+  ZOAR_THEME_IDS,
+} from "moz-src:///browser/components/zoar/ZoarTheme.sys.mjs";
 
 const MARKER = "data-zoar-chrome";
-const THEME_PREF = "extensions.activeThemeID";
-const DEFAULT_THEME = "default-theme@mozilla.org";
-const SUPPORTED_THEMES = new Set([
-  DEFAULT_THEME,
-  "firefox-compact-light@mozilla.org",
-  "firefox-compact-dark@mozilla.org",
-]);
-const STYLESHEETS = [
-  "chrome://browser/content/zoar/tokens.css",
-  "chrome://browser/content/zoar/chrome.css",
+const TOKEN_STYLESHEET = "chrome://browser/content/zoar/tokens.css";
+const NAV_STYLESHEETS = [
   "chrome://browser/content/zoar/icons.css",
-  "chrome://browser/content/zoar/flex-island.css",
   "chrome://browser/content/zoar/tab-atlas.css",
-  "chrome://browser/content/zoar/command-center.css",
   "chrome://browser/content/zoar/dynamic-dock.css",
   "chrome://browser/content/zoar/radial-switcher.css",
+];
+const ISLAND_STYLESHEETS = [
+  "chrome://browser/content/zoar/chrome.css",
+  "chrome://browser/content/zoar/flex-island.css",
+  "chrome://browser/content/zoar/command-center.css",
 ];
 const SUSPEND_ATTRIBUTES = [
   "customizing",
@@ -46,6 +55,7 @@ export class ZoarChromeController {
   #navBar;
   #islandSurface;
   #islandLifetime;
+  #keysetLifetime;
   #repository;
   #commands;
   #overlays;
@@ -58,8 +68,10 @@ export class ZoarChromeController {
   #accessibilityColors;
   #running = false;
   #customizing = false;
-  #marked = false;
-  #sheets = [];
+  #baseMounted = false;
+  #islandMounted = false;
+  #baseSheets = [];
+  #islandSheets = [];
   #cleanup = [];
 
   constructor(window, repository, signal, commands) {
@@ -130,9 +142,10 @@ export class ZoarChromeController {
       this.#cleanup.push(() =>
         Services.prefs.removeObserver(THEME_PREF, this.#update)
       );
+      this.#cleanup.push(observeZoarPreferences(this.#update));
       this.#cleanup.push(this.#repository.subscribe(this.#update));
       if (this.#commands) {
-        this.#cleanup.push(this.#commands.subscribe(this.#updateAtlas));
+        this.#cleanup.push(this.#commands.subscribe(this.#syncNavigation));
       }
       this.#update();
     } catch (error) {
@@ -151,6 +164,11 @@ export class ZoarChromeController {
     }
     try {
       const { health } = this.#repository.getSnapshot();
+      const nav = resolveNavigationState();
+      const themeId = Services.prefs.getStringPref(
+        THEME_PREF,
+        ZOAR_THEME_IDS.system
+      );
       const canPresent =
         (health === "ready" || health === "recovered") &&
         !this.#customizing &&
@@ -158,15 +176,24 @@ export class ZoarChromeController {
         !this.#window.PointerLock?.isActive &&
         !this.#accessibilityColors.matches &&
         !SUSPEND_ATTRIBUTES.some(attr => this.#root.hasAttribute(attr)) &&
-        SUPPORTED_THEMES.has(
-          Services.prefs.getStringPref(THEME_PREF, DEFAULT_THEME)
-        );
+        SUPPORTED_THEME_IDS.has(themeId) &&
+        nav.effective.anyCustomUi;
 
       if (!canPresent) {
-        this.#unmount();
-      } else if (!this.#marked) {
-        this.#mount();
+        this.#unmountAll();
+        return;
       }
+
+      if (!this.#baseMounted) {
+        this.#mountBase(nav.effective.flexIsland);
+      } else if (nav.effective.flexIsland) {
+        if (!this.#islandMounted) {
+          this.#mountIsland();
+        }
+      } else if (this.#islandMounted) {
+        this.#unmountIsland();
+      }
+      this.#syncNavigation();
     } catch (error) {
       this.#fallback(error);
     }
@@ -179,16 +206,42 @@ export class ZoarChromeController {
     );
   }
 
-  #mount() {
+  #removeStyleSheets(list) {
+    for (const uri of list.splice(0).reverse()) {
+      try {
+        this.#window.windowUtils.removeSheetUsingURIString(
+          uri,
+          Ci.nsIDOMWindowUtils.AUTHOR_SHEET
+        );
+      } catch {
+        // A failed load or a destroyed document may have no associated sheet.
+      }
+    }
+  }
+
+  #mountBase(withIsland) {
+    this.#baseSheets.push(TOKEN_STYLESHEET);
+    this.loadStyleSheet(TOKEN_STYLESHEET);
+    if (withIsland) {
+      this.#mountIsland();
+    }
+    for (const uri of NAV_STYLESHEETS) {
+      this.#baseSheets.push(uri);
+      this.loadStyleSheet(uri);
+    }
+    this.#baseMounted = true;
+  }
+
+  #mountIsland() {
     if (this.#toolbox.hasAttribute(MARKER)) {
       throw new Error("Zoar chrome marker is already in use");
     }
-    for (const uri of STYLESHEETS) {
-      this.#sheets.push(uri);
+    for (const uri of ISLAND_STYLESHEETS) {
+      this.#islandSheets.push(uri);
       this.loadStyleSheet(uri);
     }
     this.#toolbox.setAttribute(MARKER, "");
-    this.#marked = true;
+    this.#islandMounted = true;
 
     const style = this.#window.getComputedStyle(this.#navBar);
     const urlBarStyle = this.#window.getComputedStyle(this.#window.gURLBar);
@@ -259,65 +312,212 @@ export class ZoarChromeController {
       },
       { signal, capture: true }
     );
-    this.#updateAtlas();
   }
 
-  #updateAtlas = () => {
-    if (!this.#marked || !this.#commands) {
+  #unmountIsland() {
+    this.#commandCenter?.destroy();
+    this.#commandCenter = null;
+    this.#islandLifetime?.abort();
+    this.#islandLifetime = null;
+    this.#navBar?.removeAttribute("data-zoar-search");
+    this.#islandSurface?.remove();
+    this.#islandSurface = null;
+    if (this.#islandMounted) {
+      this.#toolbox?.removeAttribute(MARKER);
+      this.#islandMounted = false;
+    }
+    this.#removeStyleSheets(this.#islandSheets);
+  }
+
+  #syncNavigation = () => {
+    if (!this.#baseMounted || !this.#commands) {
       return;
     }
     try {
-      if (!canShowAtlas(this.#commands.getSnapshot())) {
+      const snapshot = this.#commands.getSnapshot();
+      if (!canShowAtlas(snapshot)) {
         this.#unmountNavigation();
-      } else if (!this.#atlas) {
-        this.#overlays = new OverlayCoordinator();
-        this.#atlas = new TabAtlasController(
-          this.#window,
-          this.#navBar,
-          this.#commands,
-          error => this.#fallback(error),
-          () => this.#commandCenter?.open(),
-          this.#overlays,
-          () => this.#dock?.open(),
-          () => this.#radial?.open()
-        );
-        this.#atlas.mount();
-        this.#tabStrip.mount();
-        this.#dock = new DynamicDockController(
-          this.#window,
-          this.#commands,
-          this.#overlays,
-          folderId => this.#atlas?.open(folderId),
-          () => this.#radial?.open(),
-          error => this.#fallback(error)
-        );
-        this.#dock.mount();
-        this.#radial = new RadialSwitcherController(
-          this.#window,
-          this.#commands,
-          this.#overlays,
-          error => this.#fallback(error)
-        );
-        this.#radial.mount();
-        this.#commandCenter = new CommandCenterController(
-          this.#window,
-          this.#navBar,
-          this.#commands,
-          this.#atlas,
-          error => this.#fallback(error),
-          this.#overlays,
-          () => this.#dock?.open(),
-          () => this.#radial?.open()
-        );
-        this.#commandCenter.mount();
+        return;
       }
-      this.#tabStrip.refresh();
+
+      const nav = resolveNavigationState();
+      if (!this.#overlays) {
+        this.#overlays = new OverlayCoordinator();
+      }
+
+      // Tab Atlas
+      if (nav.effective.atlas) {
+        if (!this.#atlas) {
+          this.#atlas = new TabAtlasController(
+            this.#window,
+            this.#navBar,
+            this.#commands,
+            error => this.#fallback(error),
+            () => this.#commandCenter?.open(),
+            this.#overlays,
+            () => this.#dock?.open(),
+            () => this.#radial?.open(),
+            () => ({
+              commandCenter: Boolean(this.#commandCenter),
+              dock: Boolean(this.#dock),
+              radial: Boolean(this.#radial),
+            })
+          );
+          this.#atlas.mount();
+        }
+      } else if (this.#atlas) {
+        try {
+          this.#atlas.destroy();
+        } catch (error) {
+          console.warn("Zoar could not release the Tab Atlas", error);
+        }
+        this.#atlas = null;
+      }
+
+      // Dynamic Dock
+      if (nav.effective.dock) {
+        if (!this.#dock) {
+          this.#dock = new DynamicDockController(
+            this.#window,
+            this.#commands,
+            this.#overlays,
+            folderId => this.#atlas?.open(folderId),
+            () => this.#radial?.open(),
+            error => this.#fallback(error)
+          );
+          this.#dock.mount();
+        }
+      } else if (this.#dock) {
+        this.#dock.destroy();
+        this.#dock = null;
+      }
+
+      // Radial Tab Switcher
+      if (nav.effective.radial) {
+        if (!this.#radial) {
+          this.#radial = new RadialSwitcherController(
+            this.#window,
+            this.#commands,
+            this.#overlays,
+            error => this.#fallback(error)
+          );
+          this.#radial.mount();
+        }
+      } else if (this.#radial) {
+        this.#radial.destroy();
+        this.#radial = null;
+      }
+
+      // Command Center (requires Flex Island surface)
+      if (nav.effective.commandCenter && this.#islandMounted) {
+        if (!this.#commandCenter) {
+          this.#commandCenter = new CommandCenterController(
+            this.#window,
+            this.#navBar,
+            this.#commands,
+            this.#atlas,
+            error => this.#fallback(error),
+            this.#overlays,
+            () => this.#dock?.open(),
+            () => this.#radial?.open(),
+            () => ({
+              atlas: Boolean(this.#atlas),
+              dock: Boolean(this.#dock),
+              radial: Boolean(this.#radial),
+            })
+          );
+          this.#commandCenter.mount();
+        } else {
+          this.#commandCenter.setAtlas(this.#atlas);
+        }
+      } else if (this.#commandCenter) {
+        this.#commandCenter.destroy();
+        this.#commandCenter = null;
+      }
+
+      // Tab strip & AppMenu controls (automatically yields to native strip when zeroTab is off or blocked)
+      if (!this.#tabStrip.mounted) {
+        this.#tabStrip.mount();
+      }
+      this.#tabStrip.refresh(nav.effective.zeroTab);
+
+      // Unified native <keyset id="zoar-keyset"> for active Zoar shortcuts
+      this.#syncKeyset();
     } catch (error) {
       this.#fallback(error);
     }
   };
 
+  #syncKeyset() {
+    this.#keysetLifetime?.abort();
+    this.#keysetLifetime = null;
+    if (!this.#baseMounted || this.#window.closed) {
+      return;
+    }
+    const win = this.#window;
+    const configured = readConfiguredShortcuts();
+    const activeBindings = {
+      commandCenter: this.#commandCenter ? configured.commandCenter : "",
+      dock: this.#dock ? configured.dock : "",
+      radial: this.#radial ? configured.radial : "",
+    };
+    const handlers = {
+      commandCenter: () => {
+        if (!this.#commandCenter) {
+          return;
+        }
+        const cmdInput = win.document.getElementById("zoar-command-input");
+        if (
+          !canDispatchZoarShortcut(win, {
+            allowActiveElement: this.#commandCenter.isOpen ? cmdInput : null,
+          })
+        ) {
+          return;
+        }
+        this.#commandCenter.handleShortcut();
+      },
+      dock: () => {
+        if (!this.#dock) {
+          return;
+        }
+        const active = win.document.activeElement;
+        const dockPanel = win.document.getElementById("zoar-dynamic-dock");
+        if (
+          !canDispatchZoarShortcut(win, {
+            allowActiveElement:
+              this.#dock.isOpen && dockPanel?.contains(active) ? active : null,
+          })
+        ) {
+          return;
+        }
+        this.#dock.handleShortcut();
+      },
+      radial: () => {
+        if (!this.#radial) {
+          return;
+        }
+        const active = win.document.activeElement;
+        const radialPanel = win.document.getElementById("zoar-radial-switcher");
+        if (
+          !canDispatchZoarShortcut(win, {
+            allowActiveElement:
+              this.#radial.isOpen && radialPanel?.contains(active)
+                ? active
+                : null,
+          })
+        ) {
+          return;
+        }
+        this.#radial.handleShortcut();
+      },
+    };
+    this.#keysetLifetime = new win.AbortController();
+    mountZoarKeyset(win, activeBindings, handlers, this.#keysetLifetime.signal);
+  }
+
   #unmountNavigation() {
+    this.#keysetLifetime?.abort();
+    this.#keysetLifetime = null;
     this.#tabStrip.unmount();
     this.#radial?.destroy();
     this.#radial = null;
@@ -337,32 +537,18 @@ export class ZoarChromeController {
     this.#overlays = null;
   }
 
-  #unmount() {
+  #unmountAll() {
     this.#unmountNavigation();
-    this.#islandLifetime?.abort();
-    this.#islandLifetime = null;
-    this.#navBar?.removeAttribute("data-zoar-search");
-    this.#islandSurface?.remove();
-    this.#islandSurface = null;
-    if (this.#marked) {
-      this.#toolbox.removeAttribute(MARKER);
-      this.#marked = false;
+    this.#unmountIsland();
+    if (this.#baseMounted) {
+      this.#baseMounted = false;
     }
-    for (const uri of this.#sheets.splice(0).reverse()) {
-      try {
-        this.#window.windowUtils.removeSheetUsingURIString(
-          uri,
-          Ci.nsIDOMWindowUtils.AUTHOR_SHEET
-        );
-      } catch {
-        // A failed load or a destroyed document may have no associated sheet.
-      }
-    }
+    this.#removeStyleSheets(this.#baseSheets);
   }
 
   #stop = () => {
     this.#running = false;
-    this.#unmount();
+    this.#unmountAll();
     for (const dispose of this.#cleanup.splice(0).reverse()) {
       try {
         dispose();

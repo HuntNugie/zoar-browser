@@ -194,7 +194,8 @@ export class TabAtlasView {
     onFailure,
     showCommandCenter,
     showDock = false,
-    showRadial = false
+    showRadial = false,
+    shortcuts = null
   ) {
     this.#window = window;
     this.onFailure = onFailure;
@@ -234,24 +235,32 @@ export class TabAtlasView {
       );
       search.dataset.atlasCommandCenter = "";
       search.setAttribute("aria-haspopup", "listbox");
-      search.setAttribute(
-        "aria-keyshortcuts",
-        Services.appinfo.OS === "Darwin"
+      const cmdKey =
+        shortcuts?.commandCenter ??
+        (Services.appinfo.OS === "Darwin"
           ? "Meta+Shift+Space"
-          : "Control+Shift+Space"
-      );
+          : "Control+Shift+Space");
+      if (cmdKey) {
+        search.setAttribute("aria-keyshortcuts", cmdKey);
+      }
       tools.append(search);
     }
     if (showDock) {
       const dock = button(doc, "zoar-atlas-dock", "zoar-dock-open");
       dock.dataset.atlasDock = "";
-      dock.setAttribute("aria-keyshortcuts", "Alt+Shift+D");
+      const dockKey = shortcuts?.dock ?? "Alt+Shift+D";
+      if (dockKey) {
+        dock.setAttribute("aria-keyshortcuts", dockKey);
+      }
       tools.append(dock);
     }
     if (showRadial) {
       const radial = button(doc, "zoar-atlas-radial", "zoar-radial-open");
       radial.dataset.atlasRadial = "";
-      radial.setAttribute("aria-keyshortcuts", "Alt+Shift+R");
+      const radialKey = shortcuts?.radial ?? "Alt+Shift+R";
+      if (radialKey) {
+        radial.setAttribute("aria-keyshortcuts", radialKey);
+      }
       tools.append(radial);
     }
     tools.append(newTab, newFolder, close);

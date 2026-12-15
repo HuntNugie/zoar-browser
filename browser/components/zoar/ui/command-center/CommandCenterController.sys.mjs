@@ -23,6 +23,7 @@ export class CommandCenterController {
   #coordinator;
   #openDock;
   #openRadial;
+  #getCapabilities;
   #unregister;
   #lifetime;
   #actions;
@@ -36,7 +37,8 @@ export class CommandCenterController {
     fallback,
     coordinator = null,
     openDock = null,
-    openRadial = null
+    openRadial = null,
+    getCapabilities = null
   ) {
     this.#window = window;
     this.#document = window.document;
@@ -47,19 +49,49 @@ export class CommandCenterController {
     this.#coordinator = coordinator;
     this.#openDock = openDock;
     this.#openRadial = openRadial;
+    this.#getCapabilities = getCapabilities;
+  }
+
+  setAtlas(atlas) {
+    this.#atlas = atlas;
+  }
+
+  get isOpen() {
+    return Boolean(this.#scope);
   }
 
   mount() {
     const win = this.#window;
+    this.#lifetime = new win.AbortController();
+    this.#unregister = this.#coordinator?.register(() => this.close(false));
+  }
+
+  #buildActions() {
+    const win = this.#window;
     const doc = this.#document;
     const newTab = doc.getElementById("cmd_newNavigatorTabNoEvent");
-    this.#actions = [
+    const caps = this.#getCapabilities?.() ?? {
+      atlas: Boolean(this.#atlas),
+      dock: Boolean(this.#openDock),
+      radial: Boolean(this.#openRadial),
+    };
+    return [
       newTab && {
         id: "new-tab",
         icon: "new-tab",
         run: () => newTab.doCommand(),
       },
-      { id: "atlas", icon: "atlas", run: () => this.#atlas.open() },
+      caps.atlas &&
+        this.#atlas && {
+          id: "atlas",
+          icon: "atlas",
+          run: () => this.#atlas?.open(),
+        },
+      win.openPreferences && {
+        id: "zoar-settings",
+        icon: "settings",
+        run: () => win.openPreferences("paneZoar"),
+      },
       win.openPreferences && {
         id: "settings",
         icon: "settings",
@@ -70,22 +102,19 @@ export class CommandCenterController {
         icon: "downloads",
         run: () => win.DownloadsPanel.showPanel(true),
       },
-      this.#openDock && {
-        id: "dock",
-        icon: "dock",
-        run: () => this.#openDock(),
-      },
-      this.#openRadial && {
-        id: "radial",
-        icon: "radial",
-        run: () => this.#openRadial(),
-      },
+      caps.dock &&
+        this.#openDock && {
+          id: "dock",
+          icon: "dock",
+          run: () => this.#openDock(),
+        },
+      caps.radial &&
+        this.#openRadial && {
+          id: "radial",
+          icon: "radial",
+          run: () => this.#openRadial(),
+        },
     ].filter(Boolean);
-    this.#lifetime = new win.AbortController();
-    this.#unregister = this.#coordinator?.register(() => this.close(false));
-    win.addEventListener("keydown", this.#shortcut, {
-      signal: this.#lifetime.signal,
-    });
   }
 
   destroy() {
@@ -97,33 +126,16 @@ export class CommandCenterController {
     this.#actions = null;
   }
 
-  #shortcut = event => {
-    const win = this.#window;
-    const isMac = Services.appinfo.OS === "Darwin";
-    if (
-      event.code !== "Space" ||
-      !event.shiftKey ||
-      event.altKey ||
-      event.metaKey !== isMac ||
-      event.ctrlKey === isMac ||
-      event.defaultPrevented ||
-      event.repeat ||
-      event.isComposing ||
-      event.target.ownerDocument !== this.#document ||
-      this.#document.activeElement === win.gBrowser.selectedBrowser
-    ) {
-      return;
-    }
+  handleShortcut() {
     if (this.#scope) {
       if (this.#scope.composing) {
-        return;
+        return false;
       }
       this.close(true);
-    } else if (!this.open()) {
-      return;
+      return true;
     }
-    event.preventDefault();
-  };
+    return this.open();
+  }
 
   open = () => {
     const win = this.#window;
@@ -153,7 +165,8 @@ export class CommandCenterController {
       const lifetime = new win.AbortController();
       const origin = doc.activeElement;
       this.#coordinator?.activate(null);
-      this.#atlas.close();
+      this.#atlas?.close();
+      this.#actions = this.#buildActions();
       const scope = (this.#scope = { view, lifetime, origin, generation: 0 });
       this.#navBar.setAttribute("data-zoar-command", "");
       editable.before(view.field);

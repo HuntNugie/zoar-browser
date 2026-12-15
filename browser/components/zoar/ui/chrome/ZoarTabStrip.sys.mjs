@@ -21,12 +21,13 @@ export class ZoarTabStrip {
   #fallback;
   #lifetime;
   #menuToggle;
+  #zoarSettings;
   #downloads;
   #undo;
   #profiles;
-  #atlasButton;
   #menuButton;
   #showNative = false;
+  #allowZeroTab = true;
 
   constructor(window, commands, fallback) {
     this.#window = window;
@@ -34,17 +35,23 @@ export class ZoarTabStrip {
     this.#fallback = fallback;
   }
 
+  get mounted() {
+    return Boolean(this.#lifetime);
+  }
+
   mount() {
+    if (this.#lifetime) {
+      return;
+    }
     const win = this.#window;
     const doc = win.document;
     const appMenu = win.PanelUI?.mainView;
     const newTab = appMenu?.querySelector("#appMenu-new-tab-button2");
     const downloads = appMenu?.querySelector("#appMenu-downloads-button");
-    this.#atlasButton = doc.getElementById("zoar-atlas-button");
+    const settingsBtn = appMenu?.querySelector("#appMenu-settings-button");
     this.#menuButton = doc.getElementById("PanelUI-menu-button");
     if (
       !win.TabBarVisibility?.setZoarStripHidden ||
-      !this.#atlasButton ||
       !this.#menuButton ||
       !newTab ||
       !downloads ||
@@ -59,7 +66,7 @@ export class ZoarTabStrip {
     const { signal } = this.#lifetime;
     const update = () => {
       try {
-        this.refresh();
+        this.refresh(this.#allowZeroTab);
       } catch (error) {
         this.#fallback(error);
       }
@@ -67,7 +74,9 @@ export class ZoarTabStrip {
     const label = () =>
       doc.l10n.setAttributes(
         this.#menuToggle,
-        this.#showNative ? "zoar-enable-atlas-navigation" : "zoar-show-native-tabs"
+        this.#showNative
+          ? "zoar-enable-atlas-navigation"
+          : "zoar-show-native-tabs"
       );
     const add = (id, sibling, action) => {
       const item = doc.createXULElement("toolbarbutton");
@@ -83,6 +92,13 @@ export class ZoarTabStrip {
       update();
     });
     label();
+    if (settingsBtn && win.openPreferences) {
+      this.#zoarSettings = add("zoar-open-settings", settingsBtn, () => {
+        win.PanelUI?.hide?.();
+        win.openPreferences("paneZoar");
+      });
+      doc.l10n.setAttributes(this.#zoarSettings, "zoar-open-settings");
+    }
     this.#undo = add("zoar-reopen-tab", newTab, () => {
       doc.getElementById("History:UndoCloseTab").doCommand();
     });
@@ -115,8 +131,11 @@ export class ZoarTabStrip {
       { once: true }
     );
     const observer = new win.ResizeObserver(update);
-    observer.observe(this.#atlasButton);
     observer.observe(this.#menuButton);
+    const atlasButton = doc.getElementById("zoar-atlas-button");
+    if (atlasButton) {
+      observer.observe(atlasButton);
+    }
     const browserArea = doc.getElementById("browser");
     if (browserArea) {
       observer.observe(browserArea);
@@ -124,12 +143,21 @@ export class ZoarTabStrip {
     signal.addEventListener("abort", () => observer.disconnect(), { once: true });
   }
 
-  refresh() {
+  refresh(allowZeroTab = this.#allowZeroTab) {
+    this.#allowZeroTab = Boolean(allowZeroTab);
     if (!this.#lifetime || this.#window.closed) {
       return;
     }
     const win = this.#window;
     const doc = win.document;
+    const atlasButton = doc.getElementById("zoar-atlas-button");
+    if (this.#menuToggle) {
+      this.#menuToggle.hidden = !this.#allowZeroTab || !atlasButton;
+    }
+    if (!this.#allowZeroTab || !atlasButton) {
+      win.TabBarVisibility.setZoarStripHidden(false);
+      return;
+    }
     const nativeTabs = win.gBrowser.openTabs;
     const browserArea = doc.getElementById("browser");
     const snapshot = this.#commands.getSnapshot();
@@ -144,13 +172,13 @@ export class ZoarTabStrip {
       );
     };
     const atlasAvailable =
-      this.#atlasButton.isConnected &&
-      (visible(this.#atlasButton) ||
+      atlasButton.isConnected &&
+      (visible(atlasButton) ||
         doc.getElementById("nav-bar").matches(
           "[data-zoar-search], [data-zoar-command]"
         ) ||
-        this.#atlasButton.getAnimations().some(animation =>
-          animation.transitionProperty === "max-inline-size"
+        atlasButton.getAnimations().some(
+          animation => animation.transitionProperty === "max-inline-size"
         ));
     const nativeOnly =
       this.#showNative ||
@@ -176,14 +204,15 @@ export class ZoarTabStrip {
     this.#lifetime = null;
     this.#window.TabBarVisibility.setZoarStripHidden(false);
     this.#menuToggle?.remove();
+    this.#zoarSettings?.remove();
     this.#downloads?.remove();
     this.#undo?.remove();
     this.#profiles?.remove();
     this.#menuToggle = null;
+    this.#zoarSettings = null;
     this.#downloads = null;
     this.#undo = null;
     this.#profiles = null;
-    this.#atlasButton = null;
     this.#menuButton = null;
   }
 }

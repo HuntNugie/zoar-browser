@@ -3,3 +3,16 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 pref("zoar.enabled", false);
+
+// Live runtime UI feature flags (evaluated when zoar.enabled is active).
+pref("zoar.ui.flexIsland.enabled", true);
+pref("zoar.ui.zeroTab.enabled", true);
+pref("zoar.ui.atlas.enabled", true);
+pref("zoar.ui.commandCenter.enabled", true);
+pref("zoar.ui.dock.enabled", true);
+pref("zoar.ui.radial.enabled", true);
+
+// User-configurable Zoar navigation shortcuts ("" disables an optional binding).
+pref("zoar.shortcut.commandCenter", "Accel+Shift+Space");
+pref("zoar.shortcut.dock", "Alt+Shift+D");
+pref("zoar.shortcut.radial", "Alt+Shift+R");

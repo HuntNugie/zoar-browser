@@ -9,6 +9,7 @@ browser.jar:
   content/browser/zoar/flex-island.css (content/flex-island.css)
   content/browser/zoar/radial-switcher.css (content/radial-switcher.css)
   content/browser/zoar/tab-atlas.css (content/tab-atlas.css)
+  content/browser/zoar/zoar-settings.css (content/zoar-settings.css)
   content/browser/zoar/tokens.css (content/tokens.css)
   content/browser/zoar/icons.css (content/icons.css)
   content/browser/zoar/icons/atlas.svg (content/icons/atlas.svg)

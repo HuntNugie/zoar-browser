@@ -24,6 +24,7 @@ MOZ_SRC_FILES += [
     "ui/navigation/NavigationProjection.sys.mjs",
     "ui/navigation/RadialSwitcherController.sys.mjs",
     "ui/navigation/RadialSwitcherView.sys.mjs",
+    "ui/settings/ZoarSettingsPane.sys.mjs",
     "ui/tab-atlas/TabAtlasController.sys.mjs",
     "ui/tab-atlas/TabAtlasDrag.sys.mjs",
     "ui/tab-atlas/TabAtlasEditing.sys.mjs",
@@ -33,7 +34,10 @@ MOZ_SRC_FILES += [
     "workspaces/WorkspaceRepository.sys.mjs",
     "workspaces/WorkspaceSchema.sys.mjs",
     "ZoarFeatureFlags.sys.mjs",
+    "ZoarPreferences.sys.mjs",
+    "ZoarShortcuts.sys.mjs",
     "ZoarStartup.sys.mjs",
+    "ZoarTheme.sys.mjs",
     "ZoarWindow.sys.mjs",
 ]
 

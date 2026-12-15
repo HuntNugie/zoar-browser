@@ -16,12 +16,6 @@ import { DynamicDockView } from "moz-src:///browser/components/zoar/ui/navigatio
 
 const FLUENT_RESOURCE = "browser/zoar.ftl";
 
-function isEditableTarget(target) {
-  return Boolean(
-    target?.matches?.("input, textarea, select, [contenteditable]")
-  );
-}
-
 export class DynamicDockController {
   #window;
   #document;
@@ -54,9 +48,6 @@ export class DynamicDockController {
     this.#localized = true;
     this.#lifetime = new win.AbortController();
     this.#unregister = this.#coordinator.register(() => this.close(false));
-    win.addEventListener("keydown", this.#onShortcut, {
-      signal: this.#lifetime.signal,
-    });
   }
 
   destroy() {
@@ -83,31 +74,9 @@ export class DynamicDockController {
     return this.open();
   };
 
-  #onShortcut = event => {
-    const win = this.#window;
-    if (
-      event.code !== "KeyD" ||
-      !event.altKey ||
-      !event.shiftKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.defaultPrevented ||
-      event.repeat ||
-      event.isComposing ||
-      event.target.ownerDocument !== this.#document ||
-      this.#document.activeElement === win.gBrowser.selectedBrowser ||
-      isEditableTarget(event.target)
-    ) {
-      return;
-    }
-    if (this.#scope) {
-      this.close(true);
-    } else if (!this.open()) {
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-  };
+  handleShortcut() {
+    return this.toggle();
+  }
 
   open = () => {
     const win = this.#window;

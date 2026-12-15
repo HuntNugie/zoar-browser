@@ -463,3 +463,134 @@ add_task(function test_radial_ring_capacity_and_overflow_ordering() {
     "compareMru is deterministic"
   );
 });
+
+add_task(function test_cached_favicon_security_matrix() {
+  // 1. Valid cached raster data URI
+  const pngData = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  Assert.equal(safeIcon(pngData), pngData, "Valid cached PNG data URI allowed");
+  const webpData = "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=";
+  Assert.equal(safeIcon(webpData), webpData, "Valid cached WebP data URI allowed");
+
+  // 2. Valid sandboxed cached SVG favicon (actual Firefox FaviconUtils format)
+  const validSvgParams = new URLSearchParams({
+    url: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg==",
+    colorScheme: "light",
+    contentParentId: "42",
+    width: "16",
+    height: "16",
+  });
+  const validSandboxedSvg = "moz-remote-image://?" + validSvgParams;
+  Assert.equal(
+    safeIcon(validSandboxedSvg),
+    validSandboxedSvg,
+    "Valid FaviconUtils sandboxed SVG moz-remote-image:// URI allowed"
+  );
+
+  // 3. Raw unsandboxed SVG data URI MUST be rejected (no unrestricted active SVG execution)
+  Assert.equal(
+    safeIcon("data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9ImFsZXJ0KDEpIj48L3N2Zz4="),
+    "",
+    "Raw unsandboxed data:image/svg+xml rejected"
+  );
+  Assert.equal(
+    safeIcon("data:image/svg+xml,<svg onload=alert(1)></svg>"),
+    "",
+    "Non-base64 raw SVG data URI rejected"
+  );
+
+  // 4. Malformed moz-remote-image wrappers
+  Assert.equal(
+    safeIcon("moz-remote-image:?url=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2Zz4%3D"),
+    "",
+    "Single-colon moz-remote-image:? malformed wrapper rejected"
+  );
+  Assert.equal(
+    safeIcon("moz-remote-image://evil.test/?url=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2Zz4%3D"),
+    "",
+    "moz-remote-image with host authority rejected"
+  );
+  Assert.equal(
+    safeIcon("moz-remote-image://?url=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2Zz4%3D&url=https%3A%2F%2Fevil.test%2Fx.svg"),
+    "",
+    "Duplicate url= parameter in moz-remote-image rejected"
+  );
+  Assert.equal(
+    safeIcon("moz-remote-image://?url=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2Zz4%3D#fragment"),
+    "",
+    "Fragment in moz-remote-image rejected"
+  );
+  Assert.equal(
+    safeIcon("moz-remote-image://?url=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2Zz4%3D&unknown=1"),
+    "",
+    "Unknown query param in moz-remote-image rejected"
+  );
+  Assert.equal(
+    safeIcon("moz-remote-image://?url=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2Zz4%3D&width=999999"),
+    "",
+    "Out-of-bounds width param in moz-remote-image rejected"
+  );
+
+  // 5. Arbitrary remote URL (direct or wrapped)
+  Assert.equal(
+    safeIcon("https://example.test/favicon.ico"),
+    "",
+    "Direct https:// favicon rejected (zero remote fetch)"
+  );
+  Assert.equal(
+    safeIcon("http://example.test/favicon.png"),
+    "",
+    "Direct http:// favicon rejected"
+  );
+  Assert.equal(
+    safeIcon("moz-remote-image://?url=https%3A%2F%2Fevil.test%2Ficon.svg"),
+    "",
+    "Remote https:// wrapped inside moz-remote-image rejected"
+  );
+
+  // 6. Nested unsafe URL inside moz-remote-image
+  Assert.equal(
+    safeIcon("moz-remote-image://?url=moz-remote-image%3A%2F%2F%3Furl%3Dhttps%253A%252F%252Fevil.test%252Fx.svg"),
+    "",
+    "Nested moz-remote-image wrapper rejected"
+  );
+
+  // 7. Invalid protocols
+  for (const unsafe of [
+    "javascript:alert(1)",
+    "file:///etc/passwd",
+    "blob:null/1234",
+    "page-icon:https://example.test/",
+    "data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==",
+    "moz-remote-image://?url=javascript%3Aalert(1)",
+    "moz-remote-image://?url=file%3A%2F%2F%2Fetc%2Fpasswd",
+  ]) {
+    Assert.equal(safeIcon(unsafe), "", `Invalid protocol rejected: ${unsafe}`);
+  }
+
+  // 8. Double-encoded or encoded unsafe targets & chrome path traversal
+  Assert.equal(
+    safeIcon("moz-remote-image://?url=data%253Aimage%252Fsvg%252Bxml%253Bbase64%252CPHN2Zz4%253D"),
+    "",
+    "Double-encoded data URI rejected"
+  );
+  Assert.equal(
+    safeIcon("chrome://browser/skin/../../secret.svg"),
+    "",
+    "chrome:// path traversal rejected"
+  );
+  Assert.equal(
+    safeIcon("chrome://browser/content/browser.xhtml"),
+    "",
+    "Non-image chrome:// asset rejected"
+  );
+  Assert.equal(
+    safeIcon("chrome://browser/content/zoar/icons/globe.svg"),
+    "chrome://browser/content/zoar/icons/globe.svg",
+    "Trusted local chrome:// SVG icon allowed"
+  );
+
+  // 9. Missing / empty / non-string / control-char metadata
+  for (const empty of [null, undefined, "", "   ", 123, {}, "data:image/png;base64,AA\nBB"]) {
+    Assert.equal(safeIcon(empty), "", `Malformed/missing favicon returns empty fallback`);
+  }
+});

@@ -13,13 +13,124 @@ function displayDomain(url) {
   }
 }
 
+const MAX_SAFE_ICON_LENGTH = 262144;
+const SAFE_RASTER_DATA_RE =
+  /^data:image\/(?:png|jpeg|gif|webp|x-icon|vnd\.microsoft\.icon|bmp|avif);base64,[A-Za-z0-9+/]+=*$/;
+const SAFE_SVG_DATA_RE =
+  /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+=*$/;
+const SAFE_CHROME_EXT_RE = /\.(?:svg|png|ico|webp|gif|jpe?g)$/i;
+const ALLOWED_REMOTE_IMAGE_PARAMS = new Set([
+  "url",
+  "width",
+  "height",
+  "size",
+  "colorScheme",
+  "contentParentId",
+]);
+
+function isSafeRemoteImageWrapper(icon) {
+  const prefix = "moz-remote-image://?";
+  if (
+    !icon.startsWith(prefix) ||
+    icon.includes("#") ||
+    icon.includes("\\")
+  ) {
+    return false;
+  }
+  const query = icon.slice(prefix.length);
+  if (!query) {
+    return false;
+  }
+  let params;
+  try {
+    params = new URLSearchParams(query);
+  } catch {
+    return false;
+  }
+  const urls = params.getAll("url");
+  if (urls.length !== 1) {
+    return false;
+  }
+  for (const [key, value] of params.entries()) {
+    if (!ALLOWED_REMOTE_IMAGE_PARAMS.has(key)) {
+      return false;
+    }
+    if (key === "url") {
+      // Only cached SVG or raster data: URIs are permitted — never remote or nested URLs.
+      if (!SAFE_SVG_DATA_RE.test(value) && !SAFE_RASTER_DATA_RE.test(value)) {
+        return false;
+      }
+    } else if (key === "colorScheme") {
+      if (value !== "light" && value !== "dark") {
+        return false;
+      }
+    } else if (key === "contentParentId") {
+      if (!/^\d+$/.test(value)) {
+        return false;
+      }
+    } else {
+      // width / height / size
+      if (!/^\d+$/.test(value)) {
+        return false;
+      }
+      const num = Number(value);
+      if (!Number.isSafeInteger(num) || num < 1 || num > 512) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function isSafeChromeIcon(icon) {
+  if (
+    !icon.startsWith("chrome://") ||
+    icon.includes("?") ||
+    icon.includes("#") ||
+    icon.includes("..") ||
+    icon.includes("\\") ||
+    /%2e/i.test(icon) ||
+    /%2f/i.test(icon)
+  ) {
+    return false;
+  }
+  try {
+    const parsed = new URL(icon);
+    if (parsed.protocol !== "chrome:" || !parsed.hostname) {
+      return false;
+    }
+    if (!parsed.pathname.startsWith("/")) {
+      return false;
+    }
+    return SAFE_CHROME_EXT_RE.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
 export function safeIcon(icon) {
-  return typeof icon === "string" &&
-    (icon.startsWith("data:image/") ||
-      icon.startsWith("chrome://") ||
-      icon.startsWith("moz-remote-image://?url=data%3Aimage%2F"))
-    ? icon
-    : "";
+  if (
+    typeof icon !== "string" ||
+    !icon ||
+    icon.length > MAX_SAFE_ICON_LENGTH ||
+    /[\u0000-\u001F\u007F]/.test(icon) ||
+    icon !== icon.trim()
+  ) {
+    return "";
+  }
+  // Direct raster data:image/* only (raw unsandboxed data:image/svg+xml is rejected).
+  if (SAFE_RASTER_DATA_RE.test(icon)) {
+    return icon;
+  }
+  // Trusted chrome:// local static icon assets.
+  if (isSafeChromeIcon(icon)) {
+    return icon;
+  }
+  // Firefox FaviconUtils sandboxed moz-remote-image:// wrapper around cached data: URI.
+  if (isSafeRemoteImageWrapper(icon)) {
+    return icon;
+  }
+  return "";
 }
 
 function compareId(a, b) {

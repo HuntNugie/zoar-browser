@@ -19,12 +19,6 @@ import {
 
 const FLUENT_RESOURCE = "browser/zoar.ftl";
 
-function isEditableTarget(target) {
-  return Boolean(
-    target?.matches?.("input, textarea, select, [contenteditable]")
-  );
-}
-
 export class RadialSwitcherController {
   #window;
   #document;
@@ -50,9 +44,6 @@ export class RadialSwitcherController {
     this.#localized = true;
     this.#lifetime = new win.AbortController();
     this.#unregister = this.#coordinator.register(() => this.close(false));
-    win.addEventListener("keydown", this.#onShortcut, {
-      signal: this.#lifetime.signal,
-    });
   }
 
   destroy() {
@@ -71,32 +62,13 @@ export class RadialSwitcherController {
     return Boolean(this.#scope);
   }
 
-  #onShortcut = event => {
-    const win = this.#window;
-    if (
-      event.code !== "KeyR" ||
-      !event.altKey ||
-      !event.shiftKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.defaultPrevented ||
-      event.repeat ||
-      event.isComposing ||
-      event.target.ownerDocument !== this.#document ||
-      this.#document.activeElement === win.gBrowser.selectedBrowser ||
-      isEditableTarget(event.target)
-    ) {
-      return;
-    }
+  handleShortcut() {
     if (this.#scope) {
-      // Pressing the activation shortcut again while open advances MRU highlight.
       this.#step(this.#scope, 1);
-    } else if (!this.open()) {
-      return;
+      return true;
     }
-    event.preventDefault();
-    event.stopPropagation();
-  };
+    return this.open();
+  }
 
   open = () => {
     const win = this.#window;

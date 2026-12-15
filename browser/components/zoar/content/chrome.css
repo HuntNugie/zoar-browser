@@ -40,14 +40,14 @@
 #appMenu-mainView {
   #zoar-open-download-panel, #appMenu-downloads-button { --zoar-menu-icon: var(--zoar-icon-downloads); }
   #zoar-reopen-tab { --zoar-menu-icon: var(--zoar-icon-restore); }
-  #appMenu-settings-button { --zoar-menu-icon: var(--zoar-icon-settings); }
+  #zoar-open-settings, #appMenu-settings-button { --zoar-menu-icon: var(--zoar-icon-settings); }
   #appMenu-history-button { --zoar-menu-icon: var(--zoar-icon-history); }
   #appMenu-bookmarks-button { --zoar-menu-icon: var(--zoar-icon-bookmarks); }
   #appMenu-new-tab-button2 { --zoar-menu-icon: var(--zoar-icon-new-tab); }
   :is(#appMenu-extensions-themes-button, #appMenu-unified-extensions-button) { --zoar-menu-icon: var(--zoar-icon-extensions); }
   :is(#zoar-manage-profiles, #appMenu-empty-profiles-button) { --zoar-menu-icon: var(--zoar-icon-profile); }
 
-  :is(#zoar-open-download-panel, #zoar-reopen-tab, #appMenu-downloads-button, #appMenu-settings-button, #appMenu-history-button,
+  :is(#zoar-open-download-panel, #zoar-reopen-tab, #zoar-open-settings, #appMenu-downloads-button, #appMenu-settings-button, #appMenu-history-button,
       #appMenu-bookmarks-button, #appMenu-new-tab-button2, #appMenu-extensions-themes-button, #appMenu-unified-extensions-button,
       #zoar-manage-profiles, #appMenu-empty-profiles-button) {
     list-style-image: var(--zoar-menu-icon);

@@ -13,6 +13,10 @@ import {
   stepSpatialPosition,
 } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasSpatial.sys.mjs";
 import { hasNativeOverlay } from "moz-src:///browser/components/zoar/ui/chrome/NativeOverlay.sys.mjs";
+import {
+  formatShortcutForAria,
+  readConfiguredShortcuts,
+} from "moz-src:///browser/components/zoar/ZoarShortcuts.sys.mjs";
 
 const FLUENT_RESOURCE = "browser/zoar.ftl";
 
@@ -80,6 +84,7 @@ export class TabAtlasController {
   #coordinator;
   #openDock;
   #openRadial;
+  #getCapabilities;
   #unregister;
   #button;
   #scope;
@@ -94,7 +99,8 @@ export class TabAtlasController {
     openCommandCenter,
     coordinator = null,
     openDock = null,
-    openRadial = null
+    openRadial = null,
+    getCapabilities = null
   ) {
     this.#window = window;
     this.#document = window.document;
@@ -105,6 +111,7 @@ export class TabAtlasController {
     this.#coordinator = coordinator;
     this.#openDock = openDock;
     this.#openRadial = openRadial;
+    this.#getCapabilities = getCapabilities;
   }
 
   mount() {
@@ -202,12 +209,23 @@ export class TabAtlasController {
     }
     this.#coordinator?.activate(null);
     removeClosingAtlasPanel(doc.querySelector("[data-atlas-closing]"));
+    const caps = this.#getCapabilities?.() ?? {
+      commandCenter: Boolean(this.#openCommandCenter),
+      dock: Boolean(this.#openDock),
+      radial: Boolean(this.#openRadial),
+    };
+    const configuredShortcuts = readConfiguredShortcuts();
     const view = new TabAtlasView(
       win,
       this.#fallback,
-      Boolean(this.#openCommandCenter),
-      Boolean(this.#openDock),
-      Boolean(this.#openRadial)
+      caps.commandCenter && Boolean(this.#openCommandCenter),
+      caps.dock && Boolean(this.#openDock),
+      caps.radial && Boolean(this.#openRadial),
+      {
+        commandCenter: formatShortcutForAria(configuredShortcuts.commandCenter),
+        dock: formatShortcutForAria(configuredShortcuts.dock),
+        radial: formatShortcutForAria(configuredShortcuts.radial),
+      }
     );
     const { panel } = view;
     const lifetime = new win.AbortController();

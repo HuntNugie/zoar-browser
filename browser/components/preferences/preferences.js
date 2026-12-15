@@ -556,6 +556,22 @@ function init_all() {
     register_module("paneSync", gSyncPane);
   }
   register_module("paneSearchResults", gSearchResultsPane);
+  register_module("paneZoar", {
+    _controller: null,
+    init() {
+      if (this._controller) {
+        return;
+      }
+      const container = document.getElementById("zoarCategory");
+      if (!container) {
+        return;
+      }
+      const { mountZoarSettingsPane } = ChromeUtils.importESModule(
+        "moz-src:///browser/components/zoar/ui/settings/ZoarSettingsPane.sys.mjs"
+      );
+      this._controller = mountZoarSettingsPane(window, container);
+    },
+  });
   for (let [id, config] of Object.entries(CONFIG_PANES)) {
     if (!redesignEnabled && config.replaces) {
       continue;
