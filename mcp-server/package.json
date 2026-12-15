@@ -1,0 +1,32 @@
+{
+  "name": "@zoar/mcp-server",
+  "version": "0.1.0-m5-01",
+  "description": "Zoar Browser MCP stdio sidecar — M5-01 protocol mock and schema compatibility (read-only synthetic fixtures, no real browser connection).",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "main": "./dist/src/index.js",
+  "bin": {
+    "zoar-mcp-server": "./dist/src/index.js"
+  },
+  "scripts": {
+    "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/src/index.js",
+    "test:unit": "npm run build && node --test dist/tests/unit/*.test.js",
+    "test:integration": "npm run build && node --test dist/tests/integration/*.test.js",
+    "test": "npm run build && node --test dist/tests/unit/*.test.js dist/tests/integration/*.test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
+    "@types/node": "24.19.5",
+    "typescript": "5.9.3"
+  }
+}
