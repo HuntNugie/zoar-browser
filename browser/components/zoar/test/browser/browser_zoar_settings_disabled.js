@@ -54,5 +54,20 @@ add_task(async function test_zoar_settings_accessible_when_zoar_disabled() {
   doc.getElementById("zoar-pref-enabled").click();
   Assert.equal(Services.prefs.getBoolPref("zoar.enabled"), false);
 
+  // Dedicated about:zoar-settings MUST also be accessible when zoar.enabled=false!
+  win.openTrustedLinkIn("about:zoar-settings#general", "tab");
+  const focusBrowser = await TestUtils.waitForCondition(() => {
+    const b = win.gBrowser.selectedBrowser;
+    return b?.currentURI?.spec?.startsWith("about:zoar-settings") ? b : null;
+  }, "about:zoar-settings opened while zoar.enabled=false");
+  await TestUtils.waitForCondition(
+    () => focusBrowser.contentDocument?.getElementById("zoar-focus-pref-enabled"),
+    "General detail rendered in about:zoar-settings while disabled"
+  );
+  Assert.equal(
+    focusBrowser.contentDocument.getElementById("zoar-focus-pref-enabled").checked,
+    false
+  );
+
   await BrowserTestUtils.closeWindow(win);
 });

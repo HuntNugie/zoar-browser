@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { openZoarFocusSettings } from "moz-src:///browser/components/zoar/ZoarAboutSettings.sys.mjs";
+
 const VERTICAL_TABS_PREF = "sidebar.verticalTabs";
 const NATIVE_TAB_EVENTS = [
   "TabOpen",
@@ -92,10 +94,10 @@ export class ZoarTabStrip {
       update();
     });
     label();
-    if (settingsBtn && win.openPreferences) {
+    if (settingsBtn && win.openTrustedLinkIn) {
       this.#zoarSettings = add("zoar-open-settings", settingsBtn, () => {
         win.PanelUI?.hide?.();
-        win.openPreferences("paneZoar");
+        openZoarFocusSettings(win);
       });
       doc.l10n.setAttributes(this.#zoarSettings, "zoar-open-settings");
     }

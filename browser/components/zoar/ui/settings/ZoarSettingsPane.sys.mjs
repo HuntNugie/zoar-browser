@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { PrivateBrowsingUtils } from "resource://gre/modules/PrivateBrowsingUtils.sys.mjs";
+import { openZoarFocusSettings } from "moz-src:///browser/components/zoar/ZoarAboutSettings.sys.mjs";
 import {
   ZOAR_PREFS,
   enableZoarNavigationDefaults,
@@ -125,9 +126,23 @@ export class ZoarSettingsPaneController {
     this.#container.textContent = "";
 
     const header = el(doc, "header", "zoar-settings-header");
+    const openFocusBtn = el(
+      doc,
+      "button",
+      "zoar-settings-btn",
+      "zoar-focus-open-dedicated"
+    );
+    openFocusBtn.type = "button";
+    openFocusBtn.id = "zoar-open-focus-settings";
+    openFocusBtn.addEventListener(
+      "click",
+      () => openZoarFocusSettings(this.#topChromeWindow()),
+      { signal }
+    );
     header.append(
       el(doc, "h1", null, "zoar-settings-heading"),
-      el(doc, "p", "zoar-settings-lead", "zoar-settings-lead")
+      el(doc, "p", "zoar-settings-lead", "zoar-settings-lead"),
+      openFocusBtn
     );
     this.#container.append(
       header,

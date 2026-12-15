@@ -326,3 +326,70 @@ zoar-settings-recovery-theme = Reset appearance to System theme
 zoar-settings-recovery-theme-done = Browser appearance reset to System theme.
 
 zoar-settings-err-locked = This preference is locked by policy and cannot be changed.
+
+# M4-04-R1 — Zoar Focus Settings (Pure Focus)
+zoar-focus-page-title = Settings — Zoar Browser
+zoar-focus-open-dedicated = Open Zoar Focus Settings
+zoar-focus-overview-title = Settings.
+zoar-focus-overview-tagline = Pure Focus
+zoar-focus-search-input =
+    .placeholder = Find a setting...
+    .aria-label = Find a setting
+zoar-focus-search-clear =
+    .aria-label = Clear search
+    .title = Clear search
+zoar-focus-search-empty = No matching settings found. Try another term.
+zoar-focus-categories-nav =
+    .aria-label = Settings categories
+zoar-focus-detail-nav =
+    .aria-label = Settings navigation
+zoar-focus-back-settings = Settings
+zoar-focus-advanced-firefox = Advanced Firefox settings
+
+zoar-focus-cat-general = General
+zoar-focus-cat-general-desc = Core browser experience
+zoar-focus-cat-appearance = Appearance
+zoar-focus-cat-appearance-desc = Theme and accessibility
+zoar-focus-cat-navigation = Navigation
+zoar-focus-cat-navigation-desc = Browser navigation experience
+zoar-focus-cat-shortcuts = Shortcuts
+zoar-focus-cat-shortcuts-desc = Keyboard customization
+zoar-focus-cat-tabs-session = Tabs & Session
+zoar-focus-cat-tabs-session-desc = Tab restoration and session behavior
+zoar-focus-cat-recovery = Recovery
+zoar-focus-cat-recovery-desc = Native browser fallback
+
+zoar-focus-appearance-theme-title = Browser theme
+zoar-focus-appearance-a11y-title = System accessibility
+zoar-focus-a11y-label-motion = Motion
+zoar-focus-a11y-label-transparency = Transparency
+zoar-focus-a11y-label-contrast = Contrast
+zoar-focus-a11y-label-forced = Forced colors
+zoar-focus-a11y-label-direction = Layout direction
+zoar-focus-a11y-val-reduced = Reduced
+zoar-focus-a11y-val-standard = Standard
+zoar-focus-a11y-val-solid = Solid fallback
+zoar-focus-a11y-val-glass = Liquid Glass
+zoar-focus-a11y-val-active = Active
+zoar-focus-a11y-val-off = Off
+zoar-focus-a11y-val-rtl = RTL
+zoar-focus-a11y-val-ltr = LTR
+zoar-focus-appearance-details-summary = How appearance & accessibility work
+zoar-focus-appearance-details-body = Zoar switches Firefox’s built-in System, Light, and Dark browser themes without overriding website color schemes. Reduced motion, reduced transparency, high contrast, and forced colors are managed by your operating system and reflected here read-only.
+
+zoar-focus-shortcut-edit = Edit
+zoar-focus-shortcut-done = Done
+zoar-focus-shortcut-search-commandCenter = Command Center shortcut
+zoar-focus-shortcut-search-dock = Dynamic Dock shortcut
+zoar-focus-shortcut-search-radial = Radial Tab Switcher shortcut
+zoar-focus-shortcuts-details-summary = Preserved Firefox shortcuts & conflict detection limits
+
+zoar-focus-session-details-summary = About eager vs. on-demand restoration
+zoar-focus-session-details-body = With on-demand restoration enabled, tabs remain unloaded in memory after restart until you explicitly select them. Firefox restores pinned tabs eagerly by default unless you enable “Restore pinned tabs on demand”. Pinned identity, workspaces, and folders are always preserved.
+
+zoar-focus-recovery-native-desc = Return immediately to the native Firefox tab strip and toolbar. All open tabs, pinned tabs, workspaces, folders, favorites, history, and cookies stay intact.
+zoar-focus-recovery-native-btn = Restore native
+zoar-focus-recovery-defaults-desc = Re-enable default Zoar navigation surfaces (Flex Island, Zero Tab Interface, Tab Atlas, Command Center, Dynamic Dock, and Radial Tab Switcher).
+zoar-focus-recovery-defaults-btn = Re-enable defaults
+zoar-focus-recovery-shortcuts-desc = Restore Command Center, Dynamic Dock, and Radial Tab Switcher shortcuts to defaults.
+zoar-focus-recovery-theme-desc = Switch browser appearance back to Firefox’s default System theme.

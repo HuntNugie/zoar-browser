@@ -7,6 +7,8 @@ firefox-appdir = "browser"
 
 ["test_zoar_feature_flags.js"]
 
+["test_zoar_focus_settings_search.js"]
+
 ["test_zoar_navigation_projection.js"]
 
 ["test_zoar_settings_shortcuts.js"]

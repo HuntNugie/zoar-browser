@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { hasNativeOverlay } from "moz-src:///browser/components/zoar/ui/chrome/NativeOverlay.sys.mjs";
+import { openZoarFocusSettings } from "moz-src:///browser/components/zoar/ZoarAboutSettings.sys.mjs";
 import {
   buildCommandChoices,
   resolveCommandTarget,
@@ -87,10 +88,10 @@ export class CommandCenterController {
           icon: "atlas",
           run: () => this.#atlas?.open(),
         },
-      win.openPreferences && {
+      win.openTrustedLinkIn && {
         id: "zoar-settings",
         icon: "settings",
-        run: () => win.openPreferences("paneZoar"),
+        run: () => openZoarFocusSettings(win),
       },
       win.openPreferences && {
         id: "settings",

@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { ZoarProfile } from "moz-src:///browser/components/zoar/ZoarStartup.sys.mjs";
+import { ensureZoarAboutSettingsRegistered } from "moz-src:///browser/components/zoar/ZoarAboutSettings.sys.mjs";
 import { FirefoxTabAdapter } from "moz-src:///browser/components/zoar/adapters/firefox/FirefoxTabAdapter.sys.mjs";
 import { TabRegistry } from "moz-src:///browser/components/zoar/tabs/TabRegistry.sys.mjs";
 import { ZoarChromeController } from "moz-src:///browser/components/zoar/ui/chrome/ZoarChromeController.sys.mjs";
@@ -28,6 +29,9 @@ export class ZoarWindowLifecycle {
   }
 
   init(window) {
+    // Register about:zoar-settings even when zoar.enabled=false so users can
+    // always reach Zoar Focus Settings & Recovery cleanly.
+    ensureZoarAboutSettingsRegistered();
     if (window.closed || !window.gBrowser || this.#windows.has(window)) {
       return;
     }
