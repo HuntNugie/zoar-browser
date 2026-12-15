@@ -1,0 +1,421 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+import {
+  hasNativeOverlay,
+  observeNativeDismissal,
+} from "moz-src:///browser/components/zoar/ui/chrome/NativeOverlay.sys.mjs";
+import {
+  projectRadialSession,
+  pruneRadialSession,
+  resolveNavigationTarget,
+} from "moz-src:///browser/components/zoar/ui/navigation/NavigationProjection.sys.mjs";
+import {
+  RADIAL_MIN_HEIGHT,
+  RADIAL_MIN_WIDTH,
+  RadialSwitcherView,
+} from "moz-src:///browser/components/zoar/ui/navigation/RadialSwitcherView.sys.mjs";
+
+const FLUENT_RESOURCE = "browser/zoar.ftl";
+
+function isEditableTarget(target) {
+  return Boolean(
+    target?.matches?.("input, textarea, select, [contenteditable]")
+  );
+}
+
+export class RadialSwitcherController {
+  #window;
+  #document;
+  #commands;
+  #coordinator;
+  #fallback;
+  #lifetime;
+  #unregister;
+  #scope = null;
+  #localized = false;
+
+  constructor(window, commands, coordinator, fallback) {
+    this.#window = window;
+    this.#document = window.document;
+    this.#commands = commands;
+    this.#coordinator = coordinator;
+    this.#fallback = fallback;
+  }
+
+  mount() {
+    const win = this.#window;
+    this.#document.l10n.addResourceIds([FLUENT_RESOURCE]);
+    this.#localized = true;
+    this.#lifetime = new win.AbortController();
+    this.#unregister = this.#coordinator.register(() => this.close(false));
+    win.addEventListener("keydown", this.#onShortcut, {
+      signal: this.#lifetime.signal,
+    });
+  }
+
+  destroy() {
+    this.close(false);
+    this.#unregister?.();
+    this.#unregister = null;
+    this.#lifetime?.abort();
+    this.#lifetime = null;
+    if (this.#localized) {
+      this.#document.l10n.removeResourceIds([FLUENT_RESOURCE]);
+      this.#localized = false;
+    }
+  }
+
+  get isOpen() {
+    return Boolean(this.#scope);
+  }
+
+  #onShortcut = event => {
+    const win = this.#window;
+    if (
+      event.code !== "KeyR" ||
+      !event.altKey ||
+      !event.shiftKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.defaultPrevented ||
+      event.repeat ||
+      event.isComposing ||
+      event.target.ownerDocument !== this.#document ||
+      this.#document.activeElement === win.gBrowser.selectedBrowser ||
+      isEditableTarget(event.target)
+    ) {
+      return;
+    }
+    if (this.#scope) {
+      // Pressing the activation shortcut again while open advances MRU highlight.
+      this.#step(this.#scope, 1);
+    } else if (!this.open()) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  open = () => {
+    const win = this.#window;
+    const doc = this.#document;
+    const snapshot = this.#commands.getSnapshot();
+    if (
+      !this.#lifetime ||
+      this.#scope ||
+      !snapshot?.graph ||
+      hasNativeOverlay(win)
+    ) {
+      return false;
+    }
+    const browserArea = doc.getElementById("browser");
+    if (!browserArea || browserArea.clientHeight < 160) {
+      return false;
+    }
+    try {
+      const origin = doc.activeElement;
+      const closeSelf = () => this.close(false);
+      this.#coordinator.activate(closeSelf);
+      const view = new RadialSwitcherView(win);
+      const lifetime = new win.AbortController();
+      const { signal } = lifetime;
+      const session = projectRadialSession(
+        snapshot,
+        this.#commands.getTabActivity()
+      );
+      const scope = (this.#scope = {
+        view,
+        lifetime,
+        origin,
+        session,
+        busy: false,
+        selectingTab: false,
+      });
+      browserArea.append(view.panel);
+      if (
+        win
+          .getComputedStyle(view.panel)
+          .getPropertyValue("--zoar-radial-stylesheet")
+          .trim() !== "mounted"
+      ) {
+        throw new Error("Zoar Radial Tab Switcher stylesheet could not be applied");
+      }
+
+      const listen = { signal };
+      const capture = { signal, capture: true };
+      const updateGeometry = () => {
+        if (scope !== this.#scope) {
+          return;
+        }
+        const area = browserArea.getBoundingClientRect();
+        const availableWidth = Math.min(area.width, win.innerWidth);
+        const availableHeight = Math.min(area.bottom, win.innerHeight) - area.top;
+        if (availableHeight < 160 || availableWidth < 300) {
+          this.close(false);
+          return;
+        }
+        const nextLayout =
+          availableWidth < RADIAL_MIN_WIDTH ||
+          availableHeight < RADIAL_MIN_HEIGHT
+            ? "list"
+            : "ring";
+        view.setLayout(nextLayout);
+        view.render(scope.session);
+      };
+      const resize = new win.ResizeObserver(updateGeometry);
+      resize.observe(browserArea);
+      win.addEventListener("resize", updateGeometry, listen);
+      signal.addEventListener("abort", () => resize.disconnect(), {
+        once: true,
+      });
+
+      observeNativeDismissal(win, browserArea, signal, () => this.close(false));
+
+      const outside = event => {
+        if (!view.panel.contains(event.target)) {
+          this.close(false);
+        }
+      };
+      doc.addEventListener("pointerdown", outside, capture);
+      doc.addEventListener("focusin", outside, capture);
+
+      // Dismiss if native UI switches tabs externally while Radial is open.
+      win.gBrowser.tabContainer.addEventListener(
+        "TabSelect",
+        () => {
+          if (!scope.selectingTab) {
+            this.close(false);
+          }
+        },
+        listen
+      );
+
+      // Keep frozen candidate ordering; safely prune any tab closed while open.
+      const unsubscribe = this.#commands.subscribe(() => {
+        if (scope !== this.#scope || scope.selectingTab) {
+          return;
+        }
+        const current = this.#commands.getSnapshot();
+        if (!current?.graph) {
+          this.close(false);
+          return;
+        }
+        scope.session = pruneRadialSession(
+          scope.session,
+          current,
+          this.#commands.getTabActivity()
+        );
+        view.render(scope.session);
+      });
+      signal.addEventListener("abort", unsubscribe, { once: true });
+
+      // Hover updates temporary highlight ONLY — never activates or loads tabs.
+      view.panel.addEventListener(
+        "pointerover",
+        event => {
+          const opt = event.target.closest?.("[data-radial-index]");
+          if (!opt || scope !== this.#scope) {
+            return;
+          }
+          const index = Number(opt.dataset.radialIndex);
+          if (
+            Number.isInteger(index) &&
+            index >= 0 &&
+            index < scope.session.candidates.length &&
+            index !== scope.session.highlightIndex
+          ) {
+            scope.session.highlightIndex = index;
+            view.render(scope.session);
+          }
+        },
+        listen
+      );
+
+      view.panel.addEventListener(
+        "click",
+        event => {
+          const target = event.target.closest?.("button");
+          if (!target || target.disabled || scope !== this.#scope) {
+            return;
+          }
+          if (Object.hasOwn(target.dataset, "radialCancel")) {
+            this.close(true);
+          } else if (Object.hasOwn(target.dataset, "radialOverflowToggle")) {
+            view.toggleOverflow();
+            view.render(scope.session);
+            view.focus();
+          } else if (Object.hasOwn(target.dataset, "radialIndex")) {
+            const index = Number(target.dataset.radialIndex);
+            if (
+              Number.isInteger(index) &&
+              index >= 0 &&
+              index < scope.session.candidates.length
+            ) {
+              scope.session.highlightIndex = index;
+              this.#confirm(scope).catch(this.#fallback);
+            }
+          }
+        },
+        listen
+      );
+
+      view.panel.addEventListener(
+        "keydown",
+        event => {
+          if (event.isComposing || event.defaultPrevented) {
+            return;
+          }
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            this.close(true);
+          } else if (event.key === "Enter" || event.key === " ") {
+            if (event.target.matches?.("[data-radial-overflow-toggle]")) {
+              return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            this.#confirm(scope).catch(this.#fallback);
+          } else if (
+            event.key === "ArrowRight" ||
+            event.key === "ArrowDown" ||
+            (event.key === "Tab" && !event.shiftKey && !event.ctrlKey)
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            this.#step(scope, 1);
+          } else if (
+            event.key === "ArrowLeft" ||
+            event.key === "ArrowUp" ||
+            (event.key === "Tab" && event.shiftKey && !event.ctrlKey)
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            this.#step(scope, -1);
+          } else if (event.key === "Home") {
+            event.preventDefault();
+            event.stopPropagation();
+            this.#jump(scope, 0);
+          } else if (event.key === "End") {
+            event.preventDefault();
+            event.stopPropagation();
+            this.#jump(scope, scope.session.candidates.length - 1);
+          }
+        },
+        listen
+      );
+
+      updateGeometry();
+      if (!signal.aborted) {
+        view.focus();
+      }
+      return !signal.aborted;
+    } catch (error) {
+      this.#fallback(error);
+      return false;
+    }
+  };
+
+  close(restoreFocus = false) {
+    const scope = this.#scope;
+    if (!scope) {
+      return;
+    }
+    this.#scope = null;
+    scope.lifetime.abort();
+    scope.view.destroy();
+    scope.session = null;
+    if (
+      restoreFocus &&
+      !this.#window.closed &&
+      !hasNativeOverlay(this.#window)
+    ) {
+      const origin = scope.origin?.isConnected
+        ? scope.origin
+        : this.#document.getElementById("zoar-atlas-button");
+      origin?.focus({ preventScroll: true });
+    }
+  }
+
+  #step(scope, delta) {
+    const count = scope.session?.candidates.length ?? 0;
+    if (!count) {
+      return;
+    }
+    const current =
+      scope.session.highlightIndex < 0 ? 0 : scope.session.highlightIndex;
+    scope.session.highlightIndex = (current + delta + count) % count;
+    scope.view.render(scope.session);
+  }
+
+  #jump(scope, index) {
+    const count = scope.session?.candidates.length ?? 0;
+    if (!count) {
+      return;
+    }
+    scope.session.highlightIndex = Math.max(0, Math.min(count - 1, index));
+    scope.view.render(scope.session);
+  }
+
+  async #confirm(scope) {
+    if (
+      scope !== this.#scope ||
+      scope.busy ||
+      hasNativeOverlay(this.#window)
+    ) {
+      return;
+    }
+    const candidate = scope.session.candidates[scope.session.highlightIndex];
+    const snapshot = this.#commands.getSnapshot();
+    const target = resolveNavigationTarget(snapshot, candidate);
+    if (!target) {
+      // Target was closed or moved; never recreate or open old URL.
+      scope.session = pruneRadialSession(
+        scope.session,
+        snapshot,
+        this.#commands.getTabActivity()
+      );
+      scope.view.showStatus("zoar-radial-stale", true);
+      scope.view.render(scope.session);
+      return;
+    }
+    if (target.alreadySelected) {
+      this.close(false);
+      if (!hasNativeOverlay(this.#window)) {
+        this.#window.gBrowser.selectedBrowser?.focus();
+      }
+      return;
+    }
+    scope.busy = true;
+    scope.selectingTab = true;
+    scope.view.clearStatus();
+    try {
+      const result = await this.#commands.execute(
+        target.command,
+        scope.lifetime.signal
+      );
+      if (scope !== this.#scope) {
+        return;
+      }
+      if (result.status === "applied") {
+        this.close(false);
+        if (!hasNativeOverlay(this.#window)) {
+          this.#window.gBrowser.selectedBrowser?.focus();
+        }
+      } else {
+        scope.session = pruneRadialSession(
+          scope.session,
+          this.#commands.getSnapshot(),
+          this.#commands.getTabActivity()
+        );
+        scope.view.showStatus("zoar-radial-stale", true);
+        scope.view.render(scope.session);
+      }
+    } finally {
+      scope.busy = false;
+      scope.selectingTab = false;
+    }
+  }
+}

@@ -189,7 +189,13 @@ export class TabAtlasView {
   #guide = null;
   #guideContainer = null;
 
-  constructor(window, onFailure, showCommandCenter) {
+  constructor(
+    window,
+    onFailure,
+    showCommandCenter,
+    showDock = false,
+    showRadial = false
+  ) {
     this.#window = window;
     this.onFailure = onFailure;
     const doc = (this.#document = window.document);
@@ -235,6 +241,18 @@ export class TabAtlasView {
           : "Control+Shift+Space"
       );
       tools.append(search);
+    }
+    if (showDock) {
+      const dock = button(doc, "zoar-atlas-dock", "zoar-dock-open");
+      dock.dataset.atlasDock = "";
+      dock.setAttribute("aria-keyshortcuts", "Alt+Shift+D");
+      tools.append(dock);
+    }
+    if (showRadial) {
+      const radial = button(doc, "zoar-atlas-radial", "zoar-radial-open");
+      radial.dataset.atlasRadial = "";
+      radial.setAttribute("aria-keyshortcuts", "Alt+Shift+R");
+      tools.append(radial);
     }
     tools.append(newTab, newFolder, close);
     header.append(title, this.#workspace, tools);

@@ -256,4 +256,10 @@
   &[data-icon="downloads"] {
     --command-icon: var(--zoar-icon-downloads);
   }
+  &[data-icon="dock"] {
+    --command-icon: var(--zoar-icon-dock);
+  }
+  &[data-icon="radial"] {
+    --command-icon: var(--zoar-icon-radial);
+  }
 }

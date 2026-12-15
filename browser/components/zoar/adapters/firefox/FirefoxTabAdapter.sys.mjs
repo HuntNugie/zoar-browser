@@ -52,6 +52,13 @@ function parseOpenURI(url) {
   return null;
 }
 
+function safeCachedIcon(tab) {
+  const image = tab.getAttribute("image") || "";
+  return image.startsWith("data:image/") || image.startsWith("chrome://")
+    ? image
+    : "";
+}
+
 export class FirefoxTabAdapter {
   #browser;
   #ids = new WeakMap();
@@ -61,6 +68,8 @@ export class FirefoxTabAdapter {
   #unsubscribeIdentity;
   #sessionListener = null;
   #preparing = new WeakMap();
+  #accessSeq = new WeakMap();
+  #mruSeq = 0;
 
   constructor(browser, identity) {
     this.#browser = browser;
@@ -69,6 +78,9 @@ export class FirefoxTabAdapter {
 
   start(onChange) {
     this.#onChange = onChange;
+    if (this.#browser.selectedTab) {
+      this.#accessSeq.set(this.#browser.selectedTab, ++this.#mruSeq);
+    }
     for (const type of TAB_EVENTS) {
       this.#browser.tabContainer.addEventListener(type, this);
     }
@@ -84,10 +96,13 @@ export class FirefoxTabAdapter {
     if (event.type === "TabClose") {
       this.#identity.close(event.target, event.detail?.adoptedBy);
     }
-    if (event.type === "TabSelect" && event.target.linkedPanel) {
-      const preparation = this.#preparing.get(event.target.linkedBrowser);
-      if (preparation) {
-        preparation.selected = true;
+    if (event.type === "TabSelect") {
+      this.#accessSeq.set(event.target, ++this.#mruSeq);
+      if (event.target.linkedPanel) {
+        const preparation = this.#preparing.get(event.target.linkedBrowser);
+        if (preparation) {
+          preparation.selected = true;
+        }
       }
     }
     this.#onChange?.();
@@ -173,6 +188,36 @@ export class FirefoxTabAdapter {
     }
     this.#tabs = live;
     return rows;
+  }
+
+  readTabActivity() {
+    const activity = new Map();
+    const browser = this.#browser;
+    if (!browser) {
+      return activity;
+    }
+    const selectedTab = browser.selectedTab;
+    for (const [id, tab] of this.#tabs) {
+      if (!tab.isConnected || tab.closing) {
+        continue;
+      }
+      const rawLast = tab._lastAccessed;
+      const lastAccessed =
+        tab === selectedTab || rawLast === Infinity
+          ? Number.MAX_SAFE_INTEGER
+          : Number.isFinite(rawLast)
+            ? rawLast
+            : 0;
+      activity.set(
+        id,
+        Object.freeze({
+          lastAccessed,
+          accessSeq: this.#accessSeq.get(tab) ?? 0,
+          icon: safeCachedIcon(tab),
+        })
+      );
+    }
+    return activity;
   }
 
   #liveTab(browser, id) {

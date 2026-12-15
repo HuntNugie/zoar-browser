@@ -32,6 +32,12 @@ export class TabRegistry {
     return this.#snapshot;
   }
 
+  getTabActivity() {
+    return this.#signal.aborted
+      ? new Map()
+      : this.#adapter.readTabActivity?.() ?? new Map();
+  }
+
   subscribe(listener) {
     if (typeof listener !== "function") {
       throw new TypeError("A tab snapshot listener must be a function");

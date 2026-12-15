@@ -1,0 +1,341 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+[data-zoar-dock] {
+  --zoar-dock-stylesheet: mounted;
+  --dock-ink: var(--zoar-atlas-ink);
+  --dock-muted: var(--zoar-atlas-muted);
+  --dock-hairline: color-mix(in srgb, var(--zoar-atlas-border) 62%, transparent);
+  --dock-hover: color-mix(in srgb, var(--zoar-color-primary) 24%, transparent);
+  --dock-accent: light-dark(#543299, #e8d9ff);
+  position: fixed;
+  z-index: calc(var(--browser-area-z-index-tabbox) + 2);
+  inset-block-end: 16px;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  max-inline-size: min(760px, calc(100% - 2 * var(--zoar-layout-gutter)));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--dock-ink);
+  font: var(--zoar-font-size-body) / 1.35 var(--zoar-font-family);
+  animation: zoar-dock-enter var(--zoar-motion-standard) cubic-bezier(0.2, 0.78, 0.25, 1) both;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  .zoar-dock-sr-title {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    margin: 0;
+  }
+
+  .zoar-dock-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-inline-size: 100%;
+    padding: 7px 10px;
+    border-radius: 22px;
+    background:
+      radial-gradient(ellipse at 25% 0, var(--zoar-flyout-highlight), transparent 72%),
+      var(--zoar-flyout-sheen),
+      var(--zoar-flyout-background);
+    backdrop-filter: var(--zoar-flyout-backdrop);
+    box-shadow: var(--zoar-flyout-shadow);
+    box-sizing: border-box;
+  }
+
+  .zoar-dock-strip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-inline-size: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 4px 5px;
+  }
+
+  .zoar-dock-item,
+  .zoar-dock-overflow,
+  .zoar-dock-utility {
+    color: inherit;
+    font: inherit;
+    cursor: default;
+    border: 1px solid transparent;
+    background: transparent;
+    transition:
+      background-color var(--zoar-motion-quick),
+      border-color var(--zoar-motion-quick),
+      box-shadow var(--zoar-motion-quick);
+
+    &:focus-visible {
+      outline: var(--zoar-focus-width) solid var(--zoar-focus-color);
+      outline-offset: var(--zoar-focus-offset);
+    }
+  }
+
+  .zoar-dock-item {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex: 0 0 auto;
+    max-inline-size: 156px;
+    min-block-size: 38px;
+    padding: 5px 10px 5px 7px;
+    border-radius: 14px;
+    border-color: color-mix(in srgb, var(--zoar-atlas-border) 50%, transparent);
+    background-color: color-mix(in srgb, var(--zoar-atlas-card) 86%, transparent);
+    font-size: var(--zoar-font-size-label);
+    font-weight: 560;
+
+    &[data-dock-state="unloaded"] {
+      background-color: color-mix(in srgb, var(--zoar-atlas-card) 68%, transparent);
+
+      .zoar-dock-icon {
+        opacity: 0.72;
+      }
+    }
+
+    &[aria-current="true"] {
+      border-color: color-mix(in srgb, var(--zoar-focus-color) 72%, transparent);
+      background-color: color-mix(in srgb, var(--zoar-color-primary) 26%, var(--zoar-atlas-card));
+      box-shadow: 0 2px 10px color-mix(in srgb, var(--zoar-focus-color) 20%, transparent);
+
+      &::after {
+        content: "";
+        position: absolute;
+        inset-block-end: 2px;
+        inset-inline-start: 50%;
+        inline-size: 14px;
+        block-size: 2.5px;
+        translate: -50% 0;
+        border-radius: var(--zoar-radius-pill);
+        background-color: var(--zoar-focus-color);
+      }
+    }
+
+    &[data-dock-kind="folder"] {
+      border-color: color-mix(in srgb, var(--dock-accent) 24%, transparent);
+      background: linear-gradient(
+        145deg,
+        light-dark(color-mix(in srgb, #ede0ff 88%, transparent), color-mix(in srgb, #4c396a 88%, transparent)),
+        light-dark(color-mix(in srgb, #f8f1ff 90%, transparent), color-mix(in srgb, #362a4b 90%, transparent))
+      );
+    }
+
+    &:hover {
+      border-color: var(--zoar-focus-color);
+      background-color: var(--zoar-atlas-card);
+    }
+  }
+
+  .zoar-dock-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 24px;
+    block-size: 24px;
+    border-radius: 8px;
+    color: var(--dock-accent);
+    background-color: var(--dock-hover);
+
+    &::before {
+      content: "";
+      inline-size: 14px;
+      block-size: 14px;
+      background-color: currentColor;
+      -moz-context-properties: fill;
+      fill: currentColor;
+      mask: var(--dock-glyph) center / contain no-repeat;
+    }
+
+    &:has(img)::before {
+      display: none;
+    }
+
+    &[data-dock-glyph="tab"] {
+      --dock-glyph: url("chrome://browser/skin/tab.svg");
+    }
+
+    &[data-dock-glyph="folder"] {
+      --dock-glyph: var(--zoar-icon-folder);
+    }
+
+    &[data-dock-glyph="folder-nested"] {
+      --dock-glyph: var(--zoar-icon-folder-nested);
+    }
+  }
+
+  .zoar-dock-favicon {
+    inline-size: 16px;
+    block-size: 16px;
+    border-radius: 4px;
+    object-fit: contain;
+  }
+
+  .zoar-dock-label {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .zoar-dock-badge {
+    flex: 0 0 12px;
+    block-size: 12px;
+    color: var(--dock-accent);
+
+    &::before {
+      content: "";
+      display: block;
+      inline-size: 100%;
+      block-size: 100%;
+      background-color: currentColor;
+      -moz-context-properties: fill;
+      fill: currentColor;
+      mask: var(--dock-badge-icon) center / contain no-repeat;
+    }
+
+    &[data-dock-badge="pinned"] {
+      --dock-badge-icon: var(--zoar-icon-pin);
+    }
+
+    &[data-dock-badge="favorite"] {
+      --dock-badge-icon: var(--zoar-icon-favorite);
+    }
+
+    &[data-dock-badge="unloaded"] {
+      color: var(--dock-muted);
+      --dock-badge-icon: var(--zoar-icon-unload);
+    }
+
+    &[data-dock-badge="loading"] {
+      --dock-badge-icon: url("chrome://global/skin/icons/loading.svg");
+    }
+  }
+
+  .zoar-dock-divider {
+    flex: 0 0 1px;
+    block-size: 24px;
+    margin-inline: 2px;
+    background-color: var(--dock-hairline);
+  }
+
+  .zoar-dock-overflow {
+    flex: none;
+    min-block-size: 32px;
+    padding: 0 10px;
+    border-radius: var(--zoar-radius-pill);
+    border-color: var(--dock-hairline);
+    background-color: color-mix(in srgb, var(--zoar-atlas-card) 82%, transparent);
+    color: var(--dock-muted);
+    font-size: 0.75rem;
+    font-weight: 620;
+
+    &:hover {
+      border-color: var(--zoar-focus-color);
+      color: var(--dock-ink);
+      background-color: var(--dock-hover);
+    }
+  }
+
+  .zoar-dock-utilities {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    padding-inline-start: 6px;
+    border-inline-start: 1px solid var(--dock-hairline);
+  }
+
+  .zoar-dock-utility {
+    display: grid;
+    place-items: center;
+    inline-size: 32px;
+    block-size: 32px;
+    border-radius: var(--zoar-radius-pill);
+    color: var(--dock-muted);
+
+    &::before {
+      content: "";
+      inline-size: 15px;
+      block-size: 15px;
+      background-color: currentColor;
+      -moz-context-properties: fill;
+      fill: currentColor;
+      mask: var(--dock-util-icon) center / contain no-repeat;
+    }
+
+    &[data-dock-atlas] {
+      color: var(--dock-accent);
+      --dock-util-icon: var(--zoar-icon-atlas);
+    }
+
+    &[data-dock-radial] {
+      color: var(--dock-accent);
+      --dock-util-icon: var(--zoar-icon-radial);
+    }
+
+    &[data-dock-close] {
+      --dock-util-icon: var(--zoar-icon-close);
+    }
+
+    &:hover {
+      border-color: var(--dock-hairline);
+      background-color: var(--dock-hover);
+      color: var(--dock-ink);
+    }
+  }
+
+  .zoar-dock-empty {
+    margin: 0;
+    padding: 4px 10px;
+    color: var(--dock-muted);
+    font-size: var(--zoar-font-size-label);
+    white-space: nowrap;
+  }
+
+  .zoar-dock-status {
+    margin: 0;
+    padding: 4px 12px;
+    border-radius: var(--zoar-radius-pill);
+    background: var(--zoar-atlas-card);
+    border: 1px solid var(--dock-hairline);
+    color: var(--dock-muted);
+    font-size: 0.75rem;
+
+    &[data-dock-error] {
+      color: light-dark(#922e27, #ffc2bc);
+    }
+  }
+
+  @media (max-width: 560px) {
+    .zoar-dock-item {
+      max-inline-size: 124px;
+      padding: 4px 8px 4px 6px;
+    }
+  }
+}
+
+@keyframes zoar-dock-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

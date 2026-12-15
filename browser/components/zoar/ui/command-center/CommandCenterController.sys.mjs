@@ -20,17 +20,33 @@ export class CommandCenterController {
   #commands;
   #atlas;
   #fallback;
+  #coordinator;
+  #openDock;
+  #openRadial;
+  #unregister;
   #lifetime;
   #actions;
   #scope;
 
-  constructor(window, navBar, commands, atlas, fallback) {
+  constructor(
+    window,
+    navBar,
+    commands,
+    atlas,
+    fallback,
+    coordinator = null,
+    openDock = null,
+    openRadial = null
+  ) {
     this.#window = window;
     this.#document = window.document;
     this.#navBar = navBar;
     this.#commands = commands;
     this.#atlas = atlas;
     this.#fallback = fallback;
+    this.#coordinator = coordinator;
+    this.#openDock = openDock;
+    this.#openRadial = openRadial;
   }
 
   mount() {
@@ -54,8 +70,19 @@ export class CommandCenterController {
         icon: "downloads",
         run: () => win.DownloadsPanel.showPanel(true),
       },
+      this.#openDock && {
+        id: "dock",
+        icon: "dock",
+        run: () => this.#openDock(),
+      },
+      this.#openRadial && {
+        id: "radial",
+        icon: "radial",
+        run: () => this.#openRadial(),
+      },
     ].filter(Boolean);
     this.#lifetime = new win.AbortController();
+    this.#unregister = this.#coordinator?.register(() => this.close(false));
     win.addEventListener("keydown", this.#shortcut, {
       signal: this.#lifetime.signal,
     });
@@ -63,6 +90,8 @@ export class CommandCenterController {
 
   destroy() {
     this.close();
+    this.#unregister?.();
+    this.#unregister = null;
     this.#lifetime?.abort();
     this.#lifetime = null;
     this.#actions = null;
@@ -123,6 +152,7 @@ export class CommandCenterController {
       const view = new CommandCenterView(doc);
       const lifetime = new win.AbortController();
       const origin = doc.activeElement;
+      this.#coordinator?.activate(null);
       this.#atlas.close();
       const scope = (this.#scope = { view, lifetime, origin, generation: 0 });
       this.#navBar.setAttribute("data-zoar-command", "");

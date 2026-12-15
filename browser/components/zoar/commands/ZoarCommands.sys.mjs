@@ -73,6 +73,8 @@ export class ZoarCommands {
     this.#schedule();
     return Object.freeze({
       getSnapshot: () => scope.snapshot,
+      getTabActivity: () =>
+        signal.aborted ? new Map() : scope.registry.getTabActivity(),
       execute: (command, signal) => this.#execute(scope, command, signal),
       reconcile: () =>
         this.#enqueue(() =>

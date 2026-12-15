@@ -77,18 +77,34 @@ export class TabAtlasController {
   #commands;
   #fallback;
   #openCommandCenter;
+  #coordinator;
+  #openDock;
+  #openRadial;
+  #unregister;
   #button;
   #scope;
   #localized = false;
   #destroyed = false;
 
-  constructor(window, navBar, commands, fallback, openCommandCenter) {
+  constructor(
+    window,
+    navBar,
+    commands,
+    fallback,
+    openCommandCenter,
+    coordinator = null,
+    openDock = null,
+    openRadial = null
+  ) {
     this.#window = window;
     this.#document = window.document;
     this.#navBar = navBar;
     this.#commands = commands;
     this.#fallback = fallback;
     this.#openCommandCenter = openCommandCenter;
+    this.#coordinator = coordinator;
+    this.#openDock = openDock;
+    this.#openRadial = openRadial;
   }
 
   mount() {
@@ -129,10 +145,13 @@ export class TabAtlasController {
       throw new Error("Tab Atlas stylesheet could not be applied");
     }
     button.addEventListener("command", this.#toggle);
+    this.#unregister = this.#coordinator?.register(() => this.close());
   }
 
   destroy() {
     this.#destroyed = true;
+    this.#unregister?.();
+    this.#unregister = null;
     this.close();
     this.#button?.removeEventListener("command", this.#toggle);
     this.#button?.remove();
@@ -181,11 +200,14 @@ export class TabAtlasController {
     ) {
       return false;
     }
+    this.#coordinator?.activate(null);
     removeClosingAtlasPanel(doc.querySelector("[data-atlas-closing]"));
     const view = new TabAtlasView(
       win,
       this.#fallback,
-      Boolean(this.#openCommandCenter)
+      Boolean(this.#openCommandCenter),
+      Boolean(this.#openDock),
+      Boolean(this.#openRadial)
     );
     const { panel } = view;
     const lifetime = new win.AbortController();
@@ -481,6 +503,12 @@ export class TabAtlasController {
     }
     if (Object.hasOwn(target.dataset, "atlasCommandCenter")) {
       this.#openCommandCenter?.();
+    } else if (Object.hasOwn(target.dataset, "atlasDock")) {
+      this.#close();
+      this.#openDock?.();
+    } else if (Object.hasOwn(target.dataset, "atlasRadial")) {
+      this.#close();
+      this.#openRadial?.();
     } else if (Object.hasOwn(target.dataset, "atlasClose")) {
       this.#close("toggle");
     } else if (Object.hasOwn(target.dataset, "atlasNewTab") && !scope.busy) {
@@ -666,6 +694,12 @@ export class TabAtlasController {
         scope.view.showStatus("zoar-atlas-feedback-tab-closed");
       } else if (status === "applied" && command.type === "tab.pin") {
         scope.view.showStatus(command.pinned ? "zoar-atlas-feedback-tab-pinned" : "zoar-atlas-feedback-tab-unpinned");
+      } else if (status === "applied" && command.type === "tab.setFavorite") {
+        scope.view.showStatus(
+          command.favorite
+            ? "zoar-atlas-feedback-tab-favorited"
+            : "zoar-atlas-feedback-tab-unfavorited"
+        );
       } else {
         showMutationResult(scope.view, result);
       }

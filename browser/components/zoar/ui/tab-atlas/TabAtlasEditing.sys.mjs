@@ -26,6 +26,8 @@ const EDIT_ACTIONS = {
     "tab.setPosition",
     "tab.pin",
     "tab.unpin",
+    "tab.favorite",
+    "tab.unfavorite",
     "tab.close",
   ],
   workspace: ["workspace.create", "workspace.rename", "workspace.delete"],
@@ -156,7 +158,9 @@ export function openAtlasEditor(
       (type !== "tab.reorder" || peers.length) &&
       (type !== "tab.setPosition" || !tab?.pinned) &&
       (type !== "tab.pin" || !tab?.pinned) &&
-      (type !== "tab.unpin" || tab?.pinned)
+      (type !== "tab.unpin" || tab?.pinned) &&
+      (type !== "tab.favorite" || !tab?.membership?.favorite) &&
+      (type !== "tab.unfavorite" || Boolean(tab?.membership?.favorite))
   );
   const doc = opener.ownerDocument;
   const local = new doc.defaultView.AbortController();
@@ -492,6 +496,15 @@ export function openAtlasEditor(
           onSubmit({ type: action, tabId: id }, graphRevision);
         } else if (action === "tab.pin" || action === "tab.unpin") {
           onSubmit({ type: "tab.pin", tabId: id, pinned: action === "tab.pin" }, graphRevision);
+        } else if (action === "tab.favorite" || action === "tab.unfavorite") {
+          onSubmit(
+            {
+              type: "tab.setFavorite",
+              tabId: id,
+              favorite: action === "tab.favorite",
+            },
+            graphRevision
+          );
         } else {
           renderFields(action);
         }

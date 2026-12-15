@@ -276,3 +276,65 @@ add_task(function test_spatial_layout_bounds_collisions_and_stepping() {
     y: 2,
   });
 });
+
+add_task(function test_spatial_board_capacity_overflow_fallback() {
+  // Exceed 4x256=1024 folder board capacity with explicit + colliding + unplaced items.
+  const folders = Array.from({ length: 1050 }, (_, idx) => ({
+    id: `f-${idx}`,
+    position:
+      idx === 0
+        ? { x: 4, y: 2 }
+        : idx === 1 || idx === 2
+          ? { x: 4, y: 2 } // explicit collisions
+          : { x: 0, y: 0 },
+  }));
+  const folderLayout = resolveSpatialLayout(
+    folders,
+    "folder",
+    item => item.id,
+    item => item.position
+  );
+  Assert.equal(folderLayout.orderedItems.length, 1050);
+  Assert.equal(folderLayout.overflowCount, 26, "26 overflow folders spilled deterministically");
+  Assert.equal(folderLayout.dropRows, 256, "Explicit drop boundary remains bounded at 256 rows");
+  Assert.deepEqual(
+    { x: folderLayout.positions.get("f-0").x, y: folderLayout.positions.get("f-0").y },
+    { x: 4, y: 2 },
+    "Existing explicit position preserved under overflow"
+  );
+  const folderSlots = new Set(
+    [...folderLayout.positions.values()].map(s => `${s.x}:${s.y}`)
+  );
+  Assert.equal(
+    folderSlots.size,
+    1050,
+    "Every single folder beyond 1024 capacity receives a unique non-overlapping slot"
+  );
+
+  // Exceed 3x256=768 non-pinned tab board capacity.
+  const tabs = Array.from({ length: 800 }, (_, idx) => ({
+    id: `t-${idx}`,
+    position: idx === 5 ? { x: 3, y: 10 } : { x: 0, y: 0 },
+  }));
+  const tabLayout = resolveSpatialLayout(
+    tabs,
+    "tab",
+    item => item.id,
+    item => item.position
+  );
+  Assert.equal(tabLayout.orderedItems.length, 800);
+  Assert.equal(tabLayout.overflowCount, 32, "32 overflow tabs spilled deterministically");
+  Assert.deepEqual(
+    { x: tabLayout.positions.get("t-5").x, y: tabLayout.positions.get("t-5").y },
+    { x: 3, y: 10 },
+    "Existing tab spatial position preserved under overflow"
+  );
+  const tabSlots = new Set(
+    [...tabLayout.positions.values()].map(s => `${s.x}:${s.y}`)
+  );
+  Assert.equal(
+    tabSlots.size,
+    800,
+    "Every single tab beyond 768 capacity receives a unique non-overlapping slot"
+  );
+});

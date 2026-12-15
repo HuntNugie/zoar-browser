@@ -54,18 +54,23 @@ function slotToIndex(slot, cols) {
   return (slot.y - 1) * cols + (slot.x - 1);
 }
 
-function nextFreeIndex(occupied, start, limit) {
-  for (let index = start; index < limit; index++) {
-    if (!occupied.has(index)) {
-      return index;
+function nextFreeIndex(occupied, start, limit, overflowCursorRef) {
+  if (occupied.size < limit) {
+    for (let index = start; index < limit; index++) {
+      if (!occupied.has(index)) {
+        return index;
+      }
+    }
+    for (let index = 0; index < start; index++) {
+      if (!occupied.has(index)) {
+        return index;
+      }
     }
   }
-  for (let index = 0; index < start; index++) {
-    if (!occupied.has(index)) {
-      return index;
-    }
+  while (occupied.has(overflowCursorRef.value)) {
+    overflowCursorRef.value++;
   }
-  return start;
+  return overflowCursorRef.value++;
 }
 
 export function resolveSpatialLayout(items, kind, getId, getPosition) {
@@ -75,6 +80,7 @@ export function resolveSpatialLayout(items, kind, getId, getPosition) {
   const positions = new Map();
   const colliding = [];
   const unplaced = [];
+  const overflowCursor = { value: capacity };
   let hasExplicit = false;
 
   for (const item of items) {
@@ -91,6 +97,7 @@ export function resolveSpatialLayout(items, kind, getId, getPosition) {
           y: clamped.y,
           explicit: true,
           collided: false,
+          overflow: false,
         });
       } else {
         colliding.push({ id, index });
@@ -101,7 +108,12 @@ export function resolveSpatialLayout(items, kind, getId, getPosition) {
   }
 
   for (const entry of colliding) {
-    const index = nextFreeIndex(occupied, (entry.index + 1) % capacity, capacity);
+    const index = nextFreeIndex(
+      occupied,
+      (entry.index + 1) % capacity,
+      capacity,
+      overflowCursor
+    );
     occupied.add(index);
     const slot = indexToSlot(index, cols);
     positions.set(entry.id, {
@@ -109,12 +121,13 @@ export function resolveSpatialLayout(items, kind, getId, getPosition) {
       y: slot.y,
       explicit: true,
       collided: true,
+      overflow: index >= capacity,
     });
   }
 
   let freeCursor = 0;
   for (const id of unplaced) {
-    while (occupied.has(freeCursor) && freeCursor < capacity - 1) {
+    while (occupied.has(freeCursor)) {
       freeCursor++;
     }
     occupied.add(freeCursor);
@@ -124,16 +137,19 @@ export function resolveSpatialLayout(items, kind, getId, getPosition) {
       y: slot.y,
       explicit: false,
       collided: false,
+      overflow: freeCursor >= capacity,
     });
-    if (freeCursor < capacity - 1) {
-      freeCursor++;
-    }
+    freeCursor++;
   }
 
   let maxRow = 1;
+  let overflowCount = 0;
   for (const slot of positions.values()) {
     if (slot.y > maxRow) {
       maxRow = slot.y;
+    }
+    if (slot.overflow) {
+      overflowCount++;
     }
   }
 
@@ -143,12 +159,13 @@ export function resolveSpatialLayout(items, kind, getId, getPosition) {
     return first.y - second.y || first.x - second.x;
   });
 
-  const dropRows = Math.min(maxRows, Math.max(2, maxRow + 1));
+  const dropRows = Math.min(maxRows, Math.max(2, Math.min(maxRow, maxRows) + 1));
   return {
     cols,
     maxRow,
     dropRows,
     hasExplicit,
+    overflowCount,
     orderedItems,
     positions,
   };

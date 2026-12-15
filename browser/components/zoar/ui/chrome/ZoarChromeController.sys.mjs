@@ -7,8 +7,11 @@ import {
   canShowAtlas,
 } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasController.sys.mjs";
 
+import { OverlayCoordinator } from "moz-src:///browser/components/zoar/ui/chrome/NativeOverlay.sys.mjs";
 import { ZoarTabStrip } from "moz-src:///browser/components/zoar/ui/chrome/ZoarTabStrip.sys.mjs";
 import { CommandCenterController } from "moz-src:///browser/components/zoar/ui/command-center/CommandCenterController.sys.mjs";
+import { DynamicDockController } from "moz-src:///browser/components/zoar/ui/navigation/DynamicDockController.sys.mjs";
+import { RadialSwitcherController } from "moz-src:///browser/components/zoar/ui/navigation/RadialSwitcherController.sys.mjs";
 
 const MARKER = "data-zoar-chrome";
 const THEME_PREF = "extensions.activeThemeID";
@@ -25,6 +28,8 @@ const STYLESHEETS = [
   "chrome://browser/content/zoar/flex-island.css",
   "chrome://browser/content/zoar/tab-atlas.css",
   "chrome://browser/content/zoar/command-center.css",
+  "chrome://browser/content/zoar/dynamic-dock.css",
+  "chrome://browser/content/zoar/radial-switcher.css",
 ];
 const SUSPEND_ATTRIBUTES = [
   "customizing",
@@ -43,8 +48,11 @@ export class ZoarChromeController {
   #islandLifetime;
   #repository;
   #commands;
+  #overlays;
   #atlas;
   #commandCenter;
+  #dock;
+  #radial;
   #tabStrip;
   #signal;
   #accessibilityColors;
@@ -262,21 +270,44 @@ export class ZoarChromeController {
       if (!canShowAtlas(this.#commands.getSnapshot())) {
         this.#unmountNavigation();
       } else if (!this.#atlas) {
+        this.#overlays = new OverlayCoordinator();
         this.#atlas = new TabAtlasController(
           this.#window,
           this.#navBar,
           this.#commands,
           error => this.#fallback(error),
-          () => this.#commandCenter?.open()
+          () => this.#commandCenter?.open(),
+          this.#overlays,
+          () => this.#dock?.open(),
+          () => this.#radial?.open()
         );
         this.#atlas.mount();
         this.#tabStrip.mount();
+        this.#dock = new DynamicDockController(
+          this.#window,
+          this.#commands,
+          this.#overlays,
+          folderId => this.#atlas?.open(folderId),
+          () => this.#radial?.open(),
+          error => this.#fallback(error)
+        );
+        this.#dock.mount();
+        this.#radial = new RadialSwitcherController(
+          this.#window,
+          this.#commands,
+          this.#overlays,
+          error => this.#fallback(error)
+        );
+        this.#radial.mount();
         this.#commandCenter = new CommandCenterController(
           this.#window,
           this.#navBar,
           this.#commands,
           this.#atlas,
-          error => this.#fallback(error)
+          error => this.#fallback(error),
+          this.#overlays,
+          () => this.#dock?.open(),
+          () => this.#radial?.open()
         );
         this.#commandCenter.mount();
       }
@@ -288,6 +319,10 @@ export class ZoarChromeController {
 
   #unmountNavigation() {
     this.#tabStrip.unmount();
+    this.#radial?.destroy();
+    this.#radial = null;
+    this.#dock?.destroy();
+    this.#dock = null;
     this.#commandCenter?.destroy();
     this.#commandCenter = null;
     if (this.#atlas) {
@@ -298,6 +333,8 @@ export class ZoarChromeController {
       }
       this.#atlas = null;
     }
+    this.#overlays?.closeAll();
+    this.#overlays = null;
   }
 
   #unmount() {
