@@ -7,34 +7,80 @@ import {
   element,
 } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasView.sys.mjs";
 
-function makeIcon(doc, item) {
-  const wrap = element(doc, "span", "zoar-dock-icon");
+const VIEWPORT_MARGIN_PX = 12;
+const TOOLTIP_GAP_PX = 10;
+
+function makeSiteIcon(doc, item, wrapClass, imgClass) {
+  const wrap = element(doc, "span", wrapClass);
   wrap.setAttribute("aria-hidden", "true");
-  if (item.kind === "folder") {
-    wrap.dataset.dockGlyph = item.hasSubfolders ? "folder-nested" : "folder";
-    return wrap;
-  }
   if (item.icon) {
-    const img = element(doc, "img", "zoar-dock-favicon");
+    const img = element(doc, "img", imgClass);
     img.alt = "";
     img.src = item.icon;
     img.decoding = "async";
+    img.loading = "eager";
+    img.addEventListener(
+      "error",
+      () => {
+        img.remove();
+        wrap.dataset.dockGlyph = "globe";
+      },
+      { once: true }
+    );
     wrap.append(img);
     return wrap;
   }
-  wrap.dataset.dockGlyph = "tab";
+  wrap.dataset.dockGlyph = "globe";
   return wrap;
 }
 
+function statusLabel(state) {
+  if (state === "active") {
+    return "Active";
+  }
+  if (state === "unloaded") {
+    return "Unloaded";
+  }
+  if (state === "loading") {
+    return "Loading";
+  }
+  return "Loaded";
+}
+
+function accessibleTabLabel(item) {
+  const primary = item.title || item.domain || "Untitled tab";
+  const parts = [primary];
+  if (item.domain && item.domain !== primary) {
+    parts.push(item.domain);
+  }
+  parts.push("Pinned", statusLabel(item.state));
+  return parts.join(", ");
+}
+
 export class DynamicDockView {
+  #window;
   #document;
+  #bar;
   #strip;
   #empty;
   #status;
-  #itemsByKey = new Map();
+  #tooltip;
+  #tooltipTitle;
+  #tooltipSubtitle;
+  #manager;
+  #manageCount = null;
+  #manageSearch = null;
+  #manageList = null;
+  #manageEmpty = null;
+  #managerOpen = false;
+  #itemsById = new Map();
+  #manageItemsById = new Map();
+  #tooltipTargetId = null;
 
   constructor(window) {
+    this.#window = window;
     const doc = (this.#document = window.document);
+
     this.panel = element(doc, "section");
     this.panel.id = "zoar-dynamic-dock";
     this.panel.dataset.zoarDock = "";
@@ -44,7 +90,31 @@ export class DynamicDockView {
     const title = element(doc, "h2", "zoar-dock-sr-title", "zoar-dock-title");
     title.id = "zoar-dock-title";
 
-    const bar = element(doc, "div", "zoar-dock-bar");
+    // Floating hover/focus tooltip placed outside the horizontal scroll strip
+    // so overflow scrolling never clips it.
+    this.#tooltip = element(doc, "div", "zoar-dock-tooltip");
+    this.#tooltip.id = "zoar-dock-tooltip";
+    this.#tooltip.setAttribute("role", "tooltip");
+    this.#tooltip.hidden = true;
+    this.#tooltipTitle = element(doc, "bdi", "zoar-dock-tooltip-title");
+    this.#tooltipSubtitle = element(doc, "span", "zoar-dock-tooltip-domain");
+    this.#tooltipSubtitle.hidden = true;
+    this.#tooltip.append(this.#tooltipTitle, this.#tooltipSubtitle);
+
+    // Compact anchored Manage Pinned Tabs container (populated on-demand only).
+    this.#manager = element(doc, "section", "zoar-dock-manager");
+    this.#manager.id = "zoar-dock-manager";
+    this.#manager.setAttribute("role", "dialog");
+    this.#manager.setAttribute("aria-labelledby", "zoar-dock-manage-title");
+    this.#manager.hidden = true;
+
+    this.#status = element(doc, "p", "zoar-dock-status");
+    this.#status.setAttribute("role", "status");
+    this.#status.hidden = true;
+
+    // Main floating application-style dock bar:
+    // [ Horizontally scrolling pinned icons | Empty state ] | [ Manage Pinned Tabs Settings ]
+    this.#bar = element(doc, "div", "zoar-dock-bar");
     this.#strip = element(doc, "div", "zoar-dock-strip");
     this.#strip.setAttribute("role", "toolbar");
     doc.l10n.setAttributes(this.#strip, "zoar-dock-toolbar");
@@ -52,30 +122,50 @@ export class DynamicDockView {
     this.#empty = element(doc, "p", "zoar-dock-empty", "zoar-dock-empty");
     this.#empty.hidden = true;
 
-    const actions = element(doc, "div", "zoar-dock-utilities");
-    this.atlasButton = button(doc, "zoar-dock-utility", "zoar-dock-open-atlas");
-    this.atlasButton.dataset.dockAtlas = "";
-    this.radialButton = button(
-      doc,
-      "zoar-dock-utility",
-      "zoar-dock-open-radial"
+    const actions = element(doc, "div", "zoar-dock-actions");
+    this.manageButton = button(doc, "zoar-dock-manage", "zoar-dock-manage");
+    this.manageButton.dataset.dockManage = "";
+    this.manageButton.setAttribute("aria-haspopup", "dialog");
+    this.manageButton.setAttribute("aria-expanded", "false");
+    this.manageButton.setAttribute("aria-controls", "zoar-dock-manager");
+    actions.append(this.manageButton);
+
+    this.#bar.append(this.#strip, this.#empty, actions);
+    this.panel.append(
+      title,
+      this.#tooltip,
+      this.#manager,
+      this.#status,
+      this.#bar
     );
-    this.radialButton.dataset.dockRadial = "";
-    this.closeButton = button(doc, "zoar-dock-utility", "zoar-dock-close");
-    this.closeButton.dataset.dockClose = "";
-    actions.append(this.atlasButton, this.radialButton, this.closeButton);
-
-    bar.append(this.#strip, this.#empty, actions);
-
-    this.#status = element(doc, "p", "zoar-dock-status");
-    this.#status.setAttribute("role", "status");
-    this.#status.hidden = true;
-
-    this.panel.append(title, bar, this.#status);
   }
 
-  getItem(key) {
-    return this.#itemsByKey.get(key) ?? null;
+  get strip() {
+    return this.#strip;
+  }
+
+  get manager() {
+    return this.#manager;
+  }
+
+  get manageSearch() {
+    return this.#manageSearch;
+  }
+
+  get isManagerOpen() {
+    return this.#managerOpen;
+  }
+
+  getItem(tabId) {
+    return this.#itemsById.get(tabId) ?? null;
+  }
+
+  getManageItem(tabId) {
+    return this.#manageItemsById.get(tabId) ?? null;
+  }
+
+  get tooltipTargetId() {
+    return this.#tooltipTargetId;
   }
 
   showStatus(label, error = false) {
@@ -94,12 +184,15 @@ export class DynamicDockView {
     const first =
       this.#strip.querySelector('[aria-current="true"]') ??
       this.#strip.querySelector("button") ??
-      this.atlasButton;
+      this.manageButton;
     first?.focus({ preventScroll: true });
   }
 
   moveFocus(direction) {
-    const buttons = [...this.panel.querySelectorAll("button:not([hidden])")];
+    const buttons = [
+      ...this.#strip.querySelectorAll("button:not([hidden])"),
+      this.manageButton,
+    ];
     if (!buttons.length) {
       return;
     }
@@ -113,106 +206,269 @@ export class DynamicDockView {
       const current = index === -1 ? 0 : index;
       next = (current + direction + buttons.length) % buttons.length;
     }
-    buttons[next]?.focus({ preventScroll: false });
+    const target = buttons[next];
+    if (!target) {
+      return;
+    }
+    target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    target.focus({ preventScroll: true });
   }
 
-  render(projection) {
+  showTooltip(item, anchor) {
+    if (!item || !anchor?.isConnected || this.#managerOpen) {
+      this.hideTooltip();
+      return;
+    }
+    const primary = item.title || item.domain || "Untitled tab";
+    this.#tooltipTargetId = item.id;
+    this.#tooltipTitle.textContent = primary;
+
+    const subtitleParts = [];
+    if (item.domain && item.domain !== primary) {
+      subtitleParts.push(item.domain);
+    }
+    if (item.state === "unloaded") {
+      subtitleParts.push("Unloaded");
+    } else if (item.state === "loading") {
+      subtitleParts.push("Loading");
+    }
+    if (subtitleParts.length) {
+      this.#tooltipSubtitle.textContent = subtitleParts.join(" · ");
+      this.#tooltipSubtitle.hidden = false;
+    } else {
+      this.#tooltipSubtitle.textContent = "";
+      this.#tooltipSubtitle.hidden = true;
+    }
+
+    this.#tooltip.hidden = false;
+    this.#positionTooltip(anchor);
+  }
+
+  repositionTooltip() {
+    if (!this.#tooltipTargetId || this.#tooltip.hidden) {
+      return;
+    }
+    const anchor = this.#strip.querySelector(
+      `[data-dock-tab="${this.#window.CSS.escape(this.#tooltipTargetId)}"]`
+    );
+    if (!anchor) {
+      this.hideTooltip();
+      return;
+    }
+    this.#positionTooltip(anchor);
+  }
+
+  #positionTooltip(anchor) {
+    const win = this.#window;
+    const anchorRect = anchor.getBoundingClientRect();
+    const barRect = this.#bar.getBoundingClientRect();
+    const stripRect = this.#strip.getBoundingClientRect();
+    if (
+      anchorRect.width <= 0 ||
+      anchorRect.right < stripRect.left + 4 ||
+      anchorRect.left > stripRect.right - 4
+    ) {
+      this.hideTooltip();
+      return;
+    }
+    this.#tooltip.style.insetInlineStart = "0px";
+    this.#tooltip.style.insetBlockStart = "0px";
+    const panelRect = this.panel.getBoundingClientRect();
+    const tipRect = this.#tooltip.getBoundingClientRect();
+    const center = anchorRect.left + anchorRect.width / 2;
+    const minLeft = VIEWPORT_MARGIN_PX;
+    const maxLeft = Math.max(
+      minLeft,
+      win.innerWidth - tipRect.width - VIEWPORT_MARGIN_PX
+    );
+    const viewportLeft = Math.round(
+      Math.max(minLeft, Math.min(maxLeft, center - tipRect.width / 2))
+    );
+    const viewportTop = Math.max(
+      VIEWPORT_MARGIN_PX,
+      Math.round(barRect.top - tipRect.height - TOOLTIP_GAP_PX)
+    );
+    this.#tooltip.style.insetInlineStart = `${Math.round(viewportLeft - panelRect.left)}px`;
+    this.#tooltip.style.insetBlockStart = `${Math.round(viewportTop - panelRect.top)}px`;
+  }
+
+  hideTooltip() {
+    this.#tooltipTargetId = null;
+    this.#tooltip.hidden = true;
+    this.#tooltipTitle.textContent = "";
+    this.#tooltipSubtitle.textContent = "";
+    this.#tooltipSubtitle.hidden = true;
+  }
+
+  openManager() {
+    if (this.#managerOpen) {
+      return;
+    }
     const doc = this.#document;
-    const focusedKey = doc.activeElement?.dataset?.dockKey;
-    this.#itemsByKey.clear();
-    const nodes = [];
+    this.hideTooltip();
+    this.#managerOpen = true;
+    this.manageButton.setAttribute("aria-expanded", "true");
+    this.manageButton.toggleAttribute("data-dock-manage-open", true);
 
-    const addItem = item => {
-      const key = `${item.kind}:${item.id}`;
-      this.#itemsByKey.set(key, item);
-      const node = button(doc, "zoar-dock-item");
-      node.dataset.dockKey = key;
-      node.dataset.dockKind = item.kind;
-      node.dataset.dockGroup = item.dockGroup;
-      if (item.kind === "tab") {
-        node.dataset.dockState = item.state;
-        if (item.selected) {
-          node.setAttribute("aria-current", "true");
-        }
-      }
-      const label = element(doc, "bdi", "zoar-dock-label");
+    const header = element(doc, "header", "zoar-dock-manage-header");
+    const headingGroup = element(doc, "div", "zoar-dock-manage-heading");
+    const title = element(
+      doc,
+      "h3",
+      "zoar-dock-manage-title",
+      "zoar-dock-manage-title"
+    );
+    title.id = "zoar-dock-manage-title";
+    this.#manageCount = element(doc, "span", "zoar-dock-manage-count");
+    headingGroup.append(title, this.#manageCount);
+
+    const closeBtn = button(
+      doc,
+      "zoar-dock-manage-close",
+      "zoar-dock-manage-close"
+    );
+    closeBtn.dataset.dockManageClose = "";
+    header.append(headingGroup, closeBtn);
+
+    const searchWrap = element(doc, "div", "zoar-dock-manage-search-wrap");
+    this.#manageSearch = element(doc, "input", "zoar-dock-manage-search");
+    this.#manageSearch.type = "search";
+    this.#manageSearch.id = "zoar-dock-manage-search";
+    this.#manageSearch.autocomplete = "off";
+    this.#manageSearch.spellcheck = false;
+    doc.l10n.setAttributes(this.#manageSearch, "zoar-dock-manage-search");
+    searchWrap.append(this.#manageSearch);
+
+    this.#manageList = element(doc, "div", "zoar-dock-manage-list");
+    this.#manageList.setAttribute("role", "list");
+    doc.l10n.setAttributes(this.#manageList, "zoar-dock-manage-list");
+
+    this.#manageEmpty = element(doc, "p", "zoar-dock-manage-empty");
+    this.#manageEmpty.hidden = true;
+
+    this.#manager.replaceChildren(
+      header,
+      searchWrap,
+      this.#manageList,
+      this.#manageEmpty
+    );
+    this.#manager.hidden = false;
+  }
+
+  closeManager() {
+    if (!this.#managerOpen) {
+      return;
+    }
+    this.#managerOpen = false;
+    this.manageButton.setAttribute("aria-expanded", "false");
+    this.manageButton.toggleAttribute("data-dock-manage-open", false);
+    this.#manageItemsById.clear();
+    this.#manageCount = null;
+    this.#manageSearch = null;
+    this.#manageList = null;
+    this.#manageEmpty = null;
+    this.#manager.hidden = true;
+    this.#manager.replaceChildren();
+  }
+
+  renderManager(projection) {
+    if (!this.#managerOpen || !this.#manageList) {
+      return;
+    }
+    const doc = this.#document;
+    const focusedManageId = doc.activeElement?.dataset?.dockManageTab ?? null;
+    this.#manageItemsById.clear();
+
+    if (this.#manageCount) {
+      doc.l10n.setAttributes(this.#manageCount, "zoar-dock-manage-count", {
+        count: projection.pinnedCount,
+      });
+    }
+
+    const rows = [];
+    for (const item of projection.items) {
+      this.#manageItemsById.set(item.id, item);
+      const wrap = element(doc, "div", "zoar-dock-manage-item");
+      wrap.setAttribute("role", "listitem");
+
+      const row = button(doc, "zoar-dock-manage-row");
+      row.setAttribute("role", "checkbox");
+      row.setAttribute("aria-checked", String(item.pinned));
+      row.dataset.dockManageTab = item.id;
+      row.dataset.dockManageState = item.state;
+      row.toggleAttribute("data-dock-manage-pinned", item.pinned);
+
+      const check = element(doc, "span", "zoar-dock-manage-check");
+      check.setAttribute("aria-hidden", "true");
+
+      const icon = makeSiteIcon(
+        doc,
+        item,
+        "zoar-dock-manage-icon",
+        "zoar-dock-manage-favicon"
+      );
+
+      const text = element(doc, "span", "zoar-dock-manage-text");
+      const title = element(doc, "bdi", "zoar-dock-manage-row-title");
       if (item.title) {
-        label.textContent = item.title;
+        title.textContent = item.title;
       } else {
-        doc.l10n.setAttributes(label, "zoar-atlas-untitled");
+        doc.l10n.setAttributes(title, "zoar-atlas-untitled");
       }
-      const badge = element(doc, "span", "zoar-dock-badge");
-      badge.setAttribute("aria-hidden", "true");
-      if (item.kind === "tab") {
-        if (item.pinned) {
-          badge.dataset.dockBadge = "pinned";
-        } else if (item.favorite) {
-          badge.dataset.dockBadge = "favorite";
-        } else if (item.state === "unloaded") {
-          badge.dataset.dockBadge = "unloaded";
-        } else if (item.state === "loading") {
-          badge.dataset.dockBadge = "loading";
-        } else {
-          badge.hidden = true;
-        }
-        const statusHint =
-          item.state === "active"
-            ? "Active"
-            : item.state === "unloaded"
-              ? "Unloaded"
-              : item.state === "loading"
-                ? "Loading"
-                : "Loaded";
-        const parts = [
-          item.title || item.domain || "Untitled tab",
-          item.pinned ? "Pinned" : "",
-          item.favorite ? "Favorite" : "",
-          statusHint,
-          item.workspaceName,
-        ].filter(Boolean);
-        node.title = parts.join(" · ");
-        node.setAttribute("aria-label", parts.join(", "));
+
+      const metaParts = [];
+      if (item.domain && item.domain !== item.title) {
+        metaParts.push(item.domain);
+      }
+      if (item.workspaceName) {
+        metaParts.push(item.workspaceName);
+      }
+      const meta = element(doc, "span", "zoar-dock-manage-row-meta");
+      meta.textContent = metaParts.join(" · ");
+      meta.hidden = !metaParts.length;
+      text.append(title, meta);
+
+      const state = element(doc, "span", "zoar-dock-manage-row-state");
+      state.dataset.dockManageState = item.state;
+      if (item.state === "unloaded") {
+        state.textContent = "Unloaded";
+      } else if (item.state === "active") {
+        state.textContent = "Active";
+      } else if (item.state === "loading") {
+        state.textContent = "Loading";
       } else {
-        badge.hidden = true;
-        const meta = item.hasSubfolders
-          ? `${item.subfolderCount} folders, ${item.tabCount} tabs`
-          : `${item.tabCount} tabs`;
-        node.title = `${item.title} · ${meta}`;
-        node.setAttribute("aria-label", `${item.title}, folder, ${meta}`);
+        state.hidden = true;
       }
-      node.append(makeIcon(doc, item), label, badge);
-      nodes.push(node);
-    };
 
-    for (const tab of projection.tabs) {
-      addItem(tab);
-    }
-    if (projection.tabs.length && projection.folders.length) {
-      const divider = element(doc, "span", "zoar-dock-divider");
-      divider.setAttribute("role", "separator");
-      divider.setAttribute("aria-orientation", "vertical");
-      nodes.push(divider);
-    }
-    for (const folder of projection.folders) {
-      addItem(folder);
-    }
-    const totalOverflow =
-      projection.overflowTabCount + projection.overflowFolderCount;
-    if (totalOverflow > 0) {
-      const more = button(doc, "zoar-dock-overflow");
-      more.dataset.dockAtlas = "";
-      doc.l10n.setAttributes(more, "zoar-dock-more", { count: totalOverflow });
-      nodes.push(more);
+      const labelParts = [
+        item.title || item.domain || "Untitled tab",
+        item.domain && item.domain !== item.title ? item.domain : "",
+        item.workspaceName,
+        statusLabel(item.state),
+      ].filter(Boolean);
+      row.setAttribute("aria-label", labelParts.join(", "));
+
+      row.append(check, icon, text, state);
+      wrap.append(row);
+      rows.push(wrap);
     }
 
-    this.#strip.replaceChildren(...nodes);
-    const isEmpty = !projection.tabs.length && !projection.folders.length;
-    this.#strip.hidden = isEmpty;
-    this.#empty.hidden = !isEmpty;
+    this.#manageList.replaceChildren(...rows);
+    const hasItems = rows.length > 0;
+    this.#manageList.hidden = !hasItems;
+    if (this.#manageEmpty) {
+      this.#manageEmpty.hidden = hasItems;
+      if (!hasItems) {
+        doc.l10n.setAttributes(
+          this.#manageEmpty,
+          projection.query ? "zoar-dock-manage-empty" : "zoar-dock-manage-none"
+        );
+      }
+    }
 
-    if (focusedKey) {
-      const replacement = this.#strip.querySelector(
-        `[data-dock-key="${doc.defaultView.CSS.escape(focusedKey)}"]`
+    if (focusedManageId) {
+      const replacement = this.#manageList.querySelector(
+        `[data-dock-manage-tab="${this.#window.CSS.escape(focusedManageId)}"]`
       );
       if (replacement) {
         replacement.focus({ preventScroll: true });
@@ -220,8 +476,95 @@ export class DynamicDockView {
     }
   }
 
+  moveManagerFocus(direction) {
+    if (!this.#managerOpen || !this.#manageList) {
+      return;
+    }
+    const focusables = [
+      ...(this.#manageSearch ? [this.#manageSearch] : []),
+      ...this.#manageList.querySelectorAll("[data-dock-manage-tab]"),
+    ];
+    if (!focusables.length) {
+      return;
+    }
+    const index = focusables.indexOf(this.#document.activeElement);
+    const current = index === -1 ? 0 : index;
+    const next = (current + direction + focusables.length) % focusables.length;
+    const target = focusables[next];
+    if (!target) {
+      return;
+    }
+    target.scrollIntoView({ block: "nearest" });
+    target.focus({ preventScroll: true });
+  }
+
+  render(projection) {
+    const doc = this.#document;
+    const focusedTabId = doc.activeElement?.dataset?.dockTab ?? null;
+    const prevTooltipId = this.#tooltipTargetId;
+    this.#itemsById.clear();
+    const nodes = [];
+
+    for (const tab of projection.tabs) {
+      this.#itemsById.set(tab.id, tab);
+      const node = button(doc, "zoar-dock-item");
+      node.dataset.dockTab = tab.id;
+      node.dataset.dockState = tab.state;
+      node.setAttribute("aria-label", accessibleTabLabel(tab));
+      if (tab.selected) {
+        node.setAttribute("aria-current", "true");
+      }
+
+      const icon = makeSiteIcon(doc, tab, "zoar-dock-icon", "zoar-dock-favicon");
+      node.append(icon);
+
+      // Minimal lifecycle corner indicator only when unloaded or loading.
+      if (tab.state === "unloaded" || tab.state === "loading") {
+        const badge = element(doc, "span", "zoar-dock-state-dot");
+        badge.setAttribute("aria-hidden", "true");
+        badge.dataset.dockBadge = tab.state;
+        node.append(badge);
+      }
+
+      nodes.push(node);
+    }
+
+    this.#strip.replaceChildren(...nodes);
+    const isEmpty = nodes.length === 0;
+    this.#strip.hidden = isEmpty;
+    this.#empty.hidden = !isEmpty;
+
+    if (focusedTabId) {
+      const replacement = this.#strip.querySelector(
+        `[data-dock-tab="${this.#window.CSS.escape(focusedTabId)}"]`
+      );
+      if (replacement) {
+        replacement.focus({ preventScroll: true });
+      } else if (!this.#managerOpen) {
+        this.focusInitial();
+      }
+    }
+
+    if (prevTooltipId && !this.#managerOpen) {
+      const liveItem = this.#itemsById.get(prevTooltipId);
+      const liveAnchor = this.#strip.querySelector(
+        `[data-dock-tab="${this.#window.CSS.escape(prevTooltipId)}"]`
+      );
+      if (liveItem && liveAnchor) {
+        this.showTooltip(liveItem, liveAnchor);
+      } else {
+        this.hideTooltip();
+      }
+    } else if (isEmpty) {
+      this.hideTooltip();
+    }
+  }
+
   destroy() {
-    this.#itemsByKey.clear();
+    this.hideTooltip();
+    this.closeManager();
+    this.#itemsById.clear();
+    this.#manageItemsById.clear();
     this.panel.remove();
   }
 }

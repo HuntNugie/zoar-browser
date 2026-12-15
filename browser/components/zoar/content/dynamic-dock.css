@@ -14,12 +14,12 @@
   inset-block-end: 16px;
   inset-inline-start: 50%;
   translate: -50% 0;
-  max-inline-size: min(760px, calc(100% - 2 * var(--zoar-layout-gutter)));
+  max-inline-size: min(680px, calc(100% - 2 * var(--zoar-layout-gutter)));
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   color: var(--dock-ink);
   font: var(--zoar-font-size-body) / 1.35 var(--zoar-font-family);
   animation: zoar-dock-enter var(--zoar-motion-standard) cubic-bezier(0.2, 0.78, 0.25, 1) both;
@@ -41,12 +41,13 @@
     margin: 0;
   }
 
+  /* Floating bottom Liquid Glass application dock bar */
   .zoar-dock-bar {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     max-inline-size: 100%;
-    padding: 7px 10px;
+    padding: 8px 10px;
     border-radius: 22px;
     background:
       radial-gradient(ellipse at 25% 0, var(--zoar-flyout-highlight), transparent 72%),
@@ -60,16 +61,18 @@
   .zoar-dock-strip {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     min-inline-size: 0;
     overflow-x: auto;
+    overflow-y: hidden;
     scrollbar-width: none;
-    padding: 4px 5px;
+    padding: 3px 4px 5px;
   }
 
   .zoar-dock-item,
-  .zoar-dock-overflow,
-  .zoar-dock-utility {
+  .zoar-dock-manage,
+  .zoar-dock-manage-close,
+  .zoar-dock-manage-row {
     color: inherit;
     font: inherit;
     cursor: default;
@@ -78,7 +81,12 @@
     transition:
       background-color var(--zoar-motion-quick),
       border-color var(--zoar-motion-quick),
-      box-shadow var(--zoar-motion-quick);
+      box-shadow var(--zoar-motion-quick),
+      transform var(--zoar-motion-quick);
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
 
     &:focus-visible {
       outline: var(--zoar-focus-width) solid var(--zoar-focus-color);
@@ -86,23 +94,21 @@
     }
   }
 
+  /* Icon-only pinned tab tile (46x46px, favicon 28x28px, no permanent title) */
   .zoar-dock-item {
     position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    flex: 0 0 auto;
-    max-inline-size: 156px;
-    min-block-size: 38px;
-    padding: 5px 10px 5px 7px;
+    display: grid;
+    place-items: center;
+    flex: 0 0 46px;
+    inline-size: 46px;
+    block-size: 46px;
+    padding: 0;
     border-radius: 14px;
-    border-color: color-mix(in srgb, var(--zoar-atlas-border) 50%, transparent);
-    background-color: color-mix(in srgb, var(--zoar-atlas-card) 86%, transparent);
-    font-size: var(--zoar-font-size-label);
-    font-weight: 560;
+    border-color: color-mix(in srgb, var(--zoar-atlas-border) 42%, transparent);
+    background-color: color-mix(in srgb, var(--zoar-atlas-card) 84%, transparent);
 
     &[data-dock-state="unloaded"] {
-      background-color: color-mix(in srgb, var(--zoar-atlas-card) 68%, transparent);
+      background-color: color-mix(in srgb, var(--zoar-atlas-card) 62%, transparent);
 
       .zoar-dock-icon {
         opacity: 0.72;
@@ -110,44 +116,362 @@
     }
 
     &[aria-current="true"] {
-      border-color: color-mix(in srgb, var(--zoar-focus-color) 72%, transparent);
+      border-color: color-mix(in srgb, var(--zoar-focus-color) 76%, transparent);
       background-color: color-mix(in srgb, var(--zoar-color-primary) 26%, var(--zoar-atlas-card));
-      box-shadow: 0 2px 10px color-mix(in srgb, var(--zoar-focus-color) 20%, transparent);
+      box-shadow: 0 3px 12px color-mix(in srgb, var(--zoar-focus-color) 24%, transparent);
 
       &::after {
         content: "";
         position: absolute;
-        inset-block-end: 2px;
+        inset-block-end: -5px;
         inset-inline-start: 50%;
-        inline-size: 14px;
-        block-size: 2.5px;
+        inline-size: 16px;
+        block-size: 3px;
         translate: -50% 0;
         border-radius: var(--zoar-radius-pill);
         background-color: var(--zoar-focus-color);
       }
     }
 
-    &[data-dock-kind="folder"] {
-      border-color: color-mix(in srgb, var(--dock-accent) 24%, transparent);
-      background: linear-gradient(
-        145deg,
-        light-dark(color-mix(in srgb, #ede0ff 88%, transparent), color-mix(in srgb, #4c396a 88%, transparent)),
-        light-dark(color-mix(in srgb, #f8f1ff 90%, transparent), color-mix(in srgb, #362a4b 90%, transparent))
-      );
-    }
-
     &:hover {
       border-color: var(--zoar-focus-color);
       background-color: var(--zoar-atlas-card);
+      transform: translateY(-2px);
+
+      @media (prefers-reduced-motion: reduce) {
+        transform: none;
+      }
     }
   }
 
   .zoar-dock-icon {
     display: grid;
     place-items: center;
-    flex: 0 0 24px;
-    block-size: 24px;
-    border-radius: 8px;
+    inline-size: 32px;
+    block-size: 32px;
+    border-radius: 9px;
+    color: var(--dock-accent);
+
+    &::before {
+      content: "";
+      inline-size: 22px;
+      block-size: 22px;
+      background-color: currentColor;
+      -moz-context-properties: fill;
+      fill: currentColor;
+      mask: var(--zoar-icon-globe) center / contain no-repeat;
+    }
+
+    &:has(img)::before {
+      display: none;
+    }
+  }
+
+  .zoar-dock-favicon {
+    inline-size: 28px;
+    block-size: 28px;
+    border-radius: 7px;
+    object-fit: contain;
+  }
+
+  /* Minimal corner lifecycle badge only for unloaded or loading pinned tabs */
+  .zoar-dock-state-dot {
+    position: absolute;
+    inset-block-start: 3px;
+    inset-inline-end: 3px;
+    display: grid;
+    place-items: center;
+    inline-size: 13px;
+    block-size: 13px;
+    border-radius: 50%;
+    background-color: color-mix(in srgb, var(--zoar-atlas-card) 94%, transparent);
+    border: 1px solid var(--dock-hairline);
+    color: var(--dock-muted);
+
+    &::before {
+      content: "";
+      inline-size: 9px;
+      block-size: 9px;
+      background-color: currentColor;
+      -moz-context-properties: fill;
+      fill: currentColor;
+      mask: var(--dock-badge-icon) center / contain no-repeat;
+    }
+
+    &[data-dock-badge="unloaded"] {
+      --dock-badge-icon: var(--zoar-icon-unload);
+    }
+
+    &[data-dock-badge="loading"] {
+      color: var(--dock-accent);
+      --dock-badge-icon: url("chrome://global/skin/icons/loading.svg");
+    }
+  }
+
+  /* Floating hover/focus title tooltip (rendered outside horizontal scroll strip) */
+  .zoar-dock-tooltip {
+    position: absolute;
+    z-index: 3;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    inline-size: max-content;
+    max-inline-size: min(240px, calc(100vw - 24px));
+    padding: 6px 11px;
+    border-radius: 11px;
+    border: 1px solid var(--dock-hairline);
+    background:
+      radial-gradient(ellipse at 30% 0, var(--zoar-flyout-highlight), transparent 72%),
+      var(--zoar-flyout-sheen),
+      var(--zoar-flyout-background);
+    backdrop-filter: var(--zoar-flyout-backdrop);
+    box-shadow: 0 8px 24px light-dark(#1c103024, #00000054);
+    text-align: center;
+    box-sizing: border-box;
+  }
+
+  .zoar-dock-tooltip-title {
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--dock-ink);
+    font-size: var(--zoar-font-size-label);
+    font-weight: 640;
+  }
+
+  .zoar-dock-tooltip-domain {
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--dock-muted);
+    font-size: 0.7rem;
+  }
+
+  /* Dedicated far-right Manage Pinned Tabs Settings action */
+  .zoar-dock-actions {
+    display: flex;
+    align-items: center;
+    flex: none;
+    padding-inline-start: 8px;
+    border-inline-start: 1px solid var(--dock-hairline);
+  }
+
+  .zoar-dock-manage {
+    display: grid;
+    place-items: center;
+    inline-size: 40px;
+    block-size: 40px;
+    border-radius: 13px;
+    color: var(--dock-muted);
+
+    &::before {
+      content: "";
+      inline-size: 18px;
+      block-size: 18px;
+      background-color: currentColor;
+      -moz-context-properties: fill;
+      fill: currentColor;
+      mask: var(--zoar-icon-settings) center / contain no-repeat;
+    }
+
+    &:hover,
+    &[data-dock-manage-open] {
+      border-color: color-mix(in srgb, var(--zoar-focus-color) 60%, transparent);
+      background-color: var(--dock-hover);
+      color: var(--dock-accent);
+    }
+  }
+
+  /* Compact zero-pinned empty state (Settings remains clickable on the right) */
+  .zoar-dock-empty {
+    margin: 0;
+    padding: 6px 10px;
+    color: var(--dock-muted);
+    font-size: var(--zoar-font-size-label);
+    white-space: nowrap;
+  }
+
+  /* Compact anchored Manage Pinned Tabs panel above Dock */
+  .zoar-dock-manager {
+    inline-size: min(360px, calc(100vw - 24px));
+    max-block-size: min(380px, calc(100vh - 140px));
+    box-sizing: border-box;
+    padding: 12px;
+    border-radius: 18px;
+    border: 1px solid var(--dock-hairline);
+    background:
+      radial-gradient(ellipse at 20% 0, var(--zoar-flyout-highlight), transparent 72%),
+      var(--zoar-flyout-sheen),
+      var(--zoar-flyout-background);
+    backdrop-filter: var(--zoar-flyout-backdrop);
+    box-shadow: var(--zoar-flyout-shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    animation: zoar-dock-enter var(--zoar-motion-quick) cubic-bezier(0.2, 0.78, 0.25, 1) both;
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+    }
+  }
+
+  .zoar-dock-manage-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .zoar-dock-manage-heading {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-inline-size: 0;
+  }
+
+  .zoar-dock-manage-title {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 660;
+    color: var(--dock-ink);
+  }
+
+  .zoar-dock-manage-count {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--dock-accent);
+    padding: 1px 7px;
+    border-radius: var(--zoar-radius-pill);
+    background-color: var(--dock-hover);
+    white-space: nowrap;
+  }
+
+  .zoar-dock-manage-close {
+    display: grid;
+    place-items: center;
+    flex: none;
+    inline-size: 28px;
+    block-size: 28px;
+    border-radius: var(--zoar-radius-pill);
+    color: var(--dock-muted);
+
+    &::before {
+      content: "";
+      inline-size: 14px;
+      block-size: 14px;
+      background-color: currentColor;
+      -moz-context-properties: fill;
+      fill: currentColor;
+      mask: var(--zoar-icon-close) center / contain no-repeat;
+    }
+
+    &:hover {
+      border-color: var(--dock-hairline);
+      background-color: var(--dock-hover);
+      color: var(--dock-ink);
+    }
+  }
+
+  .zoar-dock-manage-search-wrap {
+    display: flex;
+  }
+
+  .zoar-dock-manage-search {
+    inline-size: 100%;
+    box-sizing: border-box;
+    padding: 7px 11px;
+    border-radius: 11px;
+    border: 1px solid var(--dock-hairline);
+    background-color: color-mix(in srgb, var(--zoar-atlas-card) 88%, transparent);
+    color: var(--dock-ink);
+    font: var(--zoar-font-size-label) / 1.3 var(--zoar-font-family);
+
+    &::placeholder {
+      color: var(--dock-muted);
+    }
+
+    &:focus-visible {
+      outline: var(--zoar-focus-width) solid var(--zoar-focus-color);
+      outline-offset: 1px;
+      border-color: var(--zoar-focus-color);
+    }
+  }
+
+  .zoar-dock-manage-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-block-size: 0;
+    overflow-y: auto;
+    padding: 2px;
+    scrollbar-width: thin;
+  }
+
+  .zoar-dock-manage-item {
+    display: flex;
+  }
+
+  .zoar-dock-manage-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    inline-size: 100%;
+    box-sizing: border-box;
+    padding: 7px 9px;
+    border-radius: 11px;
+    border-color: color-mix(in srgb, var(--zoar-atlas-border) 38%, transparent);
+    background-color: color-mix(in srgb, var(--zoar-atlas-card) 74%, transparent);
+    text-align: start;
+
+    &:hover {
+      border-color: var(--zoar-focus-color);
+      background-color: var(--zoar-atlas-card);
+    }
+
+    &[data-dock-manage-pinned] {
+      border-color: color-mix(in srgb, var(--zoar-focus-color) 54%, transparent);
+      background-color: color-mix(in srgb, var(--zoar-color-primary) 16%, var(--zoar-atlas-card));
+    }
+  }
+
+  .zoar-dock-manage-check {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: 0 0 18px;
+    inline-size: 18px;
+    block-size: 18px;
+    border-radius: 6px;
+    border: 1.5px solid var(--dock-hairline);
+    background-color: color-mix(in srgb, var(--zoar-atlas-card) 92%, transparent);
+    box-sizing: border-box;
+  }
+
+  .zoar-dock-manage-row[data-dock-manage-pinned] .zoar-dock-manage-check {
+    border-color: var(--zoar-focus-color);
+    background-color: var(--zoar-focus-color);
+
+    &::after {
+      content: "";
+      inline-size: 9px;
+      block-size: 5px;
+      border-inline-start: 2px solid #ffffff;
+      border-block-end: 2px solid #ffffff;
+      transform: rotate(-45deg) translate(1px, -1px);
+    }
+  }
+
+  .zoar-dock-manage-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 22px;
+    inline-size: 22px;
+    block-size: 22px;
+    border-radius: 6px;
     color: var(--dock-accent);
     background-color: var(--dock-hover);
 
@@ -158,153 +482,66 @@
       background-color: currentColor;
       -moz-context-properties: fill;
       fill: currentColor;
-      mask: var(--dock-glyph) center / contain no-repeat;
+      mask: var(--zoar-icon-globe) center / contain no-repeat;
     }
 
     &:has(img)::before {
       display: none;
     }
-
-    &[data-dock-glyph="tab"] {
-      --dock-glyph: url("chrome://browser/skin/tab.svg");
-    }
-
-    &[data-dock-glyph="folder"] {
-      --dock-glyph: var(--zoar-icon-folder);
-    }
-
-    &[data-dock-glyph="folder-nested"] {
-      --dock-glyph: var(--zoar-icon-folder-nested);
-    }
   }
 
-  .zoar-dock-favicon {
+  .zoar-dock-manage-favicon {
     inline-size: 16px;
     block-size: 16px;
     border-radius: 4px;
     object-fit: contain;
   }
 
-  .zoar-dock-label {
+  .zoar-dock-manage-text {
+    display: flex;
+    flex-direction: column;
     min-inline-size: 0;
+    flex: 1 1 auto;
+  }
+
+  .zoar-dock-manage-row-title {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    color: var(--dock-ink);
+    font-size: var(--zoar-font-size-label);
+    font-weight: 580;
   }
 
-  .zoar-dock-badge {
-    flex: 0 0 12px;
-    block-size: 12px;
-    color: var(--dock-accent);
-
-    &::before {
-      content: "";
-      display: block;
-      inline-size: 100%;
-      block-size: 100%;
-      background-color: currentColor;
-      -moz-context-properties: fill;
-      fill: currentColor;
-      mask: var(--dock-badge-icon) center / contain no-repeat;
-    }
-
-    &[data-dock-badge="pinned"] {
-      --dock-badge-icon: var(--zoar-icon-pin);
-    }
-
-    &[data-dock-badge="favorite"] {
-      --dock-badge-icon: var(--zoar-icon-favorite);
-    }
-
-    &[data-dock-badge="unloaded"] {
-      color: var(--dock-muted);
-      --dock-badge-icon: var(--zoar-icon-unload);
-    }
-
-    &[data-dock-badge="loading"] {
-      --dock-badge-icon: url("chrome://global/skin/icons/loading.svg");
-    }
-  }
-
-  .zoar-dock-divider {
-    flex: 0 0 1px;
-    block-size: 24px;
-    margin-inline: 2px;
-    background-color: var(--dock-hairline);
-  }
-
-  .zoar-dock-overflow {
-    flex: none;
-    min-block-size: 32px;
-    padding: 0 10px;
-    border-radius: var(--zoar-radius-pill);
-    border-color: var(--dock-hairline);
-    background-color: color-mix(in srgb, var(--zoar-atlas-card) 82%, transparent);
+  .zoar-dock-manage-row-meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--dock-muted);
-    font-size: 0.75rem;
-    font-weight: 620;
+    font-size: 0.7rem;
+  }
 
-    &:hover {
-      border-color: var(--zoar-focus-color);
-      color: var(--dock-ink);
+  .zoar-dock-manage-row-state {
+    flex: none;
+    padding: 1px 6px;
+    border-radius: var(--zoar-radius-pill);
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: var(--dock-muted);
+    background-color: color-mix(in srgb, var(--zoar-atlas-border) 28%, transparent);
+
+    &[data-dock-manage-state="active"] {
+      color: var(--dock-accent);
       background-color: var(--dock-hover);
     }
   }
 
-  .zoar-dock-utilities {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    flex: none;
-    padding-inline-start: 6px;
-    border-inline-start: 1px solid var(--dock-hairline);
-  }
-
-  .zoar-dock-utility {
-    display: grid;
-    place-items: center;
-    inline-size: 32px;
-    block-size: 32px;
-    border-radius: var(--zoar-radius-pill);
-    color: var(--dock-muted);
-
-    &::before {
-      content: "";
-      inline-size: 15px;
-      block-size: 15px;
-      background-color: currentColor;
-      -moz-context-properties: fill;
-      fill: currentColor;
-      mask: var(--dock-util-icon) center / contain no-repeat;
-    }
-
-    &[data-dock-atlas] {
-      color: var(--dock-accent);
-      --dock-util-icon: var(--zoar-icon-atlas);
-    }
-
-    &[data-dock-radial] {
-      color: var(--dock-accent);
-      --dock-util-icon: var(--zoar-icon-radial);
-    }
-
-    &[data-dock-close] {
-      --dock-util-icon: var(--zoar-icon-close);
-    }
-
-    &:hover {
-      border-color: var(--dock-hairline);
-      background-color: var(--dock-hover);
-      color: var(--dock-ink);
-    }
-  }
-
-  .zoar-dock-empty {
+  .zoar-dock-manage-empty {
     margin: 0;
-    padding: 4px 10px;
+    padding: 14px 8px;
+    text-align: center;
     color: var(--dock-muted);
     font-size: var(--zoar-font-size-label);
-    white-space: nowrap;
   }
 
   .zoar-dock-status {
@@ -321,10 +558,35 @@
     }
   }
 
+  @media (prefers-contrast: more), (forced-colors: active) {
+    .zoar-dock-bar,
+    .zoar-dock-tooltip,
+    .zoar-dock-manager {
+      backdrop-filter: none;
+      background: Canvas;
+      border: 1px solid CanvasText;
+    }
+  }
+
   @media (max-width: 560px) {
+    .zoar-dock-bar {
+      padding: 6px 8px;
+      gap: 6px;
+    }
+
+    .zoar-dock-strip {
+      gap: 6px;
+    }
+
     .zoar-dock-item {
-      max-inline-size: 124px;
-      padding: 4px 8px 4px 6px;
+      flex-basis: 42px;
+      inline-size: 42px;
+      block-size: 42px;
+    }
+
+    .zoar-dock-favicon {
+      inline-size: 24px;
+      block-size: 24px;
     }
   }
 }

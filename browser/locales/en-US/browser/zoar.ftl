@@ -188,20 +188,29 @@ zoar-dock-open =
     .title = Open Dynamic Dock (Alt+Shift+D)
 zoar-dock-title = Dynamic Dock
 zoar-dock-toolbar =
-    .aria-label = Quick access tabs and folders
-zoar-dock-empty = No quick access items in this window yet.
-zoar-dock-more = +{ $count } more
-    .title = View all tabs and folders in Tab Atlas
-zoar-dock-open-atlas =
-    .aria-label = Open Tab Atlas
-    .title = Open Tab Atlas
-zoar-dock-open-radial =
-    .aria-label = Open Radial Tab Switcher
-    .title = Open Radial Tab Switcher (Alt+Shift+R)
-zoar-dock-close =
-    .aria-label = Close Dynamic Dock
-    .title = Close Dynamic Dock
-zoar-dock-stale = This item is no longer available in this window.
+    .aria-label = Pinned tabs
+zoar-dock-empty = No pinned tabs yet
+zoar-dock-manage =
+    .aria-label = Manage Pinned Tabs
+    .title = Manage Pinned Tabs
+zoar-dock-manage-title = Manage Pinned Tabs
+zoar-dock-manage-count =
+    { $count ->
+        [one] { $count } pinned
+       *[other] { $count } pinned
+    }
+zoar-dock-manage-search =
+    .placeholder = Search open tabs
+    .aria-label = Search open tabs to pin or unpin
+zoar-dock-manage-list =
+    .aria-label = Open tabs in this window
+zoar-dock-manage-empty = No open tabs match your search.
+zoar-dock-manage-none = No open tabs available in this window.
+zoar-dock-manage-close =
+    .aria-label = Close Manage Pinned Tabs
+    .title = Close Manage Pinned Tabs
+zoar-dock-stale = That tab is no longer available in this window.
+zoar-dock-pin-failed = Could not update the pinned state for this tab.
 
 zoar-radial-open =
     .aria-label = Open Radial Tab Switcher

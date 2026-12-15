@@ -54,7 +54,9 @@ function parseOpenURI(url) {
 
 function safeCachedIcon(tab) {
   const image = tab.getAttribute("image") || "";
-  return image.startsWith("data:image/") || image.startsWith("chrome://")
+  return image.startsWith("data:image/") ||
+    image.startsWith("chrome://") ||
+    image.startsWith("moz-remote-image://?url=data%3Aimage%2F")
     ? image
     : "";
 }

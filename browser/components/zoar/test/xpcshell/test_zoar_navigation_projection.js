@@ -5,10 +5,13 @@
 const {
   compareMru,
   projectDockCandidates,
+  projectManagePinnedTabs,
   projectOpenTabs,
   projectRadialSession,
   pruneRadialSession,
   resolveNavigationTarget,
+  resolvePinCommand,
+  safeIcon,
 } = ChromeUtils.importESModule(
   "moz-src:///browser/components/zoar/ui/navigation/NavigationProjection.sys.mjs"
 );
@@ -57,6 +60,44 @@ function makeSnapshot() {
       ],
     },
     tabs: [
+      {
+        id: "r4",
+        persistentId: "t-pinned-fav",
+        url: "https://ci.example.test",
+        title: "CI Status",
+        selected: false,
+        pinned: true,
+        hidden: false,
+        pending: false,
+        busy: false,
+        residency: "inserted",
+        membership: {
+          workspaceId: wsDev,
+          folderId: fBackend,
+          order: 5,
+          favorite: true,
+          position: { x: 0, y: 0 },
+        },
+      },
+      {
+        id: "r7",
+        persistentId: "t-pinned-second",
+        url: "https://mail.example.test/inbox",
+        title: "Team Mail",
+        selected: false,
+        pinned: true,
+        hidden: false,
+        pending: true,
+        busy: false,
+        residency: "unloaded",
+        membership: {
+          workspaceId: wsUni,
+          folderId: null,
+          order: 0,
+          favorite: false,
+          position: { x: 0, y: 0 },
+        },
+      },
       {
         id: "r1",
         persistentId: "t-github",
@@ -115,25 +156,6 @@ function makeSnapshot() {
         },
       },
       {
-        id: "r4",
-        persistentId: "t-pinned-fav",
-        url: "https://ci.example.test",
-        title: "CI Status",
-        selected: false,
-        pinned: true,
-        hidden: false,
-        pending: false,
-        busy: false,
-        residency: "inserted",
-        membership: {
-          workspaceId: wsDev,
-          folderId: fBackend,
-          order: 0,
-          favorite: true,
-          position: { x: 0, y: 0 },
-        },
-      },
-      {
         id: "r5",
         persistentId: "t-fav-only",
         url: "https://vue.example.test",
@@ -158,7 +180,7 @@ function makeSnapshot() {
         url: "https://hidden.example.test",
         title: "Hidden Tab",
         selected: false,
-        pinned: false,
+        pinned: true,
         hidden: true,
         pending: false,
         busy: false,
@@ -175,8 +197,10 @@ function makeSnapshot() {
   };
 }
 
-add_task(function test_radial_mru_policy_vs_dock_quick_access_policy() {
+add_task(function test_pinned_only_dock_vs_radial_mru_policy() {
   const snapshot = makeSnapshot();
+  const svgRemote =
+    "moz-remote-image://?url=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2Zz48L3N2Zz4%3D";
   const activity = new Map([
     [
       "r1",
@@ -195,12 +219,24 @@ add_task(function test_radial_mru_policy_vs_dock_quick_access_policy() {
       },
     ],
     ["r3", { lastAccessed: 4000, accessSeq: 30, icon: "" }],
-    ["r4", { lastAccessed: 1000, accessSeq: 10, icon: "chrome://browser/skin/tab.svg" }],
+    [
+      "r4",
+      {
+        lastAccessed: 1000,
+        accessSeq: 10,
+        icon: "chrome://browser/skin/tab.svg",
+      },
+    ],
     ["r5", { lastAccessed: 2000, accessSeq: 20, icon: "" }],
+    ["r7", { lastAccessed: 1500, accessSeq: 15, icon: svgRemote }],
   ]);
 
   const open = projectOpenTabs(snapshot, activity);
-  Assert.equal(open.length, 5, "Hidden tabs are excluded from navigation projection");
+  Assert.equal(
+    open.length,
+    6,
+    "Hidden tabs (even if pinned) are excluded from navigation projection"
+  );
   Assert.equal(
     open.find(t => t.id === "t-github").icon,
     "data:image/png;base64,AAAA",
@@ -216,12 +252,115 @@ add_task(function test_radial_mru_policy_vs_dock_quick_access_policy() {
     "chrome://browser/skin/tab.svg",
     "Safe chrome:// URI preserved"
   );
+  Assert.equal(
+    open.find(t => t.id === "t-pinned-second").icon,
+    svgRemote,
+    "Safe Firefox sandboxed SVG data URI (moz-remote-image:?url=data%3Aimage%2F...) preserved"
+  );
+  Assert.equal(
+    safeIcon("moz-remote-image://?url=https%3A%2F%2Fevil.test%2Fx.svg"),
+    "",
+    "Remote URL wrapped inside moz-remote-image is rejected"
+  );
 
-  // Radial Tab Switcher: STRICT MRU across all workspaces, NO favorite/pinned priority!
+  // Dynamic Dock (M4-03-R1): ACTUAL NATIVE PINNED TABS ONLY in native pin order!
+  const dock = projectDockCandidates(snapshot, activity);
+  Assert.deepEqual(
+    dock.tabs.map(t => t.id),
+    ["t-pinned-fav", "t-pinned-second"],
+    "Dock includes ONLY actual native pinned tabs in native pin order (ignoring membership.order & MRU)"
+  );
+  Assert.equal(dock.totalPinned, 2);
+  Assert.equal(
+    dock.folders,
+    undefined,
+    "Folders are excluded from pinned-only Dynamic Dock"
+  );
+  Assert.ok(
+    !dock.tabs.some(t => t.id === "t-fav-only"),
+    "Unpinned favorite tabs excluded from Dynamic Dock"
+  );
+  Assert.ok(
+    !dock.tabs.some(t => t.id === "t-github" || t.id === "t-notion"),
+    "Unpinned recent/active tabs excluded from Dynamic Dock"
+  );
+
+  // Zero pinned tabs returns strictly empty list (no recent/favorite/folder fallback).
+  const noPinnedSnap = {
+    ...snapshot,
+    tabs: snapshot.tabs.map(t => ({ ...t, pinned: false })),
+  };
+  const emptyDock = projectDockCandidates(noPinnedSnap, activity);
+  Assert.equal(
+    emptyDock.tabs.length,
+    0,
+    "Zero pinned tabs produces empty Dock without recent/favorite fallback"
+  );
+
+  // Manage Pinned Tabs: lists ALL actual open tabs (pinned first in native order, then unpinned in MRU order).
+  const manageAll = projectManagePinnedTabs(snapshot, activity, "");
+  Assert.deepEqual(
+    manageAll.items.map(t => t.id),
+    [
+      "t-pinned-fav",
+      "t-pinned-second",
+      "t-github",
+      "t-notion",
+      "t-laravel",
+      "t-fav-only",
+    ],
+    "Manage Pinned Tabs lists pinned tabs first in native pin order, then unpinned open tabs in MRU order"
+  );
+  Assert.equal(manageAll.pinnedCount, 2);
+  Assert.equal(manageAll.totalOpenTabs, 6);
+
+  // Local metadata-only search by title & domain.
+  const searchByTitle = projectManagePinnedTabs(snapshot, activity, "laravel");
+  Assert.deepEqual(searchByTitle.items.map(t => t.id), ["t-laravel"]);
+  const searchByDomain = projectManagePinnedTabs(
+    snapshot,
+    activity,
+    "mail.example"
+  );
+  Assert.deepEqual(searchByDomain.items.map(t => t.id), ["t-pinned-second"]);
+  const searchEmpty = projectManagePinnedTabs(
+    snapshot,
+    activity,
+    "nonexistent-query"
+  );
+  Assert.equal(searchEmpty.items.length, 0);
+
+  // resolvePinCommand validation.
+  const pinCmd = resolvePinCommand(snapshot, "t-github", true);
+  Assert.equal(pinCmd.unchanged, false);
+  Assert.equal(pinCmd.command.type, "tab.pin");
+  Assert.equal(pinCmd.command.pinned, true);
+  Assert.equal(pinCmd.command.expectedRevision, 5);
+  const alreadyPinned = resolvePinCommand(snapshot, "t-pinned-fav", true);
+  Assert.equal(alreadyPinned.unchanged, true);
+  Assert.equal(
+    resolvePinCommand(snapshot, "t-hidden", true),
+    null,
+    "Hidden tab rejected by resolvePinCommand"
+  );
+  Assert.equal(
+    resolvePinCommand(snapshot, "missing-uuid", true),
+    null,
+    "Stale/closed tab rejected by resolvePinCommand"
+  );
+
+  // Radial Tab Switcher: UNCHANGED strict MRU across all workspaces, NO favorite/pinned priority!
   const radial = projectRadialSession(snapshot, activity);
   Assert.deepEqual(
     radial.candidates.map(c => c.id),
-    ["t-github", "t-notion", "t-laravel", "t-fav-only", "t-pinned-fav"],
+    [
+      "t-github",
+      "t-notion",
+      "t-laravel",
+      "t-fav-only",
+      "t-pinned-second",
+      "t-pinned-fav",
+    ],
     "Radial orders strictly by MRU; ordinary & pending tabs beat older pinned/favorite tabs"
   );
   Assert.equal(radial.activeId, "t-github");
@@ -232,7 +371,7 @@ add_task(function test_radial_mru_policy_vs_dock_quick_access_policy() {
   );
   Assert.equal(
     radial.ring.length,
-    5,
+    6,
     "Radial does not fabricate empty/fake slots when fewer than 8 tabs exist"
   );
   Assert.equal(radial.overflow.length, 0);
@@ -245,7 +384,13 @@ add_task(function test_radial_mru_policy_vs_dock_quick_access_policy() {
   const pruned = pruneRadialSession(radial, afterClose, activity);
   Assert.deepEqual(
     pruned.candidates.map(c => c.id),
-    ["t-github", "t-laravel", "t-fav-only", "t-pinned-fav"],
+    [
+      "t-github",
+      "t-laravel",
+      "t-fav-only",
+      "t-pinned-second",
+      "t-pinned-fav",
+    ],
     "Closed tab removed while remaining frozen session order is preserved"
   );
   Assert.equal(
@@ -254,42 +399,12 @@ add_task(function test_radial_mru_policy_vs_dock_quick_access_policy() {
     "Highlight adjusts safely when previously highlighted tab closes"
   );
 
-  // Dynamic Dock: DISTINCT quick-access policy (Pinned -> Favorite -> Recent, deduplicated + folder shortcuts).
-  const dock = projectDockCandidates(snapshot, activity);
-  Assert.deepEqual(
-    dock.tabs.map(t => `${t.dockGroup}:${t.id}`),
-    [
-      "pinned:t-pinned-fav",
-      "favorite:t-fav-only",
-      "recent:t-github",
-      "recent:t-notion",
-      "recent:t-laravel",
-    ],
-    "Dock deduplicates pinned+favorite tab and separates pinned, favorite, and recent groups"
-  );
-  Assert.equal(dock.folders.length, 2, "Current workspace root folders projected");
-  Assert.equal(
-    dock.folders[0].tabCount,
-    1,
-    "Backend folder count excludes pinned tab and includes nested Laravel pending tab"
-  );
-  Assert.equal(dock.folders[0].subfolderCount, 1);
-
   // Target revalidation rejects closed/stale items.
   Assert.ok(resolveNavigationTarget(snapshot, radial.candidates[1]));
   Assert.equal(
     resolveNavigationTarget(afterClose, radial.candidates[1]),
     null,
     "Closed tab rejected as stale target"
-  );
-  Assert.ok(resolveNavigationTarget(snapshot, dock.folders[0]));
-  Assert.equal(
-    resolveNavigationTarget(
-      { ...snapshot, graph: { ...snapshot.graph, folders: [] } },
-      dock.folders[0]
-    ),
-    null,
-    "Deleted folder rejected as stale target"
   );
 });
 
@@ -331,7 +446,11 @@ add_task(function test_radial_ring_capacity_and_overflow_ordering() {
   );
   const session = projectRadialSession(snapshot, activity);
   Assert.equal(session.ring.length, 8, "Compact ring capped at 8 MRU candidates");
-  Assert.equal(session.overflow.length, 4, "Remaining 4 open tabs accessible in overflow");
+  Assert.equal(
+    session.overflow.length,
+    4,
+    "Remaining 4 open tabs accessible in overflow"
+  );
   Assert.equal(session.candidates.length, 12);
   Assert.deepEqual(
     session.overflow.map(t => t.id),

@@ -26,7 +26,8 @@ The images are static assets from [Lucide 0.456.0](https://github.com/lucide-ico
 | Restore | [restore.svg](restore.svg) | `rotate-ccw.svg` | Reopen Closed Tab in More | Default, hover, focus, pressed |
 | Extensions | [extensions.svg](extensions.svg) | `puzzle.svg` | Native Extensions button and add-on menu | Default, hover, pressed, open and native badge overlay |
 | Downloads | [downloads.svg](downloads.svg) | `download.svg` | Native toolbar download indicator and More | Paired with native progress, completion and warning states |
-| Settings | [settings.svg](settings.svg) | `settings-2.svg` | Settings entry and native Settings menu | Default, hover, focus, pressed |
+| Settings | [settings.svg](settings.svg) | `settings-2.svg` | Settings entry, Manage Pinned Tabs, and native Settings menu | Default, hover, focus, pressed |
+| Globe | [globe.svg](globe.svg) | `globe.svg` | Dynamic Dock default website favicon fallback | Default, unloaded, active |
 | History | [history.svg](history.svg) | `history.svg` | Native History in More | Default, hover, focus, pressed |
 | Bookmarks | [bookmarks.svg](bookmarks.svg) | `bookmark.svg` | Native Bookmarks in More | Default, hover, focus, pressed |
 | Profile | [profile.svg](profile.svg) | `user-round.svg` | Native profile entry or Manage Firefox Profiles in More | Default, hover, focus, pressed |

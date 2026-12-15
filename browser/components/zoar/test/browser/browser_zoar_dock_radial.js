@@ -81,27 +81,32 @@ function focusChrome(win) {
   win.document.getElementById("zoar-atlas-button").focus();
 }
 
-add_task(async function test_dynamic_dock_access_and_invariants() {
+add_task(async function test_pinned_only_icon_dock_and_manage_pinned_tabs() {
   const ctx = await openNavWindow();
   const ws = ctx.commands.getSnapshot().selectedWorkspaceId;
-  const folder = (
-    await exec(ctx, "folder.create", {
-      workspaceId: ws,
-      parentId: null,
-      name: "Backend",
-      position: { x: 2, y: 1 },
-      order: 0,
-    })
-  ).id;
+  await exec(ctx, "folder.create", {
+    workspaceId: ws,
+    parentId: null,
+    name: "Backend",
+    position: { x: 2, y: 1 },
+    order: 0,
+  });
 
-  const pinnedTab = await addLoadedTab(ctx, "pinned-board", "Sprint Board");
-  ctx.win.gBrowser.pinTab(pinnedTab.tab);
   const favTab = await addLoadedTab(ctx, "fav-docs", "Vue Docs");
   await exec(ctx, "tab.setFavorite", { tabId: favTab.id, favorite: true });
+  const ordinaryTab = await addLoadedTab(ctx, "ordinary-notes", "Design Notes");
   const lazyTab = await addLazyTab(ctx, "lazy-spec", "Unloaded Spec");
 
-  let insertions = 0;
-  lazyTab.tab.addEventListener("TabBrowserInserted", () => insertions++);
+  // Assign a safe cached data:image favicon on ordinaryTab to verify icon rendering.
+  const safeDataIcon =
+    "data:image/svg+xml," +
+    encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#7354b1"/></svg>'
+    );
+  ordinaryTab.tab.setAttribute("image", safeDataIcon);
+
+  let lazyInsertions = 0;
+  lazyTab.tab.addEventListener("TabBrowserInserted", () => lazyInsertions++);
   const docsBefore = docRequests;
 
   // Hidden when unused.
@@ -110,89 +115,249 @@ add_task(async function test_dynamic_dock_access_and_invariants() {
     "Dynamic Dock is absent from DOM when closed"
   );
 
-  // Open explicitly via Alt+Shift+D while chrome is focused.
+  // 1. Open explicitly via Alt+Shift+D with ZERO pinned tabs -> compact empty state + far-right Settings!
   focusChrome(ctx.win);
   EventUtils.synthesizeKey("D", { altKey: true, shiftKey: true }, ctx.win);
   const dock = await TestUtils.waitForCondition(() =>
     ctx.win.document.getElementById("zoar-dynamic-dock")
   );
-  Assert.ok(dock, "Dynamic Dock opened via Alt+Shift+D");
+  Assert.equal(
+    dock.querySelectorAll("[data-dock-tab]").length,
+    0,
+    "Zero pinned tabs: no unpinned favorite, recent, or folder fallback items in Dock"
+  );
+  Assert.ok(
+    !dock.querySelector(".zoar-dock-empty").hidden,
+    "Compact empty state shown when no tabs are pinned"
+  );
+  const settingsBtn = dock.querySelector("[data-dock-manage]");
+  Assert.ok(settingsBtn, "Dedicated Manage Pinned Tabs Settings button present on far right");
+  Assert.equal(settingsBtn.getAttribute("aria-expanded"), "false");
 
-  // Verify pinned, favorite, recent, and folder shortcut appear deduplicated.
-  Assert.ok(
-    dock.querySelector(`[data-dock-key="tab:${pinnedTab.id}"][data-dock-group="pinned"]`),
-    "Pinned tab shown in pinned group"
+  // 2. Open Manage Pinned Tabs from Settings button (even when zero pinned tabs!).
+  settingsBtn.click();
+  const manager = await TestUtils.waitForCondition(
+    () => !dock.querySelector("#zoar-dock-manager")?.hidden && dock.querySelector("#zoar-dock-manager")
   );
-  Assert.ok(
-    dock.querySelector(`[data-dock-key="tab:${favTab.id}"][data-dock-group="favorite"]`),
-    "Favorite tab shown in favorite group"
+  Assert.equal(settingsBtn.getAttribute("aria-expanded"), "true");
+  const searchInput = manager.querySelector("#zoar-dock-manage-search");
+  Assert.equal(
+    ctx.win.document.activeElement,
+    searchInput,
+    "Opening Manage Pinned Tabs moves focus to local search field"
   );
-  Assert.ok(
-    dock.querySelector(`[data-dock-key="tab:${lazyTab.id}"][data-dock-group="recent"]`),
-    "Unloaded tab shown in recent group"
-  );
-  Assert.ok(
-    dock.querySelector(`[data-dock-key="folder:${folder}"][data-dock-group="folder"]`),
-    "Folder shortcut shown in Dock"
+  Assert.greaterOrEqual(
+    manager.querySelectorAll("[data-dock-manage-tab]").length,
+    4,
+    "Manage Pinned Tabs lists all actual open tabs in current window"
   );
 
-  // Hover & keyboard focus do NOT activate pending tab.
-  const lazyBtn = dock.querySelector(`[data-dock-key="tab:${lazyTab.id}"]`);
-  lazyBtn.dispatchEvent(new ctx.win.MouseEvent("mouseover", { bubbles: true }));
-  lazyBtn.focus();
-  EventUtils.synthesizeKey("KEY_ArrowRight", {}, ctx.win);
-  EventUtils.synthesizeKey("KEY_ArrowLeft", {}, ctx.win);
-  Assert.ok(!lazyTab.tab.linkedPanel, "Hover/focus in Dock does not wake pending tab");
-  Assert.equal(insertions, 0);
+  // 3. Local metadata-only search filters open tabs without network requests.
+  searchInput.value = "Unloaded Spec";
+  searchInput.dispatchEvent(new ctx.win.InputEvent("input", { bubbles: true }));
+  Assert.equal(
+    manager.querySelectorAll("[data-dock-manage-tab]").length,
+    1,
+    "Local search filters down to matching open tab"
+  );
+  Assert.equal(
+    manager.querySelector("[data-dock-manage-tab]").dataset.dockManageTab,
+    lazyTab.id
+  );
+  Assert.equal(docRequests, docsBefore, "Local search makes zero network requests");
+
+  // 4. Pin pending/unloaded tab via Manage Pinned Tabs -> ZERO browser insertion, ZERO selection change, ZERO duplicates!
+  const tabsBeforePin = ctx.win.gBrowser.tabs.length;
+  const activeBeforePin = ctx.win.gBrowser.selectedTab;
+  const lazyMembershipBefore = ctx.commands
+    .getSnapshot()
+    .tabs.find(t => t.persistentId === lazyTab.id)?.membership;
+  manager.querySelector(`[data-dock-manage-tab="${lazyTab.id}"]`).click();
+  await TestUtils.waitForCondition(
+    () =>
+      lazyTab.tab.pinned &&
+      dock.querySelector(`[data-dock-tab="${lazyTab.id}"]`) &&
+      manager
+        .querySelector(`[data-dock-manage-tab="${lazyTab.id}"]`)
+        ?.getAttribute("aria-checked") === "true"
+  );
+  Assert.ok(
+    !lazyTab.tab.linkedPanel && lazyInsertions === 0,
+    "Pinning a pending tab via Manage Pinned Tabs does NOT wake or load it"
+  );
+  Assert.equal(ctx.win.gBrowser.tabs.length, tabsBeforePin, "Pinning does not duplicate tabs");
+  Assert.equal(ctx.win.gBrowser.selectedTab, activeBeforePin, "Pinning does not change active tab");
+  Assert.equal(
+    ctx.commands.getSnapshot().tabs.find(t => t.persistentId === lazyTab.id)
+      ?.membership?.workspaceId,
+    lazyMembershipBefore.workspaceId,
+    "Pinning preserves workspace membership"
+  );
+
+  // 5. Clear search and pin ordinaryTab (with safe favicon) via Manage Pinned Tabs.
+  searchInput.value = "";
+  searchInput.dispatchEvent(new ctx.win.InputEvent("input", { bubbles: true }));
+  manager.querySelector(`[data-dock-manage-tab="${ordinaryTab.id}"]`).click();
+  await TestUtils.waitForCondition(
+    () =>
+      ordinaryTab.tab.pinned &&
+      dock.querySelector(`[data-dock-tab="${ordinaryTab.id}"]`)
+  );
+
+  // 6. Verify Escape closes Manage Pinned Tabs FIRST and returns focus to Settings button!
+  EventUtils.synthesizeKey("KEY_Escape", {}, ctx.win);
+  await TestUtils.waitForCondition(() => manager.hidden);
+  Assert.ok(
+    ctx.win.document.getElementById("zoar-dynamic-dock"),
+    "First Escape closes Manage Pinned Tabs while keeping Dynamic Dock open"
+  );
+  Assert.equal(
+    ctx.win.document.activeElement,
+    settingsBtn,
+    "Closing Manage Pinned Tabs restores focus to Settings control"
+  );
+  Assert.equal(
+    manager.children.length,
+    0,
+    "Manage Pinned Tabs DOM is released when closed"
+  );
+
+  // 7. Verify icon-only default appearance & native pin order (lazyTab pinned first, then ordinaryTab).
+  const dockTiles = [...dock.querySelectorAll("[data-dock-tab]")];
+  Assert.deepEqual(
+    dockTiles.map(n => n.dataset.dockTab),
+    [lazyTab.id, ordinaryTab.id],
+    "Dock shows ONLY native pinned tabs in native pin order (unpinned favorite & folders excluded)"
+  );
+  Assert.ok(
+    !dock.querySelector(`[data-dock-tab="${favTab.id}"]`),
+    "Unpinned favorite tab is NOT in Dynamic Dock"
+  );
+  const ordinaryTile = dock.querySelector(`[data-dock-tab="${ordinaryTab.id}"]`);
+  const lazyTile = dock.querySelector(`[data-dock-tab="${lazyTab.id}"]`);
+  Assert.equal(
+    ordinaryTile.textContent.trim(),
+    "",
+    "Icon-only pinned tile renders zero permanent text"
+  );
+  Assert.ok(
+    ordinaryTile.querySelector("img.zoar-dock-favicon"),
+    "Safe cached website favicon rendered as image"
+  );
+  Assert.ok(
+    lazyTile.querySelector('.zoar-dock-icon[data-dock-glyph="globe"]'),
+    "Missing favicon uses local Lucide globe fallback"
+  );
+  Assert.ok(
+    lazyTile.querySelector('[data-dock-badge="unloaded"]'),
+    "Unloaded pinned tab shows minimal unloaded corner indicator"
+  );
+  Assert.ok(
+    lazyTile.getAttribute("aria-label").includes("Unloaded Spec"),
+    "Icon has full accessible name even when tooltip is hidden"
+  );
+
+  // 8. Verify hover AND keyboard-focus tooltip (passive, zero pending-tab load!).
+  const tooltip = dock.querySelector("#zoar-dock-tooltip");
+  Assert.ok(tooltip.hidden, "Tooltip is hidden before hover or focus");
+  lazyTile.dispatchEvent(new ctx.win.PointerEvent("pointerover", { bubbles: true }));
+  Assert.ok(!tooltip.hidden, "Tooltip appears on pointer hover");
+  Assert.equal(
+    tooltip.querySelector(".zoar-dock-tooltip-title").textContent,
+    "Unloaded Spec",
+    "Hover tooltip displays actual tab title"
+  );
+  lazyTile.dispatchEvent(new ctx.win.PointerEvent("pointerout", { bubbles: true }));
+  Assert.ok(tooltip.hidden, "Tooltip hides when pointer leaves");
+
+  // Keyboard focus also displays tooltip without activating pending tab.
+  lazyTile.focus();
+  Assert.ok(!tooltip.hidden, "Tooltip appears on keyboard focus");
+  Assert.equal(
+    tooltip.querySelector(".zoar-dock-tooltip-title").textContent,
+    "Unloaded Spec"
+  );
+  Assert.ok(!lazyTab.tab.linkedPanel && lazyInsertions === 0);
   Assert.equal(docRequests, docsBefore);
 
-  // Escape closes Dock cleanly.
-  EventUtils.synthesizeKey("KEY_Escape", {}, ctx.win);
+  // 9. Unpin ordinaryTab via Manage Pinned Tabs -> icon removed from Dock WITHOUT closing tab!
+  settingsBtn.click();
+  await TestUtils.waitForCondition(() => !manager.hidden);
+  Assert.ok(tooltip.hidden, "Opening Manage Pinned Tabs hides hover/focus tooltip");
+  manager.querySelector(`[data-dock-manage-tab="${ordinaryTab.id}"]`).click();
   await TestUtils.waitForCondition(
-    () => !ctx.win.document.getElementById("zoar-dynamic-dock")
-  );
-
-  // Reopen via Tab Atlas header tool button & activate folder shortcut -> opens Atlas in folder!
-  ctx.win.document.getElementById("zoar-atlas-button").doCommand();
-  const atlas = await TestUtils.waitForCondition(() =>
-    ctx.win.document.getElementById("zoar-tab-atlas")
-  );
-  atlas.querySelector("[data-atlas-dock]").click();
-  const dock2 = await TestUtils.waitForCondition(() =>
-    ctx.win.document.getElementById("zoar-dynamic-dock")
+    () =>
+      !ordinaryTab.tab.pinned &&
+      !dock.querySelector(`[data-dock-tab="${ordinaryTab.id}"]`)
   );
   Assert.ok(
-    !ctx.win.document.getElementById("zoar-tab-atlas"),
-    "Opening Dock closes Tab Atlas via overlay coordinator"
+    ordinaryTab.tab.isConnected && !ordinaryTab.tab.closing,
+    "Unpinning removes icon from Dock without closing the native tab"
   );
-  dock2.querySelector(`[data-dock-key="folder:${folder}"]`).click();
-  await TestUtils.waitForCondition(
-    () =>
-      !ctx.win.document.getElementById("zoar-dynamic-dock") &&
-      ctx.win.document
-        .getElementById("zoar-tab-atlas")
-        ?.querySelector(`[data-atlas-folder="${folder}"][aria-current="location"]`)
-  );
-  Assert.ok(true, "Folder shortcut opened Tab Atlas directly inside folder context");
+  EventUtils.synthesizeKey("KEY_Escape", {}, ctx.win);
+  await TestUtils.waitForCondition(() => manager.hidden);
 
-  // Select existing native tab from Dock without duplicating tabs.
-  const tabCountBefore = ctx.win.gBrowser.tabs.length;
-  ctx.win.document.getElementById("zoar-tab-atlas").querySelector("[data-atlas-dock]").click();
-  const dock3 = await TestUtils.waitForCondition(() =>
-    ctx.win.document.getElementById("zoar-dynamic-dock")
+  // 10. Overflow with many pinned tabs: Settings button stays visible on far right inside viewport!
+  const extraPinned = [];
+  for (let i = 0; i < 14; i++) {
+    const t = await addLazyTab(ctx, `pin-overflow-${i}`, `Pinned Overflow ${i}`);
+    ctx.win.gBrowser.pinTab(t.tab);
+    extraPinned.push(t);
+  }
+  await TestUtils.waitForCondition(
+    () => dock.querySelectorAll("[data-dock-tab]").length === 15
   );
-  dock3.querySelector(`[data-dock-key="tab:${pinnedTab.id}"]`).click();
+  const settingsRect = settingsBtn.getBoundingClientRect();
+  const barRect = dock.querySelector(".zoar-dock-bar").getBoundingClientRect();
+  Assert.ok(
+    settingsRect.width >= 32 &&
+      settingsRect.right <= barRect.right + 1 &&
+      settingsRect.right <= ctx.win.innerWidth,
+    "Settings button remains visible on far right during pinned-tab overflow"
+  );
+
+  // Second Escape closes Dynamic Dock cleanly.
+  EventUtils.synthesizeKey("KEY_Escape", {}, ctx.win);
+  await TestUtils.waitForCondition(
+    () => !ctx.win.document.getElementById("zoar-dynamic-dock"),
+    "Second Escape closes Dynamic Dock"
+  );
+
+  // 11. Explicit click on a pinned tab via Dock selects existing native tab without duplicating!
+  ctx.win.gBrowser.pinTab(ordinaryTab.tab);
+  ctx.win.gBrowser.selectedTab = favTab.tab;
+  await TestUtils.waitForCondition(
+    () =>
+      ctx.commands
+        .getSnapshot()
+        .tabs.find(t => t.persistentId === ordinaryTab.id)?.pinned,
+    "Pinned state reflected in snapshot"
+  );
+  const tabCountBeforeSelect = ctx.win.gBrowser.tabs.length;
+  focusChrome(ctx.win);
+  EventUtils.synthesizeKey("D", { altKey: true, shiftKey: true }, ctx.win);
+  const dock2 = await TestUtils.waitForCondition(
+    () => ctx.win.document.getElementById("zoar-dynamic-dock"),
+    "Dynamic Dock reopens via Alt+Shift+D"
+  );
+  const targetTile = await TestUtils.waitForCondition(
+    () => dock2.querySelector(`[data-dock-tab="${ordinaryTab.id}"]`),
+    "Pinned ordinaryTab tile present in Dock"
+  );
+  targetTile.scrollIntoView({ block: "nearest", inline: "nearest" });
+  targetTile.click();
   await TestUtils.waitForCondition(
     () =>
       !ctx.win.document.getElementById("zoar-dynamic-dock") &&
-      ctx.win.gBrowser.selectedTab === pinnedTab.tab
+      ctx.win.gBrowser.selectedTab === ordinaryTab.tab,
+    "Clicking pinned tile selects ordinaryTab and closes Dock"
   );
   Assert.equal(
     ctx.win.gBrowser.tabs.length,
-    tabCountBefore,
-    "Dock tab selection never duplicates native tabs"
+    tabCountBeforeSelect,
+    "Clicking pinned icon selects existing native tab without duplicating"
   );
-  Assert.equal(insertions, 0);
+  Assert.equal(lazyInsertions, 0);
   Assert.equal(docRequests, docsBefore);
 
   await BrowserTestUtils.closeWindow(ctx.win);

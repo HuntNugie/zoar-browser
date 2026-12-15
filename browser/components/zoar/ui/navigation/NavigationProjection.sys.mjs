@@ -2,13 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-export const DEFAULT_DOCK_LIMITS = Object.freeze({
-  maxPinned: 4,
-  maxFavorites: 4,
-  maxTabs: 10,
-  maxFolders: 4,
-});
-
 export const DEFAULT_RADIAL_RING_LIMIT = 8;
 
 function displayDomain(url) {
@@ -20,9 +13,11 @@ function displayDomain(url) {
   }
 }
 
-function safeIcon(icon) {
+export function safeIcon(icon) {
   return typeof icon === "string" &&
-    (icon.startsWith("data:image/") || icon.startsWith("chrome://"))
+    (icon.startsWith("data:image/") ||
+      icon.startsWith("chrome://") ||
+      icon.startsWith("moz-remote-image://?url=data%3Aimage%2F"))
     ? icon
     : "";
 }
@@ -88,7 +83,9 @@ export function projectOpenTabs(snapshot, activityMap = new Map()) {
   );
   const pathFor = buildFolderPaths(snapshot.graph.folders);
   const items = [];
+  let nativeIndex = 0;
   for (const row of snapshot.tabs) {
+    const currentIndex = nativeIndex++;
     if (!row.persistentId || !row.membership || row.hidden) {
       continue;
     }
@@ -101,6 +98,7 @@ export function projectOpenTabs(snapshot, activityMap = new Map()) {
         id: row.persistentId,
         runtimeId: row.id,
         kind: "tab",
+        nativeIndex: currentIndex,
         title,
         domain,
         icon: safeIcon(activity?.icon),
@@ -129,103 +127,110 @@ export function projectOpenTabs(snapshot, activityMap = new Map()) {
   return items;
 }
 
-export function projectDockCandidates(
-  snapshot,
-  activityMap = new Map(),
-  limits = DEFAULT_DOCK_LIMITS
-) {
-  const maxPinned = limits.maxPinned ?? DEFAULT_DOCK_LIMITS.maxPinned;
-  const maxFavorites = limits.maxFavorites ?? DEFAULT_DOCK_LIMITS.maxFavorites;
-  const maxTabs = limits.maxTabs ?? DEFAULT_DOCK_LIMITS.maxTabs;
-  const maxFolders = limits.maxFolders ?? DEFAULT_DOCK_LIMITS.maxFolders;
-
+/**
+ * Dynamic Dock candidate policy (M4-03-R1):
+ * Actual native pinned tabs ONLY in the current native window and matching
+ * privacy context, deduplicated by persistent UUID, ordered by native pin order.
+ * No unpinned favorites, no recent-only tabs, no folder shortcuts.
+ */
+export function projectDockCandidates(snapshot, activityMap = new Map()) {
   const openTabs = projectOpenTabs(snapshot, activityMap);
   const seen = new Set();
-  const tabs = [];
-
-  const pinned = openTabs
-    .filter(tab => tab.pinned)
-    .sort((a, b) => a.order - b.order || compareMru(a, b));
-  for (const tab of pinned.slice(0, maxPinned)) {
-    if (tabs.length < maxTabs && !seen.has(tab.id)) {
-      seen.add(tab.id);
-      tabs.push(Object.freeze({ ...tab, dockGroup: "pinned" }));
-    }
-  }
-
-  const favorites = openTabs
-    .filter(tab => tab.favorite && !seen.has(tab.id))
-    .sort(compareMru);
-  for (const tab of favorites.slice(0, maxFavorites)) {
-    if (tabs.length < maxTabs && !seen.has(tab.id)) {
-      seen.add(tab.id);
-      tabs.push(Object.freeze({ ...tab, dockGroup: "favorite" }));
-    }
-  }
-
-  const recent = openTabs.filter(tab => !seen.has(tab.id)).sort(compareMru);
-  for (const tab of recent) {
-    if (tabs.length >= maxTabs) {
-      break;
+  const pinned = [];
+  for (const tab of openTabs) {
+    if (!tab.pinned || seen.has(tab.id)) {
+      continue;
     }
     seen.add(tab.id);
-    tabs.push(Object.freeze({ ...tab, dockGroup: "recent" }));
+    pinned.push(tab);
   }
-
-  // Folder shortcuts for the currently selected workspace (non-pinned tab counts).
-  const workspaceId = snapshot?.selectedWorkspaceId ?? null;
-  const workspaceFolders = (snapshot?.graph?.folders ?? []).filter(
-    folder => folder.workspaceId === workspaceId
+  pinned.sort(
+    (a, b) => a.nativeIndex - b.nativeIndex || compareId(a.id, b.id)
   );
-  const children = new Map();
-  for (const folder of workspaceFolders) {
-    const siblings = children.get(folder.parentId) ?? [];
-    siblings.push(folder);
-    children.set(folder.parentId, siblings);
-  }
-  const directCounts = new Map();
-  for (const tab of openTabs) {
-    if (!tab.pinned && tab.workspaceId === workspaceId && tab.folderId) {
-      directCounts.set(
-        tab.folderId,
-        (directCounts.get(tab.folderId) ?? 0) + 1
-      );
-    }
-  }
-  const rootFolders = (children.get(null) ?? []).sort(
-    (a, b) => a.order - b.order || compareId(a.id, b.id)
-  );
-  const folderItems = rootFolders.map(folder => {
-    let tabCount = 0;
-    const subfolderCount = (children.get(folder.id) ?? []).length;
-    const stack = [folder];
-    while (stack.length) {
-      const current = stack.pop();
-      tabCount += directCounts.get(current.id) ?? 0;
-      stack.push(...(children.get(current.id) ?? []));
-    }
-    return Object.freeze({
-      id: folder.id,
-      kind: "folder",
-      title: folder.name,
-      workspaceId: folder.workspaceId,
-      parentId: folder.parentId,
-      tabCount,
-      subfolderCount,
-      hasSubfolders: subfolderCount > 0,
-      dockGroup: "folder",
-    });
-  });
-
-  const visibleFolders = folderItems.slice(0, maxFolders);
   return Object.freeze({
-    tabs: Object.freeze(tabs),
-    folders: Object.freeze(visibleFolders),
-    overflowTabCount: Math.max(0, openTabs.length - tabs.length),
-    overflowFolderCount: Math.max(0, folderItems.length - visibleFolders.length),
+    tabs: Object.freeze(pinned),
+    totalPinned: pinned.length,
     totalOpenTabs: openTabs.length,
-    totalRootFolders: folderItems.length,
   });
+}
+
+/**
+ * Manage Pinned Tabs projection (M4-03-R1):
+ * Actual open native tabs in the current window and matching privacy context,
+ * filtered locally by metadata-only title/domain search.
+ * Pinned tabs appear first in native pin order, followed by unpinned open tabs
+ * in MRU order for quick pinning.
+ */
+export function projectManagePinnedTabs(
+  snapshot,
+  activityMap = new Map(),
+  rawQuery = ""
+) {
+  const openTabs = projectOpenTabs(snapshot, activityMap);
+  const seen = new Set();
+  const unique = [];
+  for (const tab of openTabs) {
+    if (!seen.has(tab.id)) {
+      seen.add(tab.id);
+      unique.push(tab);
+    }
+  }
+  const query = typeof rawQuery === "string" ? rawQuery.trim() : "";
+  const needle = query.toLowerCase();
+  const filtered = needle
+    ? unique.filter(
+        tab =>
+          tab.title.toLowerCase().includes(needle) ||
+          tab.domain.toLowerCase().includes(needle)
+      )
+    : unique;
+
+  filtered.sort((a, b) => {
+    const pinDiff = Number(b.pinned) - Number(a.pinned);
+    if (pinDiff !== 0) {
+      return pinDiff;
+    }
+    if (a.pinned && b.pinned) {
+      return a.nativeIndex - b.nativeIndex || compareId(a.id, b.id);
+    }
+    return compareMru(a, b);
+  });
+
+  const pinnedCount = unique.reduce(
+    (count, tab) => count + (tab.pinned ? 1 : 0),
+    0
+  );
+  return Object.freeze({
+    items: Object.freeze(filtered),
+    totalOpenTabs: unique.length,
+    pinnedCount,
+    query,
+  });
+}
+
+export function resolvePinCommand(snapshot, tabId, nextPinned) {
+  if (
+    !snapshot ||
+    !tabId ||
+    typeof nextPinned !== "boolean" ||
+    !["ready", "recovered"].includes(snapshot.health)
+  ) {
+    return null;
+  }
+  const row = snapshot.tabs?.find(tab => tab.persistentId === tabId);
+  if (!row || row.hidden || !row.membership) {
+    return null;
+  }
+  return {
+    tabId: row.persistentId,
+    unchanged: Boolean(row.pinned) === nextPinned,
+    command: {
+      type: "tab.pin",
+      tabId: row.persistentId,
+      pinned: nextPinned,
+      expectedRevision: snapshot.graphRevision,
+    },
+  };
 }
 
 export function projectRadialSession(
