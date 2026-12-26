@@ -70,7 +70,7 @@
       },
       {
         "file": "0006-places-default-bookmark-tests.patch",
-        "sha256": "48b673bb23e2d1f33d7e45b48b6b21c73851eb0c58a950a19d6867d8b40c2014",
+        "sha256": "48b673bb23e2d1f32c6293b48b6b21c73851eb0c58a950a19d6867d8b40c2014",
         "description": "Align upstream Places default-bookmark unit test expectations with Zoar branding"
       }
     ]
