@@ -1,24 +1,31 @@
 # Zoar Browser — Pure Focus
 
-> **Status:** Experimental clean product-source repository spike (`zoar-product-spike`).
-> Built on Firefox ESR 153.9.0 / Gecko (`ddb95fa1bb32e33d7ed8c6b615d83b0fb18eadd1`).
+> **Canonical Product Repository:** `https://github.com/HuntNugie/zoar-browser`
+> **Historical M0–M5 Fork Archive (read-only):** `https://github.com/HuntNugie/zoar-browser-esr153-fork-archive`
+> **Pinned Browser Engine:** Firefox ESR 153.9.0 / Gecko (`ddb95fa1bb32e33d7ed8c6b615d83b0fb18eadd1`)
 
 Zoar Browser is a calm, distraction-free browser designed around four principles:
 **Minimalist. Focus. No Distraction. Navigation When You Need.**
 
-This repository contains **only Zoar product source code, branding assets, ordered upstream Firefox ESR integration patches, MCP stdio sidecar, reproducible scripts, tests, and documentation** — rather than vendoring the 469,000+ unchanged upstream Firefox files.
+This canonical repository contains **only Zoar product source code, branding assets, ordered upstream Firefox ESR integration patches, MCP stdio sidecar, reproducible scripts, tests, and documentation** — rather than vendoring the 469,000+ unchanged upstream Firefox files.
+
+All historical M0–M5 milestone branches and commits on the full Firefox ESR fork (through commit `3425aae93da16b70aadfe00ee9bb53f532d40c2c`) are preserved intact in [`HuntNugie/zoar-browser-esr153-fork-archive`](https://github.com/HuntNugie/zoar-browser-esr153-fork-archive).
 
 ## Quick Start
 
 ```bash
-# 1. Reconstruct the pinned Firefox ESR 153.9.0 engine + Zoar overlays + patches
-python3 scripts/bootstrap.py --work-dir ../zoar-reconstructed
+# 1. Clone the canonical product repository
+git clone https://github.com/HuntNugie/zoar-browser.git
+cd zoar-browser
 
-# 2. Build Zoar (artifact build, isolated objdir)
-./scripts/build.sh --work-dir ../zoar-reconstructed
+# 2. Reconstruct the pinned Firefox ESR 153.9.0 engine + Zoar overlays + patches
+python3 scripts/bootstrap.py --work-dir ../zoar-work
 
-# 3. Launch Zoar on an isolated test profile
-./scripts/run.sh --work-dir ../zoar-reconstructed
+# 3. Build Zoar (artifact build, isolated objdir) and MCP sidecar
+./scripts/build.sh --work-dir ../zoar-work --with-mcp
+
+# 4. Launch Zoar on an isolated test profile
+./scripts/run.sh --work-dir ../zoar-work
 ```
 
 ## Directory Layout

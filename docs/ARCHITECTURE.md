@@ -1,5 +1,8 @@
 # Zoar Browser — Clean Product Repository Architecture
 
+- **Canonical Product Repository (M5+ / M6+):** `https://github.com/HuntNugie/zoar-browser` (`main`)
+- **Archived Historical Full Fork (M0–M5):** `https://github.com/HuntNugie/zoar-browser-esr153-fork-archive` (read-only archive through `3425aae93da16b70aadfe00ee9bb53f532d40c2c`)
+
 ## Design Goals
 
 1. **Product-First Source Tree:** Keep Zoar's tracked repository focused exclusively on Zoar code, assets, patches, MCP sidecar, scripts, tests, and documentation (`< 3 MiB`, ~275 files) instead of vendoring `469,065` unchanged upstream Firefox files (`5.9 GiB`).

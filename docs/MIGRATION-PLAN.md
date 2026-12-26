@@ -1,28 +1,27 @@
-# Proposed Final Repository Migration & Rollback Plan
+# Repository Migration Record & Rollback Plan (Option A)
 
-> **PROPOSAL ONLY — DO NOT EXECUTE WITHOUT EXPLICIT PRODUCT OWNER APPROVAL.**
+> **Status:** Executed under Product Owner Option A approval (2026-12-26).
 
-## 1. Pre-Conditions (Completed in Cleanup Checkpoint)
-- Clean product repository (`zoar-product-spike`) created and committed locally.
+## Repositories
+
+- **Archived Historical M0–M5 Full Fork (Read-Only):** `https://github.com/HuntNugie/zoar-browser-esr153-fork-archive`
+  - Preserves all M0–M5 milestone branches and commits through accepted baseline `feature/post-m5-06-soft-aurora-wave` (`3425aae93da16b70aadfe00ee9bb53f532d40c2c`).
+- **Canonical Clean Product Repository:** `https://github.com/HuntNugie/zoar-browser`
+  - Default branch: `main` (clean patch-based product source, `< 6 MiB`).
+
+## Verification Pre-Conditions (Passed)
+- Corrective fix for `browser_zoar_chrome.js` (`test_window_isolation_and_partial_failure`) verified on reconstructed build (`72/72` PASS; `27/27` Zoar browser-chrome + accessibility files with `0` unexpected failures).
 - Clean-room engine reconstruction verified from pinned official upstream `FIREFOX_153_9_0esr_RELEASE` (`ddb95fa1bb32e33d7ed8c6b615d83b0fb18eadd1`).
-- 100% file-for-file source parity verified against accepted reference fork commit `3425aae93da16b70aadfe00ee9bb53f532d40c2c`.
-- Full artifact build and regression matrix (xpcshell, browser-chrome + a11y, G3, G4, scoped Live G5, MCP sidecar, Wayland GUI/shortcuts/Focus Clock/Aurora Wave, first-paint, lazy-loading 1/50/200/260) passed on the reconstructed build.
+- Source parity verified (`469,325/469,326` unrelated tracked files bit-for-bit identical to `3425aae93da16b70aadfe00ee9bb53f532d40c2c`, with only `browser_zoar_chrome.js` as the documented corrective delta; `16/16` binary assets and `12/12` manifests/licenses exact match).
+- Full regression gate passed: Artifact build (`0` warnings), xpcshell (`17/17`), MCP sidecar (`20/20`), G4 (`880/880`), G3 (`11/11`), Scoped Live G5 (`5A–5J`), Live Wayland GUI/shortcuts/Focus Clock/PipeWire audio/overlays, pending-tab benchmarks (`1/50/200/260` + eager), and 3× interleaved paired 1-tab memory comparison.
 
-## 2. Recommended Safe Migration Strategy (Zero History Loss)
+## Rollback Plan
 
-1. **Preserve the Full Fork Permanently as an Archive:**
-   - Do NOT force-push, rewrite, or delete the existing full Firefox fork history (`HuntNugie/zoar-browser`).
-   - Either:
-     - **Option A (Safest / Recommended):** Keep `HuntNugie/zoar-browser` archived/renamed (e.g., `zoar-browser-esr153-fork-archive`) with all M0–M5 milestone branches intact, and publish the clean product repo as the canonical `HuntNugie/zoar-browser` (or create a fresh canonical product repo `HuntNugie/zoar` while keeping `zoar-browser` as the historical fork archive).
-     - **Option B (Same Repo, Preserved Archive Branch):** Tag the accepted fork HEAD (`archive/m0-m5-full-fork-3425aae93d`) and keep all `feature/m*` branches intact while introducing a new orphan `main` branch containing the clean product repository (note: GitHub repository disk size remains ~1.1 GiB while legacy objects stay reachable via archive branches/tags, whereas Option A makes the active GitHub clone `< 3 MiB` immediately).
-2. **Final Security & License Audit Before Push:**
-   - Audit every commit in the new product repo for zero secrets, profiles, logs, or vendored upstream blobs.
-   - Confirm `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md`, `LICENSE-lucide`, `LICENSE-feather`, and `PROVENANCE.md` are present.
-3. **Enter M6-01 Only After Approval:**
-   - Once the Product Owner approves Option A or Option B and completes the switch, start M6-01 branding/packaging work directly on the clean product repository.
+Because the full reference fork and every M0–M5 milestone branch remain permanently preserved both locally and in `HuntNugie/zoar-browser-esr153-fork-archive` (plus verified local Git bundle):
 
-## 3. Rollback Plan
-
-- Because the full reference fork (`zoar-browser` at `3425aae93da16b70aadfe00ee9bb53f532d40c2c`) and every milestone branch (`M0`–`M5`) remain completely untouched locally and on archive refs:
-  - Rolling back requires **zero history recovery** — simply resume building directly in `~/Documents/Zoar/zoar-browser` on branch `feature/post-m5-06-soft-aurora-wave` (`3425aae93da16b70aadfe00ee9bb53f532d40c2c`).
-  - Under Option A, switching the canonical repository pointer back or un-archiving the full fork restores the pre-migration state in minutes with zero data loss.
+1. **Local Immediate Rollback:** Resume building directly in the preserved local full fork at `feature/post-m5-06-soft-aurora-wave` (`3425aae93da16b70aadfe00ee9bb53f532d40c2c`).
+2. **Remote GitHub Rollback (if ever required):**
+   - Un-archive `HuntNugie/zoar-browser-esr153-fork-archive`.
+   - Rename `HuntNugie/zoar-browser` to a temporary name (e.g. `zoar-browser-product-hold`) without deleting it.
+   - Rename `HuntNugie/zoar-browser-esr153-fork-archive` back to `HuntNugie/zoar-browser`.
+   - Zero commits, tags, or branches are lost at any step.

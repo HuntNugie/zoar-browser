@@ -1,5 +1,8 @@
 # Zoar Browser — Developer Setup & Build Guide
 
+- **Canonical Repository:** `https://github.com/HuntNugie/zoar-browser`
+- **Historical M0–M5 Full-Fork Archive:** `https://github.com/HuntNugie/zoar-browser-esr153-fork-archive`
+
 ## Prerequisites (Linux x86-64 Artifact Build)
 
 - Git `>= 2.35`
@@ -51,7 +54,7 @@ export MOZBUILD_STATE_PATH="${MOZBUILD_STATE_PATH:-$HOME/.mozbuild}"
 # Zoar browser-chrome + accessibility tests
 ./mach mochitest --headless --enable-a11y-checks browser/components/zoar/test/browser/
 
-# MCP sidecar unit + stdio integration tests (from product repo)
-cd ../../zoar-product-spike/mcp-server
+# MCP sidecar unit + stdio integration tests (from canonical product repo)
+cd ../../zoar-browser/mcp-server
 npm ci && npm test
 ```
