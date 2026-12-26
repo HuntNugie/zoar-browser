@@ -235,22 +235,49 @@ add_task(async function test_window_isolation_and_partial_failure() {
   const healthy = await openChromeWindow();
   await TestUtils.waitForCondition(() => mounted(healthy));
   const load = ZoarChromeController.prototype.loadStyleSheet;
+  const loadedUris = [];
+  let injectedFailure = false;
   const inject = sinon
     .stub(ZoarChromeController.prototype, "loadStyleSheet")
     .callsFake(function (uri) {
+      loadedUris.push(uri);
       load.call(this, uri);
       if (uri.endsWith("/chrome.css")) {
+        injectedFailure = true;
         throw new Error("Injected partial Zoar chrome mount failure");
       }
     });
   let failed;
   try {
     failed = await openChromeWindow();
-    await TestUtils.waitForCondition(() => inject.callCount === 2);
+    await TestUtils.waitForCondition(() => injectedFailure);
   } finally {
     inject.restore();
   }
+  Assert.ok(
+    loadedUris.length >= 2,
+    "Partial failure occurred after at least one Zoar stylesheet was loaded"
+  );
+  Assert.ok(
+    loadedUris.at(-1).endsWith("/chrome.css"),
+    "Mount aborted immediately at the failing chrome.css stylesheet without loading later sheets"
+  );
   assertSheetsRemoved(failed);
+  Assert.equal(
+    failed.document.getElementById("zoar-flex-island-surface"),
+    null,
+    "Early-chrome Flex Island surface was rolled back on partial mount failure"
+  );
+  Assert.equal(
+    failed.document.getElementById("zoar-atlas-button"),
+    null,
+    "Early-chrome Tab Atlas button was rolled back on partial mount failure"
+  );
+  Assert.equal(
+    failed.document.getElementById("zoar-aurora-wave"),
+    null,
+    "Soft Aurora Wave layer was not left behind on partial mount failure"
+  );
   Assert.ok(mounted(healthy));
   Assert.ok(ZoarWindow.getTabRegistry(failed));
   const engine = ZoarWindow.getCommands(failed);

@@ -57,12 +57,14 @@ def main():
     parser.add_argument("--engine-dir", required=True, help="Path to reconstructed engine directory")
     parser.add_argument("--reference-repo", required=True, help="Path to accepted reference full fork repository")
     parser.add_argument("--reference-commit", default=None, help="Reference commit SHA (defaults to engine/manifest.json)")
+    parser.add_argument("--allowed-delta", action="append", default=[], help="Expected modified/added file paths allowed to differ from reference commit")
     parser.add_argument("--output", default=None, help="Optional path to write JSON parity report")
     args = parser.parse_args()
 
     manifest = json.loads((PRODUCT_ROOT / "engine" / "manifest.json").read_text(encoding="utf-8"))
     ref_commit = args.reference_commit or manifest["referenceBaseline"]["commit"]
     upstream_commit = manifest["engine"]["upstreamCommit"]
+    allowed_delta = set(args.allowed_delta)
 
     engine_dir = pathlib.Path(args.engine_dir).resolve()
     ref_repo = pathlib.Path(args.reference_repo).resolve()
@@ -81,15 +83,30 @@ def main():
         git(engine_dir, "add", "-A", env=env)
         recon_tree = git(engine_dir, "write-tree", env=env).strip()
         recon_file_count = len(git(engine_dir, "ls-files", env=env).splitlines())
+        recon_entries = {
+            parts[1]: parts[0]
+            for line in git(engine_dir, "ls-tree", "-r", recon_tree, env=env).splitlines()
+            for parts in [line.split("\t", 1)]
+        }
 
     ref_tree = git(ref_repo, "rev-parse", f"{ref_commit}^{{tree}}").strip()
-    ref_file_count = len(git(ref_repo, "ls-tree", "-r", "--name-only", ref_commit).splitlines())
+    ref_entries = {
+        parts[1]: parts[0]
+        for line in git(ref_repo, "ls-tree", "-r", ref_commit).splitlines()
+        for parts in [line.split("\t", 1)]
+    }
+    ref_file_count = len(ref_entries)
 
     tree_match = recon_tree == ref_tree
+    all_paths = set(ref_entries.keys()) | set(recon_entries.keys())
+    all_tree_diffs = sorted(p for p in all_paths if ref_entries.get(p) != recon_entries.get(p))
+    unexpected_tree_diffs = [p for p in all_tree_diffs if p not in allowed_delta]
+    expected_tree_diffs = [p for p in all_tree_diffs if p in allowed_delta]
 
     # 3. Independently verify every delta file (content SHA-256, mode, symlink check)
     delta_lines = git(ref_repo, "diff", "--name-status", "-M0", f"{upstream_commit}..{ref_commit}").splitlines()
     mismatches = []
+    expected_delta_details = []
     binary_checks = []
     manifest_and_license_checks = []
 
@@ -128,13 +145,18 @@ def main():
         ref_sha = sha256_bytes(ref_blob)
         recon_sha = sha256_bytes(recon_bytes)
         if ref_sha != recon_sha or ref_mode != recon_mode:
-            mismatches.append({
+            entry = {
                 "path": rel_path,
                 "refSha256": ref_sha,
                 "reconSha256": recon_sha,
                 "refMode": ref_mode,
                 "reconMode": recon_mode,
-            })
+                "expectedDelta": rel_path in allowed_delta,
+            }
+            if rel_path not in allowed_delta:
+                mismatches.append(entry)
+            else:
+                expected_delta_details.append(entry)
 
         if rel_path.endswith((".png", ".ogg", ".ico", ".icns", ".webp")):
             binary_checks.append({
@@ -152,8 +174,9 @@ def main():
                 "match": ref_sha == recon_sha and ref_mode == recon_mode,
             })
 
+    parity_ok = (len(unexpected_tree_diffs) == 0) and (len(mismatches) == 0)
     report = {
-        "status": "PASS" if (tree_match and not mismatches) else "FAIL",
+        "status": "PASS" if parity_ok else "FAIL",
         "pinnedUpstreamCommit": upstream_commit,
         "reconstructedBaseHead": recon_head,
         "referenceCommit": ref_commit,
@@ -162,6 +185,10 @@ def main():
         "exactRootTreeMatch": tree_match,
         "referenceTrackedFileCount": ref_file_count,
         "reconstructedTrackedFileCount": recon_file_count,
+        "unrelatedFilesIdenticalCount": len(all_paths) - len(all_tree_diffs),
+        "expectedDeltaPaths": expected_tree_diffs,
+        "expectedDeltaDetails": expected_delta_details,
+        "unexpectedTreeDiffs": unexpected_tree_diffs,
         "deltaFilesVerified": len(delta_lines),
         "mismatches": mismatches,
         "binaryAssetsVerified": len(binary_checks),
