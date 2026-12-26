@@ -3,6 +3,9 @@ set -euo pipefail
 
 # Zoar Browser — Reproducible Artifact Build Script
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PRODUCT_ROOT="$(dirname "$SCRIPT_DIR")"
+
 WORK_DIR=""
 MOZBUILD_STATE="${MOZBUILD_STATE_PATH:-$HOME/.mozbuild}"
 BUILD_MCP="0"
@@ -58,8 +61,6 @@ if [[ -d "$OBJDIR/dist/bin/browser" ]]; then
 fi
 
 if [[ "$BUILD_MCP" == "1" ]]; then
-  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  PRODUCT_ROOT="$(dirname "$SCRIPT_DIR")"
   echo "[build] Building MCP sidecar in $PRODUCT_ROOT/mcp-server..."
   cd "$PRODUCT_ROOT/mcp-server"
   npm ci
