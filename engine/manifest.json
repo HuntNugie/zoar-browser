@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "product": "Zoar Browser",
+  "tagline": "Pure Focus",
+  "engine": {
+    "name": "firefox-esr",
+    "version": "153.9.0",
+    "upstreamRepo": "https://github.com/mozilla-firefox/firefox.git",
+    "upstreamTag": "FIREFOX_153_9_0esr_RELEASE",
+    "upstreamCommit": "ddb95fa1bb32e33d7ed8c6b615d83b0fb18eadd1",
+    "artifactRevision": "ddb95fa1bb32e33d7ed8c6b615d83b0fb18eadd1"
+  },
+  "referenceBaseline": {
+    "branch": "feature/post-m5-06-soft-aurora-wave",
+    "commit": "3425aae93da16b70aadfe00ee9bb53f532d40c2c"
+  },
+  "toolchain": {
+    "buildMode": "artifact",
+    "platform": "linux-x86_64",
+    "pythonMin": "3.10",
+    "nodeMin": "20.19.0",
+    "gitMin": "2.35"
+  },
+  "overlays": [
+    {
+      "source": "src",
+      "destination": ".",
+      "description": "Zoar native browser component (browser/components/zoar) and Fluent locale (browser/locales/en-US/browser/zoar.ftl)"
+    },
+    {
+      "source": "branding/unofficial",
+      "destination": "browser/branding/unofficial",
+      "description": "Zoar Hidden Path SVG/PNG branding assets, chrome manifest, and brand strings"
+    },
+    {
+      "source": "mcp-server",
+      "destination": "mcp-server",
+      "exclude": ["node_modules", "dist"],
+      "description": "Zoar MCP stdio sidecar (P0 read-only metadata, default-off)"
+    }
+  ],
+  "patches": {
+    "directory": "patches",
+    "seriesFile": "patches/series",
+    "entries": [
+      {
+        "file": "0001-build-and-packaging.patch",
+        "sha256": "3058586df7c2fceaccb85c2b4227e6e1c868331b03e7ec2a19370ec6d112c4ea",
+        "description": "Register browser/components/zoar in moz.build and package ZoarComponents.manifest"
+      },
+      {
+        "file": "0002-browser-core-integration.patch",
+        "sha256": "bea0d1f330ad56fcd4139846484f8e28a3d38d92a531b6bef151ce5002e6c9b7",
+        "description": "Integrate Zoar lifecycle hooks with SessionStore, tabbrowser, fullscreen/pointerlock, and page actions"
+      },
+      {
+        "file": "0003-preferences-integration.patch",
+        "sha256": "936140a90f6f9745ffdfff3bf71d4e9de209195a11f32d0d6621991ebcf6a694",
+        "description": "Integrate Zoar Settings entry points with native Firefox preferences"
+      },
+      {
+        "file": "0004-locales-and-product-strings.patch",
+        "sha256": "103278aa815adc9a61ba231a0c41da604d8ab8dd2083f669394699e5054b5043",
+        "description": "Apply Zoar product strings across browser and toolkit Fluent locales"
+      },
+      {
+        "file": "0005-visual-identity-themes-and-illustrations.patch",
+        "sha256": "59d05401b9845055c119a47c83ebc2d14fea74e58232344122ce7f0d20a47789",
+        "description": "Apply Zoar visual identity across newtab, Private Browsing, content-area, info-pages, and shared illustrations"
+      },
+      {
+        "file": "0006-places-default-bookmark-tests.patch",
+        "sha256": "48b673bb23e2d1f33d7e45b48b6b21c73851eb0c58a950a19d6867d8b40c2014",
+        "description": "Align upstream Places default-bookmark unit test expectations with Zoar branding"
+      }
+    ]
+  }
+}

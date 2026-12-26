@@ -1,0 +1,13 @@
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 248 80" width="248" height="80" fill="context-fill #2B2238">
+  <!-- Z -->
+  <path d="M12 16H64V26.5L28.5 54.5H65V65H11V54.5L46.5 26.5H12V16Z"/>
+  <!-- o -->
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M101 26C86.6 26 76 35.8 76 46C76 56.2 86.6 66 101 66C115.4 66 126 56.2 126 46C126 35.8 115.4 26 101 26ZM101 36C93.2 36 87.5 40.3 87.5 46C87.5 51.7 93.2 56 101 56C108.8 56 114.5 51.7 114.5 46C114.5 40.3 108.8 36 101 36Z"/>
+  <!-- a -->
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M161 26C149.2 26 140.5 31.2 137.8 39.2H149.6C151.1 35.9 155 34.4 160.2 34.4C166.8 34.4 170.5 37.3 170.5 42V43.4H156.5C143.6 43.4 135.8 48.2 135.8 55.4C135.8 61.9 142 66 152.5 66C160.5 66 167 63.3 170.6 58.6V65H182V42.4C182 31.6 174 26 161 26ZM170.5 50.8C170.5 55.2 164.8 58 156.5 58C150.4 58 147.2 56.4 147.2 54C147.2 51.2 150.8 49.6 158 49.6H170.5V50.8Z"/>
+  <!-- r -->
+  <path d="M196 27H207.2V34.8C210 29 215.8 26 223.8 26H228V36.8H222.5C212.5 36.8 207.5 41.2 207.5 49.8V65H196V27Z"/>
+</svg>

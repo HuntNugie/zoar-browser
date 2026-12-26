@@ -1,0 +1,103 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+:where([data-zoar-chrome], [data-zoar-private-chrome], [data-zoar-atlas], [data-zoar-command-results], [data-zoar-dock], [data-zoar-radial], [data-zoar-settings], [data-zoar-clock-popup], [data-zoar-clock-toast]) {
+  --zoar-color-primary: #bfa7f7;
+  --zoar-color-lavender: #dcceff;
+  --zoar-color-chrome: #f6f1ff;
+  --zoar-color-surface: #fff;
+  --zoar-color-light: #fdfbff;
+  --zoar-color-accent: #7354b1;
+  --zoar-color-dark: #2e2440;
+  --zoar-color-ink: #2b2238;
+  --zoar-color-muted: #6f6680;
+  --zoar-color-border: #e7ddf7;
+  --zoar-color-danger: #a84138;
+  --zoar-color-amber: #9b7238;
+
+  --zoar-space-unit: 4px;
+  --zoar-space-small: calc(2 * var(--zoar-space-unit));
+  --zoar-space-medium: calc(3 * var(--zoar-space-unit));
+  --zoar-space-large: calc(4 * var(--zoar-space-unit));
+  --zoar-radius-small: var(--zoar-space-small);
+  --zoar-radius-surface: var(--zoar-space-large);
+  --zoar-radius-pill: 999px;
+  --zoar-font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --zoar-font-size-label: 0.8125rem;
+  --zoar-font-size-body: 0.875rem;
+  --zoar-font-weight-label: 600;
+  --zoar-line-height: 1.5;
+  --zoar-elevation-surface: 0 4px 16px color-mix(in srgb, var(--zoar-color-dark) 14%, transparent);
+  --zoar-focus-color: light-dark(var(--zoar-color-accent), var(--zoar-color-primary));
+  --zoar-focus-width: 2px;
+  --zoar-focus-offset: 2px;
+  --zoar-motion-quick: 120ms;
+  --zoar-motion-standard: 240ms;
+  --zoar-layout-gutter: var(--zoar-space-large);
+  --zoar-layout-control-size: calc(8 * var(--zoar-space-unit));
+  --zoar-chrome-accent-size: 2px;
+  --zoar-chrome-accent: light-dark(var(--zoar-color-primary), var(--zoar-color-accent));
+  --zoar-chrome-toolbox: light-dark(var(--zoar-color-lavender), var(--zoar-color-dark));
+  --zoar-chrome-toolbar: light-dark(var(--zoar-color-chrome), color-mix(in srgb, var(--zoar-color-dark) 70%, var(--zoar-color-ink)));
+  --zoar-chrome-divider: light-dark(var(--zoar-color-border), var(--zoar-color-accent));
+  --zoar-private-toolbox: #151021;
+  --zoar-private-toolbar: #1e172e;
+  --zoar-private-surface: #2a213f;
+  --zoar-private-ink: #fdfbff;
+  --zoar-private-muted: #c9bce4;
+  --zoar-private-border: #4a3c6b;
+  --zoar-flex-island-surface: #0b0b0d;
+  --zoar-flex-island-ink: #fdfbff;
+  --zoar-flex-island-border: #756b81;
+  --zoar-atlas-surface: light-dark(#f8f3ff, #211b2c);
+  --zoar-atlas-card: light-dark(#fffdff, #2d253b);
+  --zoar-atlas-ink: light-dark(#1e162a, #fdfbff);
+  --zoar-atlas-muted: light-dark(#4e4360, #dbd0eb);
+  --zoar-atlas-border: light-dark(#d5c5ea, #75688c);
+  --zoar-flyout-background: light-dark(
+    color-mix(in srgb, var(--zoar-atlas-surface) 86%, transparent),
+    color-mix(in srgb, var(--zoar-atlas-surface) 88%, transparent)
+  );
+  --zoar-flyout-highlight: light-dark(#ffffffc2, #d4bcff30);
+  --zoar-flyout-sheen: light-dark(
+    linear-gradient(155deg, color-mix(in srgb, var(--zoar-color-primary) 16%, transparent), transparent 58%),
+    linear-gradient(155deg, color-mix(in srgb, var(--zoar-color-primary) 14%, transparent), transparent 58%)
+  );
+  --zoar-flyout-border: light-dark(#ffffffcc, #cbb6f542);
+  --zoar-flyout-outer-ring: light-dark(#2416341c, #08040f73);
+  --zoar-flyout-radius: 24px;
+  --zoar-flyout-backdrop: blur(22px) saturate(1.4);
+  --zoar-flyout-shadow:
+    inset 0 1px 0 var(--zoar-flyout-highlight),
+    inset 0 0 0 1px var(--zoar-flyout-border),
+    0 0 0 1px var(--zoar-flyout-outer-ring),
+    0 12px 32px #1b102d26,
+    0 26px 58px #160c2624;
+
+  @supports not (backdrop-filter: blur(1px)) {
+    --zoar-flyout-background: light-dark(
+      color-mix(in srgb, var(--zoar-atlas-surface) 92%, transparent),
+      color-mix(in srgb, var(--zoar-atlas-surface) 93%, transparent)
+    );
+  }
+
+  @media (max-width: 700px) {
+    --zoar-layout-gutter: var(--zoar-space-small);
+    --zoar-chrome-accent-size: 1px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    --zoar-motion-quick: 0ms;
+    --zoar-motion-standard: 0ms;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    --zoar-flyout-background: var(--zoar-atlas-surface);
+    --zoar-flyout-backdrop: none;
+  }
+
+  @media (forced-colors: active) {
+    --zoar-focus-color: Highlight;
+  }
+}

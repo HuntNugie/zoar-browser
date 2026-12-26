@@ -1,0 +1,293 @@
+diff --git a/browser/base/content/browser-fullScreenAndPointerLock.js b/browser/base/content/browser-fullScreenAndPointerLock.js
+index d0d3b6fc57..32f92fb277 100644
+--- a/browser/base/content/browser-fullScreenAndPointerLock.js
++++ b/browser/base/content/browser-fullScreenAndPointerLock.js
+@@ -329,6 +329,7 @@ var PointerLock = {
+   exited() {
+     this._isActive = false;
+     PointerlockFsWarning.close("pointerlock-warning");
++    window.dispatchEvent(new Event("MozPointerLockExited"));
+   },
+ };
+ 
+diff --git a/browser/base/content/browser-pageActions.js b/browser/base/content/browser-pageActions.js
+index 00da33bc11..99579b032f 100644
+--- a/browser/base/content/browser-pageActions.js
++++ b/browser/base/content/browser-pageActions.js
+@@ -452,6 +452,12 @@ var BrowserPageActions = {
+       document.getElementById(this.mainButtonNode.id),
+       document.getElementById("identity-icon"),
+     ];
++    if (
++      action?.id === "bookmark" &&
++      gNavToolbox.hasAttribute("data-zoar-tab-strip-hidden")
++    ) {
++      potentialAnchorNodes.push(document.getElementById("urlbar-container"));
++    }
+     for (let node of potentialAnchorNodes) {
+       if (node && !node.hidden) {
+         let bounds = window.windowUtils.getBoundsWithoutFlushing(node);
+diff --git a/browser/components/sessionstore/SessionStore.sys.mjs b/browser/components/sessionstore/SessionStore.sys.mjs
+index d5bcc17b2b..a7207530d5 100644
+--- a/browser/components/sessionstore/SessionStore.sys.mjs
++++ b/browser/components/sessionstore/SessionStore.sys.mjs
+@@ -9,6 +9,7 @@ const PERSIST_SESSIONS = Services.prefs.getBoolPref(
+   "browser.sessionstore.persist_closed_tabs_between_sessions"
+ );
+ const TAB_CUSTOM_VALUES = new WeakMap();
++const TAB_STATE_COPIES = new WeakMap();
+ const TAB_LAZY_STATES = new WeakMap();
+ const TAB_STATE_NEEDS_RESTORE = 1;
+ const TAB_STATE_RESTORING = 2;
+@@ -671,6 +672,10 @@ export var SessionStore = {
+     return SessionStoreInternal.getCustomTabValue(aTab, aKey);
+   },
+ 
++  getCustomTabValueStatus(aTab) {
++    return SessionStoreInternal.getCustomTabValueStatus(aTab);
++  },
++
+   setCustomTabValue(aTab, aKey, aStringValue) {
+     SessionStoreInternal.setCustomTabValue(aTab, aKey, aStringValue);
+   },
+@@ -1955,9 +1960,6 @@ var SessionStoreInternal = {
+     switch (aEvent.type) {
+       case "TabOpen":
+         this.onTabAdd(win);
+-        if (aEvent.detail.adoptedTab) {
+-          this.moveCustomTabValue(aEvent.detail.adoptedTab, target);
+-        }
+         break;
+       case "TabBrowserInserted":
+         this.onTabBrowserInserted(win, target);
+@@ -1966,11 +1968,15 @@ var SessionStoreInternal = {
+         // `adoptedBy` will be set if the tab was closed because it is being
+         // moved to a new window.
+         if (aEvent.detail.adoptedBy) {
++          const copyPending = TAB_STATE_COPIES.get(target)?.pending;
++          // An adoption announced by TabOpen can still fail before this point.
+           this.moveCustomTabValue(target, aEvent.detail.adoptedBy);
+-          this.onMoveToNewWindow(
+-            target.linkedBrowser,
+-            aEvent.detail.adoptedBy.linkedBrowser
+-          );
++          if (!copyPending) {
++            this.onMoveToNewWindow(
++              target.linkedBrowser,
++              aEvent.detail.adoptedBy.linkedBrowser
++            );
++          }
+         } else if (!aEvent.detail.skipSessionStore) {
+           // `skipSessionStore` is set by tab close callers to indicate that we
+           // shouldn't record the closed tab.
+@@ -3186,39 +3192,32 @@ var SessionStoreInternal = {
+       }
+       return aEntry.children && aEntry.children.some(containsDomain, this);
+     }
+-    // remove all closed tabs containing a reference to the given domain
+-    for (let ix in this._windows) {
++    const removeMatchingClosedTabs = winData => {
+       let closedTabsLists = [
+-        this._windows[ix]._closedTabs,
+-        ...this._windows[ix].closedGroups.map(g => g.tabs),
++        winData._closedTabs,
++        ...winData.closedGroups.map(g => g.tabs),
+       ];
+-
+       for (let closedTabs of closedTabsLists) {
+         for (let i = closedTabs.length - 1; i >= 0; i--) {
+           if (closedTabs[i].state.entries.some(containsDomain, this)) {
+-            closedTabs.splice(i, 1);
+-            this._closedObjectsChanged = true;
++            // Also discard pending final updates so the tab cannot reappear.
++            this.removeClosedTabData(winData, closedTabs, i);
+           }
+         }
+       }
++    };
++
++    for (let ix in this._windows) {
++      removeMatchingClosedTabs(this._windows[ix]);
+     }
+     // remove all open & closed tabs containing a reference to the given
+     // domain in closed windows
+     for (let ix = this._closedWindows.length - 1; ix >= 0; ix--) {
+-      let closedTabsLists = [
+-        this._closedWindows[ix]._closedTabs,
+-        ...this._closedWindows[ix].closedGroups.map(g => g.tabs),
+-      ];
+-      let openTabs = this._closedWindows[ix].tabs;
++      const winData = this._closedWindows[ix];
++      removeMatchingClosedTabs(winData);
++      let openTabs = winData.tabs;
+       let openTabCount = openTabs.length;
+ 
+-      for (let closedTabs of closedTabsLists) {
+-        for (let i = closedTabs.length - 1; i >= 0; i--) {
+-          if (closedTabs[i].state.entries.some(containsDomain, this)) {
+-            closedTabs.splice(i, 1);
+-          }
+-        }
+-      }
+       for (let j = openTabs.length - 1; j >= 0; j--) {
+         if (openTabs[j].entries.some(containsDomain, this)) {
+           openTabs.splice(j, 1);
+@@ -4208,6 +4207,9 @@ var SessionStoreInternal = {
+       tabGroup: aTab.group,
+     };
+     let newTab = aWindow.gBrowser.addTrustedTab(null, tabOptions);
++    const copyToken = Object.freeze({});
++    const copy = { copyToken, target: new WeakRef(newTab), pending: true };
++    TAB_STATE_COPIES.set(newTab, copy);
+ 
+     // Start the throbber to pretend we're doing something while actually
+     // waiting for data from the frame script. This throbber is disabled
+@@ -4228,12 +4230,17 @@ var SessionStoreInternal = {
+     // Flush to get the latest tab state to duplicate.
+     let browser = aTab.linkedBrowser;
+     lazy.TabStateFlusher.flush(browser).then(() => {
+-      // The new tab might have been closed in the meantime.
+-      if (newTab.closing || !newTab.linkedBrowser) {
++      // A confirmed adoption can replace the original duplicate before flush.
++      const target = copy.target.deref();
++      if (
++        !target?.isConnected ||
++        target.closing ||
++        TAB_STATE_COPIES.get(target) !== copy
++      ) {
+         return;
+       }
+ 
+-      let window = newTab.documentGlobal;
++      let window = target.documentGlobal;
+ 
+       // The tab or its window might be gone.
+       if (!window || !window.__SSi || window.closed) {
+@@ -4254,12 +4261,12 @@ var SessionStoreInternal = {
+       tabState.pinned = false;
+ 
+       if (inBackground === false) {
+-        aWindow.gBrowser.selectedTab = newTab;
++        window.gBrowser.selectedTab = target;
+       }
+ 
+-      // Restore the state into the new tab.
+-      this.restoreTab(newTab, tabState, {
++      this.restoreTab(target, tabState, {
+         restoreImmediately: aRestoreImmediately,
++        copyToken,
+       });
+     });
+ 
+@@ -5038,6 +5045,22 @@ var SessionStoreInternal = {
+     return (TAB_CUSTOM_VALUES.get(aTab) || {})[aKey] || "";
+   },
+ 
++  // A null result means a native restore can still replace custom values.
++  getCustomTabValueStatus(aTab) {
++    const window = aTab.documentGlobal;
++    const copy = TAB_STATE_COPIES.get(aTab);
++    if (
++      !window?.__SSi ||
++      !this._windows[window.__SSi] ||
++      !this._isWindowLoaded(window) ||
++      this._windowBusyStates.get(window) > 0 ||
++      copy?.pending
++    ) {
++      return null;
++    }
++    return { copyToken: copy?.copyToken ?? null };
++  },
++
+   setCustomTabValue(aTab, aKey, aStringValue) {
+     if (typeof aStringValue != "string") {
+       throw new TypeError("setCustomTabValue only accepts string values");
+@@ -5070,6 +5093,14 @@ var SessionStoreInternal = {
+       // of moveCustomTabValue already call saveStateDelayed for both windows
+       // as needed, from onTabAdd and onTabRemove.
+     }
++    const copy = TAB_STATE_COPIES.get(aFromTab);
++    if (copy) {
++      if (copy.pending) {
++        copy.target = new WeakRef(aToTab);
++      }
++      TAB_STATE_COPIES.set(aToTab, copy);
++    }
++    TAB_STATE_COPIES.delete(aFromTab);
+   },
+ 
+   /**
+@@ -6512,6 +6543,10 @@ var SessionStoreInternal = {
+       return;
+     }
+ 
++    if (TAB_STATE_COPIES.get(tab)?.pending && !options.copyToken) {
++      TAB_STATE_COPIES.delete(tab);
++    }
++
+     let loadArguments = options.loadArguments;
+     let window = tab.documentGlobal;
+     let tabbrowser = window.gBrowser;
+@@ -6701,6 +6736,9 @@ var SessionStoreInternal = {
+     // while we wait for the messages to be processed.
+     this.updateTabLabelAndIcon(tab, tabData);
+ 
++    if (options.copyToken) {
++      TAB_STATE_COPIES.set(tab, { pending: false, copyToken: options.copyToken });
++    }
+     // Decrease the busy state counter after we're done.
+     this._setWindowStateReady(window);
+   },
+diff --git a/browser/components/tabbrowser/content/tabbrowser.js b/browser/components/tabbrowser/content/tabbrowser.js
+index c42b1a1a8d..13472c48ee 100644
+--- a/browser/components/tabbrowser/content/tabbrowser.js
++++ b/browser/components/tabbrowser/content/tabbrowser.js
+@@ -10111,6 +10111,14 @@ var StatusPanel = {
+ 
+ var TabBarVisibility = {
+   _initialUpdateDone: false,
++  _zoarStripHidden: false,
++
++  setZoarStripHidden(hidden) {
++    if (hidden !== this._zoarStripHidden) {
++      this._zoarStripHidden = hidden;
++      this.update(true);
++    }
++  },
+ 
+   update(force = false) {
+     let isPopup = !window.toolbar.visible;
+@@ -10127,8 +10135,11 @@ var TabBarVisibility = {
+ 
+     // To prevent tabs being lost, hiding the tabs toolbar should only work
+     // when only a single tab is visible or tabs are displayed elsewhere.
+-    let hideTabsToolbar =
++    let hideNativeTabsToolbar =
+       (isSingleTabWindow && hasSingleTab) || hasVerticalTabs;
++    let hideZoarTabsToolbar =
++      this._zoarStripHidden && !isSingleTabWindow && !hasVerticalTabs;
++    let hideTabsToolbar = hideNativeTabsToolbar || hideZoarTabsToolbar;
+ 
+     // We only want a non-customized titlebar for popups. It should not be the
+     // case, but if a popup window contains more than one tab we re-enable
+@@ -10141,6 +10152,7 @@ var TabBarVisibility = {
+     let navbar = document.getElementById("nav-bar");
+ 
+     gNavToolbox.toggleAttribute("tabs-hidden", hideTabsToolbar);
++    gNavToolbox.toggleAttribute("data-zoar-tab-strip-hidden", hideZoarTabsToolbar);
+     // Should the nav-bar look and function like a titlebar?
+     navbar.classList.toggle(
+       "browser-titlebar",
+@@ -10163,10 +10175,10 @@ var TabBarVisibility = {
+     // Stylize close menu items based on tab visibility. When a window will only
+     // ever have a single tab, only show the option to close the tab, and
+     // simplify the text since we don't need to disambiguate from closing the window.
+-    document.getElementById("menu_closeWindow").hidden = hideTabsToolbar;
++    document.getElementById("menu_closeWindow").hidden = hideNativeTabsToolbar;
+     document.l10n.setAttributes(
+       document.getElementById("menu_close"),
+-      hideTabsToolbar
++      hideNativeTabsToolbar
+         ? "tabbrowser-menuitem-close"
+         : "tabbrowser-menuitem-close-tab"
+     );

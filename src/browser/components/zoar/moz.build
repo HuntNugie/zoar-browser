@@ -1,0 +1,83 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+MOZ_SRC_FILES += [
+    "adapters/firefox/FirefoxSessionAdapter.sys.mjs",
+    "adapters/firefox/FirefoxTabAdapter.sys.mjs",
+    "adapters/firefox/FirefoxTabUnload.sys.mjs",
+    "clock/FocusClockAudio.sys.mjs",
+    "clock/FocusClockModel.sys.mjs",
+    "clock/FocusClockService.sys.mjs",
+    "commands/WorkspaceCommands.sys.mjs",
+    "commands/ZoarCommands.sys.mjs",
+    "mcp/CapabilityPolicy.sys.mjs",
+    "mcp/ConnectionRegistry.sys.mjs",
+    "mcp/CredentialService.sys.mjs",
+    "mcp/IpcFraming.sys.mjs",
+    "mcp/LocalTransport.sys.mjs",
+    "mcp/McpAuditLog.sys.mjs",
+    "mcp/MetadataGrantService.sys.mjs",
+    "mcp/MetadataProjection.sys.mjs",
+    "mcp/PairingService.sys.mjs",
+    "mcp/PosixPathSafety.sys.mjs",
+    "mcp/ProfileEligibility.sys.mjs",
+    "mcp/ZoarMcpGateway.sys.mjs",
+    "mcp/ZoarPermissionGateway.sys.mjs",
+    "session/SessionReconciler.sys.mjs",
+    "session/TabIdentityManager.sys.mjs",
+    "session/TabMetadata.sys.mjs",
+    "tabs/TabRegistry.sys.mjs",
+    "tabs/TabSnapshot.sys.mjs",
+    "ui/chrome/AuroraWaveController.sys.mjs",
+    "ui/chrome/NativeOverlay.sys.mjs",
+    "ui/chrome/ZoarChromeController.sys.mjs",
+    "ui/chrome/ZoarEarlyChrome.sys.mjs",
+    "ui/chrome/ZoarTabStrip.sys.mjs",
+    "ui/clock/FocusClockController.sys.mjs",
+    "ui/clock/FocusClockPopupView.sys.mjs",
+    "ui/command-center/CommandCenterController.sys.mjs",
+    "ui/command-center/CommandCenterView.sys.mjs",
+    "ui/command-center/CommandSearch.sys.mjs",
+    "ui/mcp/PairingDialog.sys.mjs",
+    "ui/mcp/PermissionDialog.sys.mjs",
+    "ui/navigation/DynamicDockController.sys.mjs",
+    "ui/navigation/DynamicDockView.sys.mjs",
+    "ui/navigation/NavigationProjection.sys.mjs",
+    "ui/navigation/RadialSwitcherController.sys.mjs",
+    "ui/navigation/RadialSwitcherView.sys.mjs",
+    "ui/settings/FocusSettingsController.sys.mjs",
+    "ui/settings/FocusSettingsSearch.sys.mjs",
+    "ui/settings/ZoarSettingsPane.sys.mjs",
+    "ui/tab-atlas/TabAtlasController.sys.mjs",
+    "ui/tab-atlas/TabAtlasDrag.sys.mjs",
+    "ui/tab-atlas/TabAtlasEditing.sys.mjs",
+    "ui/tab-atlas/TabAtlasSpatial.sys.mjs",
+    "ui/tab-atlas/TabAtlasView.sys.mjs",
+    "workspaces/WorkspaceGraph.sys.mjs",
+    "workspaces/WorkspaceRepository.sys.mjs",
+    "workspaces/WorkspaceSchema.sys.mjs",
+    "ZoarAboutSettings.sys.mjs",
+    "ZoarFeatureFlags.sys.mjs",
+    "ZoarPreferences.sys.mjs",
+    "ZoarShortcuts.sys.mjs",
+    "ZoarStartup.sys.mjs",
+    "ZoarTheme.sys.mjs",
+    "ZoarWindow.sys.mjs",
+]
+
+JS_PREFERENCE_FILES += ["zoar.js"]
+
+EXTRA_COMPONENTS += ["ZoarComponents.manifest"]
+
+JAR_MANIFESTS += ["jar.mn"]
+
+BROWSER_CHROME_MANIFESTS += [
+    "test/browser/browser-chrome.toml",
+    "test/browser/browser-flex-island.toml",
+    "test/browser/browser-lifecycle.toml",
+    "test/browser/browser-unload.toml",
+    "test/browser/browser.toml",
+]
+
+XPCSHELL_TESTS_MANIFESTS += ["test/xpcshell/xpcshell.toml"]

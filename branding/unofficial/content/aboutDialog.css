@@ -1,0 +1,30 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+@media not ((prefers-contrast) and (prefers-color-scheme: light)) {
+  #aboutDialogContainer {
+    background-color: #171222;
+    color: #fdfbff;
+    color-scheme: dark;
+  }
+
+  #leftBox {
+    background-image: url("chrome://branding/content/zoar-hidden-path-white.svg");
+  }
+
+  #bottomBox {
+    background-color: #0b0b0d;
+    border-top: 1px solid #3c3152;
+  }
+}
+
+#rightBox {
+  background-size: auto 44px;
+  margin-inline: 30px;
+  padding-top: 64px;
+}
+
+#bottomBox {
+  padding: 15px 10px;
+}

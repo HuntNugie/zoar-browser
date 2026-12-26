@@ -1,0 +1,64 @@
+diff --git a/browser/components/preferences/preferences.js b/browser/components/preferences/preferences.js
+index c76a0647e1..e2730eb24f 100644
+--- a/browser/components/preferences/preferences.js
++++ b/browser/components/preferences/preferences.js
+@@ -556,6 +556,22 @@ function init_all() {
+     register_module("paneSync", gSyncPane);
+   }
+   register_module("paneSearchResults", gSearchResultsPane);
++  register_module("paneZoar", {
++    _controller: null,
++    init() {
++      if (this._controller) {
++        return;
++      }
++      const container = document.getElementById("zoarCategory");
++      if (!container) {
++        return;
++      }
++      const { mountZoarSettingsPane } = ChromeUtils.importESModule(
++        "moz-src:///browser/components/zoar/ui/settings/ZoarSettingsPane.sys.mjs"
++      );
++      this._controller = mountZoarSettingsPane(window, container);
++    },
++  });
+   for (let [id, config] of Object.entries(CONFIG_PANES)) {
+     if (!redesignEnabled && config.replaces) {
+       continue;
+diff --git a/browser/components/preferences/preferences.xhtml b/browser/components/preferences/preferences.xhtml
+index 1b8c381593..47c4253028 100644
+--- a/browser/components/preferences/preferences.xhtml
++++ b/browser/components/preferences/preferences.xhtml
+@@ -38,9 +38,12 @@
+   <link rel="stylesheet" href="chrome://browser/content/preferences/widgets/setting-group.css" />
+   <link rel="stylesheet" href="chrome://browser/content/preferences/widgets/setting-pane.css" />
+   <link rel="stylesheet" href="chrome://browser/content/preferences/widgets/setting-control.css" />
++  <link rel="stylesheet" href="chrome://browser/content/zoar/tokens.css" />
++  <link rel="stylesheet" href="chrome://browser/content/zoar/zoar-settings.css" />
+ 
+   <link rel="localization" href="branding/brand.ftl"/>
+   <link rel="localization" href="browser/browser.ftl"/>
++  <link rel="localization" href="browser/zoar.ftl"/>
+     <!-- Used by fontbuilder.js -->
+   <link rel="localization" href="browser/preferences/fonts.ftl"/>
+   <link rel="localization" href="browser/preferences/moreFromMozilla.ftl"/>
+@@ -197,6 +200,11 @@
+         iconsrc="chrome://browser/skin/preferences/mozilla-16.svg"
+         data-l10n-id="more-from-moz-title2">
+       </html:moz-page-nav-button>
++      <html:moz-page-nav-button id="category-zoar"
++        view="paneZoar"
++        iconsrc="chrome://browser/content/zoar/icons/atlas.svg"
++        data-l10n-id="zoar-settings-category-title">
++      </html:moz-page-nav-button>
+ 
+       <!-- Hidden sub-page entries (CSS display:none via .hidden-category).
+            These keep gotoPref() routing working for sub-pages that are
+@@ -248,6 +256,7 @@
+ #include privacy.inc.xhtml
+ #include sync.inc.xhtml
+ #include moreFromMozilla.inc.xhtml
++          <vbox id="zoarCategory" data-category="paneZoar" hidden="true"></vbox>
+         </vbox>
+       </vbox>
+     </vbox>

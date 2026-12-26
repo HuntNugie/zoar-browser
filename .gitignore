@@ -1,0 +1,22 @@
+# Generated engine working tree, build outputs, local caches, and runtime profiles
+# MUST always remain outside tracked product source.
+.work/
+engine/src/
+obj-*/
+.mozbuild/
+profiles/
+logs/
+*.log
+
+# MCP sidecar local dependencies and build output
+mcp-server/node_modules/
+mcp-server/dist/
+
+# Python / OS / IDE artifacts
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+*.swp
+.env
+.env.*

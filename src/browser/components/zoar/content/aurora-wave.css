@@ -1,0 +1,153 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/* Zoar Browser — Soft Aurora Wave toolbar background loading indicator */
+
+#zoar-aurora-wave {
+  display: none;
+}
+
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  :root:not([inFullscreen], [inDOMFullscreen], [customizing], [theme-image-in-toolbox])
+    #navigator-toolbox:is([data-zoar-chrome], [data-zoar-private-chrome])
+    > #nav-bar:has(> #zoar-flex-island-surface) {
+    position: relative;
+
+    > #zoar-aurora-wave {
+      --zoar-aurora-deep: light-dark(#9a6ce0, #b28ae8);
+      --zoar-aurora-mid: light-dark(#b28ae8, #c9a9ff);
+      --zoar-aurora-light: light-dark(#d7c0ff, #e4d3ff);
+      --zoar-aurora-glow-opacity: light-dark(0.56, 0.44);
+      --zoar-aurora-ribbon-opacity: light-dark(0.90, 0.80);
+
+      display: block;
+      position: absolute;
+      inset: 0;
+      z-index: -2;
+      pointer-events: none;
+      overflow: hidden;
+      contain: strict;
+      opacity: 0;
+      visibility: hidden;
+      transition:
+        opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0ms linear 420ms;
+    }
+
+    &[data-zoar-loading="true"] > #zoar-aurora-wave {
+      opacity: 1;
+      visibility: visible;
+      transition:
+        opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0ms linear 0ms;
+    }
+
+    > #zoar-aurora-wave[data-animating="true"] {
+      visibility: visible;
+    }
+
+    > #zoar-aurora-wave > .zoar-aurora-glow {
+      position: absolute;
+      inset: -4px 0;
+      pointer-events: none;
+      opacity: var(--zoar-aurora-glow-opacity);
+      background:
+        radial-gradient(
+          54% 140% at 50% 50%,
+          color-mix(in srgb, var(--zoar-aurora-mid) 46%, transparent) 0%,
+          color-mix(in srgb, var(--zoar-aurora-light) 28%, transparent) 44%,
+          transparent 82%
+        ),
+        linear-gradient(
+          90deg,
+          transparent 0%,
+          color-mix(in srgb, var(--zoar-aurora-deep) 24%, transparent) 22%,
+          color-mix(in srgb, var(--zoar-aurora-light) 36%, transparent) 50%,
+          color-mix(in srgb, var(--zoar-aurora-deep) 24%, transparent) 78%,
+          transparent 100%
+        );
+      animation: none;
+    }
+
+    > #zoar-aurora-wave > .zoar-aurora-ribbon {
+      position: absolute;
+      inset-block: -4px;
+      inset-inline-start: 0;
+      width: 200%;
+      height: calc(100% + 8px);
+      pointer-events: none;
+      background-repeat: no-repeat;
+      background-size: 100% 100%;
+      opacity: var(--zoar-aurora-ribbon-opacity);
+      transform: translate3d(0, 0, 0);
+      will-change: auto;
+      animation: none;
+    }
+
+    > #zoar-aurora-wave > .zoar-aurora-ribbon-primary {
+      background-image: url("chrome://browser/content/zoar/assets/aurora-ribbon-primary.svg");
+    }
+
+    > #zoar-aurora-wave > .zoar-aurora-ribbon-secondary {
+      background-image: url("chrome://browser/content/zoar/assets/aurora-ribbon-secondary.svg");
+      opacity: calc(var(--zoar-aurora-ribbon-opacity) * 0.72);
+    }
+
+    > #zoar-aurora-wave[data-animating="true"] > .zoar-aurora-ribbon-primary {
+      will-change: transform;
+      animation: zoar-aurora-drift-primary 10s linear infinite;
+    }
+
+    > #zoar-aurora-wave[data-animating="true"] > .zoar-aurora-ribbon-secondary {
+      will-change: transform;
+      animation: zoar-aurora-drift-secondary 15s linear infinite;
+    }
+  }
+
+  /* Private Browsing dark lavender harmony */
+  :root:not([inFullscreen], [inDOMFullscreen], [customizing], [theme-image-in-toolbox])
+    #navigator-toolbox[data-zoar-private-chrome]
+    > #nav-bar:has(> #zoar-flex-island-surface)
+    > #zoar-aurora-wave {
+    --zoar-aurora-deep: #b28ae8;
+    --zoar-aurora-mid: #c9a9ff;
+    --zoar-aurora-light: #e4d3ff;
+    --zoar-aurora-glow-opacity: 0.46;
+    --zoar-aurora-ribbon-opacity: 0.82;
+  }
+}
+
+@keyframes zoar-aurora-drift-primary {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes zoar-aurora-drift-secondary {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #zoar-aurora-wave {
+    transition: none !important;
+  }
+
+  #zoar-aurora-wave > .zoar-aurora-glow,
+  #zoar-aurora-wave > .zoar-aurora-ribbon {
+    animation: none !important;
+    will-change: auto !important;
+  }
+
+  #zoar-aurora-wave > .zoar-aurora-ribbon {
+    opacity: 0.45 !important;
+  }
+}

@@ -1,0 +1,40 @@
+diff --git a/browser/components/places/tests/unit/test_browserGlue_corrupt_nobackup_default.js b/browser/components/places/tests/unit/test_browserGlue_corrupt_nobackup_default.js
+index 2f3f60c961..760b880a10 100644
+--- a/browser/components/places/tests/unit/test_browserGlue_corrupt_nobackup_default.js
++++ b/browser/components/places/tests/unit/test_browserGlue_corrupt_nobackup_default.js
+@@ -41,7 +41,7 @@ add_task(async function () {
+   });
+ 
+   let chanTitle = AppConstants.NIGHTLY_BUILD
+-    ? "Firefox Nightly Resources"
+-    : "Mozilla Firefox";
++    ? "Mozilla Developer Resources"
++    : "Mozilla Resources";
+   Assert.equal(bm.title, chanTitle, "Default bookmarks folder restored.");
+ });
+diff --git a/browser/components/places/tests/unit/test_browserGlue_prefs.js b/browser/components/places/tests/unit/test_browserGlue_prefs.js
+index 73ad18b26a..34b8d5ef84 100644
+--- a/browser/components/places/tests/unit/test_browserGlue_prefs.js
++++ b/browser/components/places/tests/unit/test_browserGlue_prefs.js
+@@ -122,8 +122,8 @@ add_task(async function test_restore() {
+   });
+ 
+   let chanTitle = AppConstants.NIGHTLY_BUILD
+-    ? "Firefox Nightly Resources"
+-    : "Mozilla Firefox";
++    ? "Mozilla Developer Resources"
++    : "Mozilla Resources";
+   Assert.equal(bm.title, chanTitle, "Default bookmarks folder restored.");
+ 
+   // Check preferences have been reverted.
+@@ -159,8 +159,8 @@ add_task(async function test_restore_import() {
+   });
+ 
+   let chanTitle = AppConstants.NIGHTLY_BUILD
+-    ? "Firefox Nightly Resources"
+-    : "Mozilla Firefox";
++    ? "Mozilla Developer Resources"
++    : "Mozilla Resources";
+   Assert.equal(bm.title, chanTitle, "Default bookmarks folder restored.");
+ 
+   // Check preferences have been reverted.

@@ -1,0 +1,7 @@
+# Zoar Browser — Artifact Build mozconfig template
+# Generated/consumed by scripts/bootstrap.py and scripts/build.sh.
+# Keeps generated build artifacts outside the tracked product repository.
+
+ac_add_options --enable-artifact-builds
+mk_add_options MOZ_OBJDIR=@ZOAR_OBJDIR@
+mk_add_options MOZ_MAKE_FLAGS="-j@ZOAR_JOBS@"

@@ -1,0 +1,204 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+#navigator-toolbox[data-zoar-tab-strip-hidden]:not([data-zoar-show-bookmarks])
+  > #PersonalToolbar:not(:has(#PlacesToolbarItems > :is(toolbarbutton, toolbarseparator),
+                             > :is(toolbarbutton, toolbaritem):not(#personal-bookmarks, #import-button, [hidden]))) {
+  display: none;
+}
+
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  :root:not([inFullscreen], [inDOMFullscreen], [customizing], [theme-image-in-toolbox]) #navigator-toolbox[data-zoar-chrome] {
+    --chrome-content-separator-color: var(--zoar-chrome-divider);
+    background-color: var(--zoar-chrome-toolbox);
+    box-shadow: inset 0 var(--zoar-chrome-accent-size) var(--zoar-chrome-accent);
+
+    > #nav-bar {
+      --zoar-chrome-stylesheet: mounted;
+      background-color: var(--zoar-chrome-toolbar);
+    }
+
+    > #PersonalToolbar {
+      --link-color: light-dark(var(--zoar-color-accent), var(--zoar-color-primary));
+      --link-color-hover: light-dark(#5f4299, var(--zoar-color-lavender));
+      background-color: var(--zoar-chrome-toolbar);
+      color: light-dark(var(--zoar-color-ink), var(--zoar-color-light));
+    }
+
+    &:not([data-zoar-tab-strip-hidden]) > #TabsToolbar {
+      --tab-border-radius: 10px;
+      --tab-selected-bgcolor: light-dark(var(--zoar-color-surface), var(--zoar-color-dark));
+      --tab-selected-textcolor: light-dark(var(--zoar-color-ink), var(--zoar-color-light));
+      --tab-hover-background-color: light-dark(var(--zoar-color-border), #3a2e52);
+      --toolbarbutton-icon-fill: light-dark(var(--zoar-color-ink), var(--zoar-color-light));
+      background-color: var(--zoar-chrome-toolbox);
+
+      .tab-background[selected] {
+        box-shadow:
+          inset 0 0 0 1px light-dark(var(--zoar-color-border), var(--zoar-color-accent)),
+          0 1px 4px color-mix(in srgb, var(--zoar-color-dark) 12%, transparent);
+      }
+    }
+  }
+
+  /* Presentation-only Zoar Private Browsing chrome (strictly isolated from Workspace/MCP) */
+  :root:not([inFullscreen], [inDOMFullscreen], [customizing], [theme-image-in-toolbox]) #navigator-toolbox[data-zoar-private-chrome] {
+    color-scheme: dark;
+    --chrome-content-separator-color: var(--zoar-private-border);
+    --toolbar-bgcolor: var(--zoar-private-toolbar);
+    --toolbar-color: var(--zoar-private-ink);
+    --toolbarbutton-icon-fill: var(--zoar-private-ink);
+    --toolbarbutton-hover-background: #ffffff1a;
+    --toolbarbutton-active-background: #bfa7f738;
+    --lwt-text-color: var(--zoar-private-ink);
+    background-color: var(--zoar-private-toolbox);
+    box-shadow: inset 0 var(--zoar-chrome-accent-size) var(--zoar-color-primary);
+
+    > #TabsToolbar {
+      --tab-border-radius: 10px;
+      --tab-selected-bgcolor: var(--zoar-private-surface);
+      --tab-selected-textcolor: var(--zoar-private-ink);
+      --tab-hover-background-color: #ffffff14;
+      background-color: var(--zoar-private-toolbox);
+      color: var(--zoar-private-ink);
+
+      .tab-background[selected] {
+        box-shadow:
+          inset 0 0 0 1px color-mix(in srgb, var(--zoar-color-primary) 55%, transparent),
+          0 1px 6px #06030d66;
+      }
+
+    }
+
+    > :is(#TabsToolbar, #nav-bar) > .private-browsing-indicator-with-label {
+      background-color: var(--zoar-private-surface);
+      border: 1px solid color-mix(in srgb, var(--zoar-color-primary) 42%, transparent);
+      border-radius: var(--zoar-radius-pill);
+      padding: 3px 8px;
+      color: var(--zoar-color-lavender);
+      font-weight: var(--zoar-font-weight-label);
+      font-size: 12px;
+      gap: 6px;
+
+      > .private-browsing-indicator-icon {
+        list-style-image: url("chrome://branding/content/zoar-hidden-path-white.svg");
+      }
+    }
+
+    &[data-zoar-tab-strip-hidden] > #nav-bar > .private-browsing-indicator-with-label
+      > .private-browsing-indicator-label {
+      display: block;
+
+      @media (max-width: 980px) {
+        position: absolute;
+        clip-path: inset(50%);
+      }
+    }
+
+    > #nav-bar {
+      --zoar-chrome-stylesheet: mounted;
+      background-color: var(--zoar-private-toolbar);
+      color: var(--zoar-private-ink);
+    }
+
+    > #PersonalToolbar {
+      --link-color: var(--zoar-color-primary);
+      --link-color-hover: var(--zoar-color-lavender);
+      background-color: var(--zoar-private-toolbar);
+      color: var(--zoar-private-muted);
+    }
+  }
+}
+
+#navigator-toolbox:is([data-zoar-chrome], [data-zoar-private-chrome]) {
+  #firefox-view-button {
+    display: none;
+  }
+
+  > #TabsToolbar {
+    :is(#tabs-newtab-button, #new-tab-button) {
+      list-style-image: var(--zoar-icon-new-tab);
+      -moz-context-properties: fill;
+      fill: currentColor;
+    }
+  }
+
+  > #nav-bar {
+    :is(#back-button, #forward-button, #reload-button, #stop-button, #unified-extensions-button, #PanelUI-menu-button) {
+      -moz-context-properties: fill;
+      fill: currentColor;
+    }
+
+    #back-button { list-style-image: var(--zoar-icon-back); }
+    #forward-button { list-style-image: var(--zoar-icon-forward); }
+    #reload-button { list-style-image: var(--zoar-icon-reload); }
+    #stop-button { list-style-image: var(--zoar-icon-stop); }
+    #unified-extensions-button { list-style-image: var(--zoar-icon-extensions); }
+    #PanelUI-menu-button { list-style-image: var(--zoar-icon-settings); }
+
+    #downloads-indicator-anchor {
+      list-style-image: var(--zoar-icon-downloads);
+    }
+
+  }
+}
+
+:root:is(:not([fxastatus]), [fxastatus="not_configured"])
+  #navigator-toolbox:is([data-zoar-chrome], [data-zoar-private-chrome])
+  > #nav-bar #nav-bar-customization-target > #fxa-toolbar-menu-button:not([open]) {
+  display: none;
+}
+
+/* Harmonize AppMenu and popup chrome with Zoar visual identity */
+#appMenu-mainView {
+  #zoar-toggle-native-tabs { --zoar-menu-icon: var(--zoar-icon-atlas); }
+  #zoar-open-download-panel, #appMenu-downloads-button { --zoar-menu-icon: var(--zoar-icon-downloads); }
+  #zoar-reopen-tab { --zoar-menu-icon: var(--zoar-icon-restore); }
+  #zoar-open-settings, #appMenu-settings-button { --zoar-menu-icon: var(--zoar-icon-settings); }
+  #appMenu-history-button { --zoar-menu-icon: var(--zoar-icon-history); }
+  #appMenu-bookmarks-button { --zoar-menu-icon: var(--zoar-icon-bookmarks); }
+  #appMenu-new-tab-button2 { --zoar-menu-icon: var(--zoar-icon-new-tab); }
+  :is(#appMenu-extensions-themes-button, #appMenu-unified-extensions-button) { --zoar-menu-icon: var(--zoar-icon-extensions); }
+  :is(#zoar-manage-profiles, #appMenu-empty-profiles-button) { --zoar-menu-icon: var(--zoar-icon-profile); }
+
+  :is(#zoar-toggle-native-tabs, #zoar-open-download-panel, #zoar-reopen-tab, #zoar-open-settings, #appMenu-downloads-button, #appMenu-settings-button, #appMenu-history-button,
+      #appMenu-bookmarks-button, #appMenu-new-tab-button2, #appMenu-extensions-themes-button, #appMenu-unified-extensions-button,
+      #zoar-manage-profiles, #appMenu-empty-profiles-button) {
+    list-style-image: var(--zoar-menu-icon);
+    -moz-context-properties: fill;
+    fill: currentColor;
+
+    > .toolbarbutton-icon {
+      display: inline-block;
+      inline-size: 16px;
+      block-size: 16px;
+      margin-inline-end: 8px;
+    }
+  }
+
+  .panel-subview-body:has(> :is(#appMenu-empty-profiles-button, #appMenu-profiles-button):not([hidden])) > #zoar-manage-profiles {
+    display: none;
+  }
+
+  /* Suppress the sign-in promotion while keeping configured account status. */
+  #appMenu-fxa-status2:not([fxastatus]),
+  #appMenu-fxa-status2:not([fxastatus]) + #appMenu-fxa-separator {
+    display: none;
+  }
+}
+
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  #appMenu-popup,
+  #identity-popup,
+  #trustpanel-popup,
+  #notification-popup {
+    --arrowpanel-background: light-dark(#fdfbff, #1e172e);
+    --arrowpanel-color: light-dark(#2b2238, #fdfbff);
+    --arrowpanel-border-color: light-dark(#e7ddf7, #4a3c6b);
+    --arrowpanel-border-radius: 16px;
+    --panel-separator-color: light-dark(#e7ddf7, #3a2e52);
+    --button-hover-bgcolor: light-dark(#f6f1ff, #2e2440);
+    --button-active-bgcolor: light-dark(#dcceff, #3e3159);
+  }
+}

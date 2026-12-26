@@ -1,0 +1,101 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+export function hasNativeOverlay(window) {
+  const { document, gBrowser, gURLBar } = window;
+  return (
+    gURLBar.hasAttribute("open") ||
+    gBrowser.selectedBrowser?.hasAttribute("tabDialogShowing") ||
+    Boolean(
+      document.querySelector(
+        "#pointerlock-warning:popover-open, #fullscreen-warning:popover-open"
+      )
+    ) ||
+    Array.from(document.querySelectorAll("panel, menupopup")).some(
+      node => node.state === "open" || node.state === "showing"
+    )
+  );
+}
+
+export function observeNativeDismissal(
+  window,
+  browserArea,
+  signal,
+  onDismiss,
+  { isOwnedPopup = null } = {}
+) {
+  const doc = window.document;
+  const capture = { signal, capture: true };
+  const check = () => {
+    if (
+      window.gURLBar.hasAttribute("open") ||
+      window.gBrowser.selectedBrowser?.hasAttribute("tabDialogShowing")
+    ) {
+      onDismiss();
+    }
+  };
+  const observer = new window.MutationObserver(check);
+  observer.observe(window.gURLBar, { attributeFilter: ["open"] });
+  if (browserArea) {
+    observer.observe(browserArea, {
+      subtree: true,
+      attributeFilter: ["tabDialogShowing"],
+    });
+  }
+  signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  doc.addEventListener(
+    "popupshowing",
+    event => {
+      if (event.target.localName === "tooltip") {
+        return;
+      }
+      if (
+        typeof isOwnedPopup === "function" &&
+        isOwnedPopup(event.target, event)
+      ) {
+        return;
+      }
+      onDismiss();
+    },
+    capture
+  );
+  doc.addEventListener(
+    "beforetoggle",
+    event => {
+      if (
+        event.newState === "open" &&
+        ["pointerlock-warning", "fullscreen-warning"].includes(event.target.id)
+      ) {
+        onDismiss();
+      }
+    },
+    capture
+  );
+  window.addEventListener("DOMWillOpenModalDialog", () => onDismiss(), capture);
+}
+
+export class OverlayCoordinator {
+  #overlays = new Set();
+
+  register(close) {
+    this.#overlays.add(close);
+    return () => this.#overlays.delete(close);
+  }
+
+  activate(ownerClose) {
+    for (const close of [...this.#overlays]) {
+      if (close !== ownerClose) {
+        try {
+          close();
+        } catch {
+          // Best-effort peer overlay dismissal.
+        }
+      }
+    }
+  }
+
+  closeAll() {
+    this.activate(null);
+  }
+}

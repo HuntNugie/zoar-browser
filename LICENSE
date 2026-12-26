@@ -1,0 +1,21 @@
+Mozilla Public License Version 2.0
+==================================
+
+Zoar Browser source files, patches, scripts, and original audio/visual assets
+are licensed under the Mozilla Public License, v. 2.0 (MPL-2.0), unless
+explicitly stated otherwise in individual file headers or THIRD_PARTY_LICENSES.md.
+
+You can obtain a copy of the MPL-2.0 at https://mozilla.org/MPL/2.0/.
+
+Upstream Engine Notice
+----------------------
+Zoar Browser is built on top of the Mozilla Firefox ESR / Gecko engine
+(Firefox ESR 153.9.0, pinned commit ddb95fa1bb32e33d7ed8c6b615d83b0fb18eadd1).
+All upstream Firefox source licensing conditions (see `toolkit/content/license.html`
+in the reconstructed engine tree) remain in full effect.
+
+Trademark Notice
+----------------
+You are not granted rights or licenses to the trademarks of the Mozilla
+Foundation or any third party, including without limitation the Firefox name
+or logo. See https://www.mozilla.org/foundation/licensing.html.

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 48" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="s-aura" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#A87CE6" stop-opacity="0.24"/>
+      <stop offset="28%" stop-color="#C9A9FF" stop-opacity="0.34"/>
+      <stop offset="56%" stop-color="#E4D3FF" stop-opacity="0.28"/>
+      <stop offset="82%" stop-color="#B28AE8" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#A87CE6" stop-opacity="0.24"/>
+    </linearGradient>
+    <linearGradient id="s-core" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#C9A9FF" stop-opacity="0.46"/>
+      <stop offset="30%" stop-color="#E4D3FF" stop-opacity="0.68"/>
+      <stop offset="60%" stop-color="#B28AE8" stop-opacity="0.50"/>
+      <stop offset="85%" stop-color="#E4D3FF" stop-opacity="0.68"/>
+      <stop offset="100%" stop-color="#C9A9FF" stop-opacity="0.46"/>
+    </linearGradient>
+    <linearGradient id="s-silk" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#E4D3FF" stop-opacity="0.48"/>
+      <stop offset="35%" stop-color="#F7F0FF" stop-opacity="0.76"/>
+      <stop offset="68%" stop-color="#C9A9FF" stop-opacity="0.52"/>
+      <stop offset="90%" stop-color="#F7F0FF" stop-opacity="0.76"/>
+      <stop offset="100%" stop-color="#E4D3FF" stop-opacity="0.48"/>
+    </linearGradient>
+  </defs>
+  <path d="M 0 22 C 170 36, 340 34, 510 18 C 665 5, 815 14, 960 28 C 1060 36, 1135 29, 1200 22 C 1370 36, 1540 34, 1710 18 C 1865 5, 2015 14, 2160 28 C 2260 36, 2335 29, 2400 22" fill="none" stroke="url(#s-aura)" stroke-width="24" stroke-linecap="round"/>
+  <path d="M 0 22 C 170 36, 340 34, 510 18 C 665 5, 815 14, 960 28 C 1060 36, 1135 29, 1200 22 C 1370 36, 1540 34, 1710 18 C 1865 5, 2015 14, 2160 28 C 2260 36, 2335 29, 2400 22" fill="none" stroke="url(#s-core)" stroke-width="10" stroke-linecap="round"/>
+  <path d="M 0 25 C 175 37, 345 34, 515 20 C 670 8, 820 16, 965 29 C 1065 37, 1140 31, 1200 25 C 1375 37, 1545 34, 1715 20 C 1870 8, 2020 16, 2165 29 C 2265 37, 2340 31, 2400 25" fill="none" stroke="url(#s-silk)" stroke-width="2.4" stroke-linecap="round"/>
+</svg>

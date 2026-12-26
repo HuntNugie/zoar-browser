@@ -1,0 +1,307 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/* Zoar Browser — Pure Focus Native Pairing Dialog (M5-02) */
+
+.zoar-mcp-pairing-backdrop {
+  position: fixed;
+  inset: 52px 0 0 0;
+  z-index: 2147483000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background-color: rgba(11, 11, 13, 0.28);
+  backdrop-filter: blur(4px);
+}
+
+.zoar-mcp-pairing-dialog {
+  inline-size: min(420px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 24px 26px;
+  border-radius: 16px;
+  border: 1px solid rgba(46, 36, 64, 0.14);
+  background-color: #f8f7fa;
+  color: #1b1724;
+  font-family: system-ui, -apple-system, sans-serif;
+  box-shadow: 0 20px 48px rgba(11, 11, 13, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.zoar-mcp-pairing-title {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.zoar-mcp-pairing-meta {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background-color: #ffffff;
+  border: 1px solid rgba(46, 36, 64, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zoar-mcp-pairing-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 0.875rem;
+}
+
+.zoar-mcp-pairing-dt {
+  color: #5a5468;
+  flex: 0 0 auto;
+}
+
+.zoar-mcp-pairing-dd {
+  margin: 0;
+  font-weight: 600;
+  color: #1b1724;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.zoar-mcp-pairing-explain {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: #5a5468;
+}
+
+.zoar-mcp-pairing-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.zoar-mcp-pairing-btn {
+  appearance: none;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  padding: 9px 18px;
+  border-radius: 10px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.zoar-mcp-pairing-btn:focus-visible {
+  outline: 2px solid #7354b1;
+  outline-offset: 2px;
+}
+
+.zoar-mcp-pairing-cancel {
+  background-color: #ffffff;
+  color: #1b1724;
+  border-color: rgba(46, 36, 64, 0.16);
+}
+
+.zoar-mcp-pairing-cancel:hover {
+  background-color: #f0ecf8;
+}
+
+.zoar-mcp-pairing-connect {
+  background-color: #7354b1;
+  color: #ffffff;
+}
+
+.zoar-mcp-pairing-connect:hover {
+  background-color: #61439c;
+}
+
+.zoar-mcp-perm-dialog {
+  inline-size: min(468px, calc(100vw - 32px));
+  max-block-size: calc(100vh - 88px);
+  overflow-y: auto;
+  gap: 12px;
+}
+
+.zoar-mcp-perm-section {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(46, 36, 64, 0.09);
+  background-color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.zoar-mcp-perm-legend {
+  padding: 0 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #5a5468;
+}
+
+.zoar-mcp-perm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-block-size: 132px;
+  overflow-y: auto;
+}
+
+.zoar-mcp-perm-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.zoar-mcp-perm-item-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zoar-mcp-perm-tabs-details {
+  font-size: 0.82rem;
+}
+
+.zoar-mcp-perm-tabs-summary {
+  cursor: pointer;
+  color: #5a5468;
+  font-weight: 500;
+  padding: 4px 0;
+}
+
+.zoar-mcp-perm-tab-list {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background-color: #ffffff;
+  border: 1px solid rgba(46, 36, 64, 0.09);
+}
+
+.zoar-mcp-perm-dur-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.zoar-mcp-perm-dur-label {
+  font-size: 0.85rem;
+  color: #5a5468;
+  font-weight: 500;
+}
+
+.zoar-mcp-perm-select {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(46, 36, 64, 0.16);
+  background-color: #ffffff;
+  color: #1b1724;
+}
+
+.zoar-mcp-pairing-btn[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (prefers-color-scheme: dark) {
+  .zoar-mcp-pairing-backdrop {
+    background-color: rgba(11, 11, 13, 0.56);
+  }
+
+  .zoar-mcp-pairing-dialog {
+    background-color: #19181d;
+    color: #f3f1f7;
+    border-color: rgba(191, 167, 247, 0.2);
+    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.45);
+  }
+
+  .zoar-mcp-pairing-meta {
+    background-color: #23212a;
+    border-color: rgba(191, 167, 247, 0.14);
+  }
+
+  .zoar-mcp-pairing-dt,
+  .zoar-mcp-pairing-explain {
+    color: #b4aec2;
+  }
+
+  .zoar-mcp-pairing-dd {
+    color: #f3f1f7;
+  }
+
+  .zoar-mcp-pairing-cancel {
+    background-color: #23212a;
+    color: #f3f1f7;
+    border-color: rgba(191, 167, 247, 0.22);
+  }
+
+  .zoar-mcp-pairing-cancel:hover {
+    background-color: #2e2a38;
+  }
+
+  .zoar-mcp-pairing-connect {
+    background-color: #8c6fd1;
+    color: #ffffff;
+  }
+
+  .zoar-mcp-pairing-connect:hover {
+    background-color: #7c5ec2;
+  }
+
+  .zoar-mcp-perm-section,
+  .zoar-mcp-perm-tab-list {
+    background-color: #23212a;
+    border-color: rgba(191, 167, 247, 0.14);
+  }
+
+  .zoar-mcp-perm-legend,
+  .zoar-mcp-perm-dur-label,
+  .zoar-mcp-perm-tabs-summary {
+    color: #b4aec2;
+  }
+
+  .zoar-mcp-perm-select {
+    background-color: #23212a;
+    color: #f3f1f7;
+    border-color: rgba(191, 167, 247, 0.22);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zoar-mcp-pairing-btn {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .zoar-mcp-pairing-backdrop {
+    backdrop-filter: none;
+    background-color: rgba(11, 11, 13, 0.45);
+  }
+}
+
+@media (forced-colors: active) {
+  .zoar-mcp-pairing-dialog,
+  .zoar-mcp-pairing-meta,
+  .zoar-mcp-pairing-btn {
+    background-color: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+  }
+
+  .zoar-mcp-pairing-connect {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}

@@ -1,0 +1,380 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+#zoarCategory[data-zoar-settings] {
+  --zoar-settings-card: light-dark(
+    color-mix(in srgb, var(--zoar-atlas-card) 94%, var(--zoar-color-chrome)),
+    color-mix(in srgb, var(--zoar-atlas-card) 92%, #181322)
+  );
+  --zoar-settings-card-border: light-dark(
+    color-mix(in srgb, var(--zoar-color-primary) 34%, var(--zoar-atlas-border)),
+    color-mix(in srgb, var(--zoar-color-primary) 28%, var(--zoar-atlas-border))
+  );
+  --zoar-settings-badge-bg: light-dark(
+    color-mix(in srgb, var(--zoar-color-lavender) 68%, #fff),
+    color-mix(in srgb, var(--zoar-color-dark) 80%, #191326)
+  );
+  --zoar-settings-notice-bg: light-dark(
+    color-mix(in srgb, var(--zoar-color-lavender) 52%, #fff),
+    color-mix(in srgb, var(--zoar-color-accent) 26%, #201930)
+  );
+  --zoar-settings-error-bg: light-dark(#fdeceb, #3d1d1c);
+  --zoar-settings-error-ink: light-dark(#8b261e, #ffb4ad);
+  --zoar-settings-ok-bg: light-dark(#eaf8f1, #19382a);
+  --zoar-settings-ok-ink: light-dark(#155d3e, #8ef0c0);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  inline-size: 100%;
+  max-inline-size: 720px;
+  box-sizing: border-box;
+  padding-block: 4px 32px;
+  color: inherit;
+  font-family: var(--zoar-font-family);
+}
+
+#zoarCategory[hidden] {
+  display: none;
+}
+
+.zoar-settings-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.zoar-settings-header h1 {
+  margin: 0;
+  font-size: 1.55rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.zoar-settings-lead {
+  margin: 0;
+  color: var(--zoar-atlas-muted);
+  font-size: var(--zoar-font-size-body);
+  line-height: 1.45;
+}
+
+.zoar-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  border: 1px solid var(--zoar-settings-card-border);
+  background: var(--zoar-settings-card);
+  box-shadow: 0 2px 12px color-mix(in srgb, var(--zoar-color-dark) 8%, transparent);
+  box-sizing: border-box;
+  min-inline-size: 0;
+}
+
+.zoar-settings-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.zoar-settings-section h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.zoar-settings-section-desc {
+  margin: 0;
+  color: var(--zoar-atlas-muted);
+  font-size: var(--zoar-font-size-label);
+  line-height: 1.45;
+}
+
+.zoar-settings-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--zoar-settings-card-border) 55%, transparent);
+  min-inline-size: 0;
+}
+
+.zoar-settings-row:first-of-type {
+  border-top: 0;
+  padding-top: 2px;
+}
+
+.zoar-settings-toggle-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  cursor: pointer;
+}
+
+.zoar-settings-toggle-label input[type="checkbox"] {
+  margin-block-start: 3px;
+  flex: 0 0 auto;
+  inline-size: 16px;
+  block-size: 16px;
+  accent-color: var(--zoar-color-accent);
+  cursor: pointer;
+}
+
+.zoar-settings-toggle-label input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+}
+
+.zoar-settings-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-inline-size: 0;
+}
+
+.zoar-settings-name {
+  font-size: var(--zoar-font-size-body);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.zoar-settings-desc {
+  color: var(--zoar-atlas-muted);
+  font-size: var(--zoar-font-size-label);
+  line-height: 1.4;
+}
+
+.zoar-settings-meta {
+  font-size: 0.78rem;
+  color: light-dark(var(--zoar-color-accent), var(--zoar-color-primary));
+  font-weight: 500;
+}
+
+.zoar-settings-notice {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--zoar-settings-card-border);
+  background: var(--zoar-settings-notice-bg);
+  font-size: var(--zoar-font-size-label);
+  line-height: 1.45;
+}
+
+.zoar-settings-notice[hidden] {
+  display: none;
+}
+
+.zoar-settings-notice[data-tone="error"] {
+  background: var(--zoar-settings-error-bg);
+  color: var(--zoar-settings-error-ink);
+  border-color: currentColor;
+}
+
+.zoar-settings-notice[data-tone="ok"] {
+  background: var(--zoar-settings-ok-bg);
+  color: var(--zoar-settings-ok-ink);
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+
+.zoar-settings-theme-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.zoar-settings-theme-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--zoar-settings-card-border);
+  background: var(--zoar-settings-badge-bg);
+  font-size: var(--zoar-font-size-body);
+  font-weight: 550;
+  cursor: pointer;
+  transition: border-color var(--zoar-motion-quick), background-color var(--zoar-motion-quick);
+}
+
+.zoar-settings-theme-option:has(input:checked) {
+  border-color: var(--zoar-focus-color);
+  box-shadow: inset 0 0 0 1px var(--zoar-focus-color);
+}
+
+.zoar-settings-theme-option input[type="radio"] {
+  margin: 0;
+  accent-color: var(--zoar-color-accent);
+}
+
+.zoar-settings-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.zoar-settings-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--zoar-settings-card-border);
+  background: var(--zoar-settings-badge-bg);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.zoar-settings-chip[data-active="true"] {
+  border-color: var(--zoar-focus-color);
+  font-weight: 600;
+}
+
+.zoar-settings-shortcut-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  padding-block: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--zoar-settings-card-border) 55%, transparent);
+}
+
+.zoar-settings-shortcut-row:first-of-type {
+  border-top: 0;
+  padding-top: 2px;
+}
+
+.zoar-settings-shortcut-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.zoar-settings-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 92px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--zoar-settings-card-border);
+  background: var(--zoar-settings-badge-bg);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.zoar-settings-kbd[data-disabled="true"] {
+  opacity: 0.72;
+  font-family: var(--zoar-font-family);
+  font-weight: 500;
+}
+
+.zoar-settings-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-block-size: 32px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--zoar-settings-card-border);
+  background: var(--zoar-settings-badge-bg);
+  color: inherit;
+  font: inherit;
+  font-size: var(--zoar-font-size-label);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--zoar-motion-quick), border-color var(--zoar-motion-quick);
+}
+
+.zoar-settings-btn:hover:not(:disabled) {
+  border-color: var(--zoar-focus-color);
+}
+
+.zoar-settings-btn[data-primary="true"] {
+  background: var(--zoar-color-accent);
+  color: #fdfbff;
+  border-color: var(--zoar-color-accent);
+}
+
+.zoar-settings-btn[data-capturing="true"] {
+  background: var(--zoar-color-accent);
+  color: #fdfbff;
+  border-color: var(--zoar-color-primary);
+}
+
+.zoar-settings-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.zoar-settings-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#zoarCategory[data-zoar-settings] :is(button, input):focus-visible {
+  outline: var(--zoar-focus-width) solid var(--zoar-focus-color);
+  outline-offset: var(--zoar-focus-offset);
+}
+
+@media (max-width: 640px) {
+  .zoar-settings-section {
+    padding: 14px;
+  }
+
+  .zoar-settings-shortcut-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .zoar-settings-shortcut-controls {
+    justify-content: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zoar-settings-btn,
+  .zoar-settings-theme-option {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  #zoarCategory[data-zoar-settings] {
+    --zoar-settings-card: var(--zoar-atlas-surface);
+  }
+}
+
+@media (forced-colors: active) {
+  .zoar-settings-section,
+  .zoar-settings-btn,
+  .zoar-settings-kbd,
+  .zoar-settings-chip,
+  .zoar-settings-theme-option,
+  .zoar-settings-notice {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+
+  .zoar-settings-btn[data-primary="true"],
+  .zoar-settings-btn[data-capturing="true"] {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+}

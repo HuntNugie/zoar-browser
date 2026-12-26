@@ -1,0 +1,155 @@
+diff --git a/browser/locales/en-US/browser/aboutDialog.ftl b/browser/locales/en-US/browser/aboutDialog.ftl
+index d0357aa57a..21db8f1e4f 100644
+--- a/browser/locales/en-US/browser/aboutDialog.ftl
++++ b/browser/locales/en-US/browser/aboutDialog.ftl
+@@ -76,9 +76,9 @@ warningDesc-version = { -brand-short-name } is experimental and may be unstable.
+ aboutdialog-help-user = { -brand-product-name } Help
+ aboutdialog-submit-feedback = Submit Feedback
+ 
+-community-exp = <label data-l10n-name="community-exp-mozillaLink">{ -vendor-short-name }</label> is a <label data-l10n-name="community-exp-creditsLink">global community</label> working together to keep the Web open, public and accessible to all.
++community-exp = { -brand-short-name } is built on open-source Gecko technology by <label data-l10n-name="community-exp-mozillaLink">{ -vendor-short-name }</label> and the <label data-l10n-name="community-exp-creditsLink">open-source community</label>.
+ 
+-community-2 = { -brand-short-name } is designed by <label data-l10n-name="community-mozillaLink">{ -vendor-short-name }</label>, a <label data-l10n-name="community-creditsLink">global community</label> working together to keep the Web open, public and accessible to all.
++community-2 = { -brand-short-name } is built on open-source Gecko technology by <label data-l10n-name="community-mozillaLink">{ -vendor-short-name }</label> and the <label data-l10n-name="community-creditsLink">open-source community</label>.
+ 
+ helpus = Want to help? <label data-l10n-name="helpus-donateLink">Make a donation</label> or <label data-l10n-name="helpus-getInvolvedLink">get involved!</label>
+ 
+diff --git a/browser/locales/en-US/browser/appExtensionFields.ftl b/browser/locales/en-US/browser/appExtensionFields.ftl
+index 06f56085fb..0f6f260fb3 100644
+--- a/browser/locales/en-US/browser/appExtensionFields.ftl
++++ b/browser/locales/en-US/browser/appExtensionFields.ftl
+@@ -14,5 +14,5 @@ extension-firefox-compact-light-description=A theme with a light color scheme.
+ extension-firefox-compact-dark-name=Dark
+ extension-firefox-compact-dark-description=A theme with a dark color scheme.
+ 
+-extension-firefox-alpenglow-name=Firefox Alpenglow
++extension-firefox-alpenglow-name=Alpenglow
+ extension-firefox-alpenglow-description=Use a colorful appearance for buttons, menus, and windows.
+diff --git a/browser/locales/en-US/browser/policies/policies-descriptions.ftl b/browser/locales/en-US/browser/policies/policies-descriptions.ftl
+index b78800d2b8..55a978b5a4 100644
+--- a/browser/locales/en-US/browser/policies/policies-descriptions.ftl
++++ b/browser/locales/en-US/browser/policies/policies-descriptions.ftl
+@@ -83,8 +83,7 @@ policy-DisableFeedbackCommands = Disable commands to send feedback from the Help
+ # This string is in the process of being deprecated in favor of policy-DisableAccounts.
+ policy-DisableFirefoxAccounts1 = Disable account-based services, including sync.
+ 
+-# Firefox Screenshots is the name of the feature, and should not be translated.
+-policy-DisableFirefoxScreenshots = Disable the Firefox Screenshots feature.
++policy-DisableFirefoxScreenshots = Disable the built-in Screenshots feature.
+ 
+ policy-DisableFirefoxStudies = Prevent { -brand-short-name } from running studies.
+ 
+diff --git a/browser/locales/en-US/browser/preferences/preferences.ftl b/browser/locales/en-US/browser/preferences/preferences.ftl
+index a890aeb558..3a8b2eb223 100644
+--- a/browser/locales/en-US/browser/preferences/preferences.ftl
++++ b/browser/locales/en-US/browser/preferences/preferences.ftl
+@@ -1480,7 +1480,7 @@ sync-engine-payment-methods2 =
+ 
+ sync-engine-addons =
+     .label = Add-ons
+-    .tooltiptext = Extensions and themes for Firefox desktop
++    .tooltiptext = Extensions and themes from Mozilla Add-ons
+     .accesskey = A
+ 
+ sync-engine-settings =
+diff --git a/browser/locales/en-US/browser/profile/default-bookmarks.ftl b/browser/locales/en-US/browser/profile/default-bookmarks.ftl
+index 5523466f30..42080e48aa 100644
+--- a/browser/locales/en-US/browser/profile/default-bookmarks.ftl
++++ b/browser/locales/en-US/browser/profile/default-bookmarks.ftl
+@@ -10,13 +10,13 @@ default-bookmarks-title = Bookmarks
+ default-bookmarks-heading = Bookmarks
+ 
+ # Firefox links folder name
+-default-bookmarks-firefox-heading = Mozilla Firefox
++default-bookmarks-firefox-heading = Mozilla Resources
+ 
+ # link title for https://www.mozilla.org/firefox/help/
+ default-bookmarks-firefox-get-help = Get Help
+ 
+ # link title for https://www.mozilla.org/firefox/customize/
+-default-bookmarks-firefox-customize = Customize Firefox
++default-bookmarks-firefox-customize = Browser Customization
+ 
+ # link title for https://www.mozilla.org/contribute/
+ default-bookmarks-firefox-community = Get Involved
+@@ -25,7 +25,7 @@ default-bookmarks-firefox-community = Get Involved
+ default-bookmarks-firefox-about = About Us
+ 
+ # Firefox Nightly links folder name
+-default-bookmarks-nightly-heading = Firefox Nightly Resources
++default-bookmarks-nightly-heading = Mozilla Developer Resources
+ 
+ # Nightly builds only, link title for https://blog.nightly.mozilla.org/
+ default-bookmarks-nightly-blog = Firefox Nightly blog
+diff --git a/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl b/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl
+index acd6e92b39..93dfe51599 100644
+--- a/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl
++++ b/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl
+@@ -322,13 +322,12 @@ header-back-button =
+ 
+ # Explanatory introduction to the list of recommended add-ons. The action word
+ # ("recommends") in the final sentence is a link to external documentation.
+-# We hard code "Firefox" because we do not want to imply that a Firefox fork is
+-# making this recommendation.
++# Mozilla Add-ons is the source of these recommendations.
+ discopane-intro3 =
+     Extensions and themes let you customize { -brand-product-name }. They can boost privacy,
+     enhance productivity, improve media, change the way { -brand-product-name } looks, and
+     so much more. These small software programs are often developed by a third party. Here’s
+-    a selection Firefox <a data-l10n-name="learn-more-trigger">recommends</a> for
++    a selection Mozilla Add-ons <a data-l10n-name="learn-more-trigger">recommends</a> for
+     exceptional security, performance, and functionality.
+ 
+ # Notice to make user aware that the recommendations are personalized.
+@@ -491,13 +490,9 @@ addon-detail-group-label-quarantined-domains =
+ ## This is the tooltip text for the recommended badges for an extension in about:addons. The
+ ## badge is a small icon displayed next to an extension when it is recommended on AMO.
+ 
+-# This string needs to work in the context of other forks that are not Firefox
+-# or built by Mozilla. In particular, we do not want to imply that an
+-# organisation other than Mozilla or the Firefox team are making the
+-# recommendation. As such, we hard code "Firefox" and avoid personalising
+-# language like the words "our" or "we".
++# The badge identifies recommendations from Mozilla Add-ons.
+ addon-badge-recommended4 =
+-  .title = Firefox only recommends extensions that meet standards for security and performance
++  .title = Mozilla Add-ons only recommends extensions that meet standards for security and performance
+ # We hard code "Mozilla" in the string below because the extensions are built
+ # by Mozilla and we don't want forks to display "by Fork".
+ addon-badge-line4 =
+diff --git a/toolkit/locales/en-US/toolkit/branding/brandings.ftl b/toolkit/locales/en-US/toolkit/branding/brandings.ftl
+index 97f695334a..e23af558a1 100644
+--- a/toolkit/locales/en-US/toolkit/branding/brandings.ftl
++++ b/toolkit/locales/en-US/toolkit/branding/brandings.ftl
+@@ -40,20 +40,14 @@
+ # The particle "by" can be localized, "Fakespot" and "Mozilla" should not be localized or transliterated.
+ -fakespot-brand-full-name = Fakespot by Mozilla
+ 
+-# “Suggest” can be localized, “Firefox” must be treated as a brand
+-# and kept in English.
+--firefox-suggest-brand-name = Firefox Suggest
+-
+-# ”Home" can be localized, “Firefox” must be treated as a brand
+-# and kept in English.
+--firefox-home-brand-name = Firefox Home
+-
+-# View" can be localized, “Firefox” must be treated as a brand
+-# and kept in English.
+--firefoxview-brand-name = Firefox View
+-
+-# Firefox Labs is the name for a page in Settings to allow users to learn about
+-# experimental and in-development features, and turn those features on and off.
+-# The "Labs" portion can be localized, “Firefox” must be treated as a brand
+-# and kept in English.
+--firefoxlabs-brand-name = Firefox Labs
++# In-browser address bar suggestions.
++-firefox-suggest-brand-name = Address Bar Suggestions
++
++# The in-browser home page.
++-firefox-home-brand-name = Zoar Home
++
++# The in-browser browsing overview.
++-firefoxview-brand-name = Browsing Overview
++
++# The Settings page for experimental and in-development features.
++-firefoxlabs-brand-name = Zoar Labs

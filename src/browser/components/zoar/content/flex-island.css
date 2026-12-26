@@ -1,0 +1,259 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  :root:not([inFullscreen], [inDOMFullscreen], [customizing], [theme-image-in-toolbox]) #navigator-toolbox:is([data-zoar-chrome], [data-zoar-private-chrome]) #urlbar-container {
+    > #urlbar {
+      --zoar-flex-island-stylesheet: mounted;
+
+      &:not([open], [breakout-extend]) {
+        color-scheme: dark;
+        --toolbar-field-text-color: var(--zoar-flex-island-ink);
+        --toolbar-field-text-color-focus: var(--zoar-flex-island-ink);
+        --urlbar-background-background-color: var(--zoar-flex-island-surface);
+        --urlbar-background-background-color-focused: var(--zoar-flex-island-surface);
+        --focus-outline-color: var(--zoar-color-primary);
+        --urlbar-background-border: 1px solid var(--zoar-flex-island-border);
+        --urlbar-background-border-radius: calc(var(--urlbar-min-height) / 2);
+        --urlbar-background-outline-focused: var(--zoar-focus-width) solid var(--zoar-color-primary);
+
+        .urlbar-input::placeholder {
+          color: var(--zoar-flex-island-ink);
+          opacity: 0.76;
+        }
+
+        > .urlbar-background {
+          transition:
+            border-color var(--zoar-motion-quick),
+            outline-color var(--zoar-motion-quick);
+        }
+
+        &[focused][usertyping] {
+          --urlbar-background-border: 1px solid var(--zoar-color-primary);
+        }
+      }
+    }
+  }
+}
+
+#zoar-flex-island-surface {
+  display: none;
+}
+
+@supports (inset-inline-start: anchor(--zoar-address start)) {
+  #navigator-toolbox:is([data-zoar-chrome], [data-zoar-private-chrome]) > #nav-bar:has(> #zoar-flex-island-surface) {
+    --zoar-island-track: clamp(340px, 50vw, 720px);
+    --zoar-island-height: calc(var(--urlbar-min-height) + 4px);
+    --zoar-island-outline: color-mix(in srgb, var(--zoar-color-primary) 34%, transparent);
+    isolation: isolate;
+
+    > #nav-bar-customization-target {
+      anchor-name: --zoar-island-end;
+      flex: 1 1 auto;
+      min-inline-size: 0;
+      max-inline-size: var(--zoar-island-target-max, none);
+
+      @media (min-width: 720px) {
+        max-inline-size: var(--zoar-island-target-max, calc(50vw + var(--zoar-island-track) / 2));
+      }
+
+      > toolbarspring:not(#vertical-spacer):has(~ #urlbar-container) {
+        min-inline-size: 0;
+        max-inline-size: none;
+        flex: 0 0 var(--zoar-island-start-gap, max(0px, calc(50vw - var(--zoar-island-track) / 2 - 136px)));
+
+        @media (max-width: 620px) {
+          display: none;
+        }
+      }
+
+      > #urlbar-container ~ toolbarspring:not(#vertical-spacer) {
+        display: none;
+      }
+
+      > #urlbar-container {
+        anchor-name: --zoar-address;
+        --urlbar-margin-inline: 0px;
+        flex: 1 1 auto;
+        min-inline-size: min(160px, 30vw);
+        width: auto;
+
+        @media (max-width: 620px) {
+          flex: 1 1 0px;
+          min-inline-size: 64px;
+        }
+      }
+
+      > #zoar-atlas-button {
+        margin-inline: 0;
+      }
+
+      > :is(#zoar-atlas-button, #unified-extensions-button) {
+        max-inline-size: 52px;
+        transition: max-inline-size var(--zoar-motion-quick) ease;
+      }
+
+      > #downloads-button:not([progress], [open], [notification], [attention="info"], [attention="warning"], [attention="severe"]) {
+        display: none;
+      }
+    }
+
+    @media (max-width: 620px) {
+      --toolbarbutton-outer-padding: 1px;
+      --toolbarbutton-inner-padding: 5px;
+
+      > #PanelUI-button {
+        margin-inline-start: 4px;
+      }
+    }
+
+    > #PanelUI-button {
+      flex: none;
+      margin-inline-start: auto;
+    }
+
+    :is(#zoar-atlas-button, #unified-extensions-button, #downloads-button, #reset-pbm-toolbar-button) {
+      color: var(--zoar-flex-island-ink);
+      --toolbarbutton-icon-fill: var(--zoar-flex-island-ink);
+      --toolbarbutton-background-color-hover: #ffffff21;
+      --toolbarbutton-background-color-active: #bfa7f74a;
+      --toolbarbutton-border-radius: var(--zoar-radius-pill);
+      --focus-outline-color: var(--zoar-color-primary);
+    }
+
+    #zoar-atlas-button[aria-expanded="true"] {
+      --toolbarbutton-icon-fill: var(--zoar-color-primary);
+    }
+
+    > #zoar-flex-island-surface {
+      display: block;
+      position: absolute;
+      pointer-events: none;
+      z-index: -1;
+      inset-inline-start: anchor(--zoar-address start);
+      inset-inline-end: anchor(--zoar-island-end end);
+      inset-block: max(1px, calc((100% - var(--zoar-island-height)) / 2));
+      box-sizing: border-box;
+      background-color: var(--zoar-flex-island-surface);
+      border: 1px solid var(--zoar-island-outline);
+      border-radius: var(--zoar-radius-pill);
+      transition: border-color var(--zoar-motion-quick) ease;
+    }
+
+    &:is([data-zoar-search], [data-zoar-command], :has(#urlbar[focused])) {
+      --zoar-island-outline: var(--zoar-color-primary);
+    }
+
+    &:is([data-zoar-search], [data-zoar-command]) {
+      #nav-bar-customization-target > :is(#zoar-atlas-button, #zoar-clock-button, #unified-extensions-button:not([attention], [open])) {
+        min-inline-size: 0;
+        max-inline-size: 0;
+        margin-inline: 0;
+        padding-inline: 0;
+        overflow: clip;
+        visibility: hidden;
+      }
+
+      &:has(#urlbar[open][breakout-extend]:not([noresults])) > #zoar-flex-island-surface {
+        border-color: transparent;
+      }
+    }
+
+    #urlbar {
+      color-scheme: dark;
+      --toolbar-field-text-color: var(--zoar-flex-island-ink);
+      --toolbar-field-text-color-focus: var(--zoar-flex-island-ink);
+      --urlbar-background-background-color: transparent;
+      --urlbar-background-background-color-focused: transparent;
+      --urlbar-background-border: none;
+      --urlbar-background-border-breakout: none;
+      --urlbar-background-outline-focused: none;
+      --urlbar-background-box-shadow-breakout: none;
+      --urlbar-background-box-shadow-breakout-compact: none;
+      --urlbar-input-container-border: var(--urlbar-input-container-border-width) solid transparent;
+      --urlbar-box-background-color: color-mix(in srgb, currentColor 16%, transparent);
+      --urlbar-box-background-color-focus: var(--urlbar-box-background-color);
+      --urlbar-box-background-color-hover: color-mix(in srgb, currentColor 22%, transparent);
+      --urlbar-box-background-color-active: color-mix(in srgb, currentColor 28%, transparent);
+
+      &[breakout] {
+        /* Keep native controls clickable as the address container resizes. */
+        width: anchor-size(--zoar-address inline, var(--urlbar-width));
+      }
+
+      > .urlbar-input-container {
+        outline-color: transparent;
+      }
+
+      #star-button-box {
+        display: none;
+      }
+
+      #identity-box[pageproxystate="valid"].chromeUI #identity-icon {
+        list-style-image: url("chrome://branding/content/zoar-hidden-path-white.svg");
+      }
+
+      .urlbar-input::selection {
+        background-color: var(--zoar-color-primary);
+        color: var(--zoar-flex-island-surface);
+      }
+
+      > .urlbar-background {
+        background-color: transparent;
+        border: none;
+        outline: none;
+        box-shadow: none;
+      }
+
+      &[open][breakout-extend]:not([noresults]) {
+        --urlbar-background-inset-breakout: 0px;
+        --urlbar-background-border-radius: 18px;
+        --urlbar-background-border-top-radius-breakout-compact: 18px;
+        --urlbarview-background-color-hover: #211d2b;
+        --urlbarview-background-color-selected: #33294b;
+        --urlbarview-text-color-selected: var(--zoar-flex-island-ink);
+        --urlbarview-text-color-action: #d0c7df;
+        --urlbarview-separator-color: #393243;
+
+        > .urlbar-background {
+          background-color: var(--zoar-flex-island-surface);
+          border: 1px solid var(--zoar-island-outline);
+          box-shadow: 0 12px 28px #09051159;
+        }
+
+        > .urlbarView {
+          box-sizing: border-box;
+          width: 100%;
+          margin-inline: 0;
+          padding-inline: var(--urlbarView-results-padding);
+        }
+      }
+
+      .urlbarView-favicon[src="chrome://global/skin/icons/search-glass.svg"] {
+        content: var(--zoar-icon-search);
+        -moz-context-properties: fill;
+        fill: currentColor;
+      }
+    }
+
+    &[overflowing] > #nav-bar-customization-target {
+      max-inline-size: none;
+
+      > toolbarspring:not(#vertical-spacer):has(~ #urlbar-container) {
+        display: none;
+      }
+
+      > #urlbar-container {
+        flex: 1 1 auto;
+        min-inline-size: min(160px, 30vw);
+      }
+    }
+
+    @media (max-width: 760px) {
+      > #nav-bar-customization-target {
+        max-inline-size: none;
+      }
+    }
+  }
+}

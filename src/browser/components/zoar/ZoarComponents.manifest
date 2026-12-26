@@ -1,0 +1,10 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+category zoar-component-registration zoar-startup moz-src:///browser/components/zoar/ZoarStartup.sys.mjs
+
+category browser-window-before-initial-xul-layout-document-preparation moz-src:///browser/components/zoar/ZoarWindow.sys.mjs ZoarWindow.prepareEarlyPaint
+category browser-window-domcontentloaded moz-src:///browser/components/zoar/ZoarWindow.sys.mjs ZoarWindow.init
+category browser-window-delayed-startup moz-src:///browser/components/zoar/ZoarWindow.sys.mjs ZoarWindow.onDelayedStartup
+category browser-window-unload-begin moz-src:///browser/components/zoar/ZoarWindow.sys.mjs ZoarWindow.uninit

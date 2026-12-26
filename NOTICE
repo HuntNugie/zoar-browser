@@ -1,0 +1,24 @@
+Zoar Browser — Pure Focus
+Copyright (c) 2026 Zoar Browser Contributors (Product Owner: Nugie Kurniawan)
+
+This repository contains Zoar Browser product source code, branding assets,
+ordered upstream Firefox ESR integration patches, MCP stdio sidecar, tests,
+build/bootstrap scripts, and documentation.
+
+Unchanged upstream Firefox ESR source code is NOT vendored here; it is
+fetched and verified deterministically against `engine/manifest.json` during
+local engine reconstruction.
+
+Original Zoar Assets & Provenance:
+- Hidden Path branding SVGs/PNGs (`branding/unofficial/`): Original Zoar Browser
+  brand artwork approved by Product Owner.
+- Native Focus Clock audio assets (`src/browser/components/zoar/content/sounds/`):
+  100% original synthesized Ogg Vorbis audio under MPL-2.0. See
+  `src/browser/components/zoar/content/sounds/PROVENANCE.md`.
+- Soft Aurora Wave ribbons (`src/browser/components/zoar/content/assets/`):
+  Original Zoar Browser SVG artwork under MPL-2.0.
+
+Third-Party Attributions:
+- See `THIRD_PARTY_LICENSES.md` and license files preserved in
+  `src/browser/components/zoar/content/icons/LICENSE-lucide` and
+  `src/browser/components/zoar/content/icons/LICENSE-feather`.

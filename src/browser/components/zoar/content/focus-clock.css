@@ -1,0 +1,722 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/* Compact Flex Island Clock Trigger */
+#zoar-clock-button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  gap: 6px;
+  min-height: 28px;
+  height: calc(var(--urlbar-min-height, 32px) - 4px);
+  margin-block: 0;
+  margin-inline: 2px 8px;
+  padding-block: 0;
+  padding-inline: 10px;
+  border: none;
+  border-radius: var(--zoar-radius-pill, 999px);
+  background: transparent;
+  color: var(--zoar-flex-island-ink, #fdfbff);
+  font-family: var(--zoar-font-family, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  transition:
+    background-color var(--zoar-motion-quick, 120ms) ease,
+    color var(--zoar-motion-quick, 120ms) ease;
+
+  &:hover {
+    background: #ffffff21;
+  }
+
+  &:active,
+  &[aria-expanded="true"],
+  &[data-alarm-ringing="true"] {
+    background: #bfa7f738;
+    color: var(--zoar-color-primary, #bfa7f7);
+  }
+
+  &:focus-visible {
+    outline: var(--zoar-focus-width, 2px) solid var(--zoar-color-primary, #bfa7f7);
+    outline-offset: -1px;
+  }
+
+  .zoar-clock-time {
+    display: inline-flex;
+    align-items: center;
+    line-height: 1;
+    letter-spacing: 0.01em;
+  }
+
+  .zoar-clock-countdown {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 18px;
+    padding-block: 0;
+    padding-inline: 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--zoar-color-primary, #bfa7f7) 24%, transparent);
+    color: var(--zoar-color-primary, #bfa7f7);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+
+    &[hidden] {
+      display: none;
+    }
+
+    &[data-status="paused"] {
+      opacity: 0.72;
+    }
+  }
+}
+
+@media (max-width: 620px) {
+  #zoar-clock-button {
+    padding-inline: 7px;
+    margin-inline: 1px 6px;
+    gap: 4px;
+    font-size: 11px;
+
+    .zoar-clock-countdown {
+      height: 16px;
+      padding-inline: 5px;
+      font-size: 10px;
+    }
+  }
+}
+
+#navigator-toolbox[data-zoar-private-chrome] #nav-bar[overflowing] #zoar-clock-button,
+#nav-bar[overflowing] #zoar-clock-button {
+  display: none;
+}
+
+@media (max-width: 680px) {
+  #navigator-toolbox[data-zoar-private-chrome] #zoar-clock-button {
+    display: none;
+  }
+}
+
+/* Anchored Pure Focus Liquid Glass Popup */
+#zoar-clock-popup {
+  position: fixed;
+  z-index: 60;
+  top: var(--zoar-clock-popup-top, 52px);
+  left: var(--zoar-clock-popup-left, 50%);
+  width: var(--zoar-clock-popup-width, 332px);
+  max-height: calc(100vh - var(--zoar-clock-popup-top, 52px) - 16px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 16px;
+  border-radius: var(--zoar-flyout-radius, 24px);
+  background: var(--zoar-flyout-sheen), var(--zoar-flyout-background);
+  backdrop-filter: var(--zoar-flyout-backdrop);
+  box-shadow: var(--zoar-flyout-shadow);
+  color: var(--zoar-atlas-ink);
+  font-family: var(--zoar-font-family);
+  font-size: var(--zoar-font-size-body);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  outline: none;
+}
+
+:root[privatebrowsingmode="temporary"] #zoar-clock-popup {
+  color-scheme: dark;
+}
+
+.zoar-clock-popup-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.zoar-clock-popup-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.zoar-clock-popup-time {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.zoar-clock-popup-date {
+  margin: 0;
+  font-size: 12px;
+  color: var(--zoar-atlas-muted);
+}
+
+.zoar-clock-popup-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.zoar-clock-icon-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--zoar-atlas-border);
+  border-radius: var(--zoar-radius-pill);
+  background: var(--zoar-atlas-card);
+  color: var(--zoar-atlas-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--zoar-color-accent);
+  }
+
+  &:focus-visible {
+    outline: var(--zoar-focus-width) solid var(--zoar-focus-color);
+    outline-offset: var(--zoar-focus-offset);
+  }
+}
+
+.zoar-clock-fmt-btn,
+.zoar-clock-sound-btn {
+  font-size: 11px;
+}
+
+.zoar-clock-sound-btn[aria-pressed="false"] {
+  color: var(--zoar-atlas-muted);
+}
+
+.zoar-clock-ringing-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--zoar-color-primary, #bfa7f7) 18%, var(--zoar-atlas-card));
+  border: 1px solid color-mix(in srgb, var(--zoar-color-accent, #7e52e0) 52%, transparent);
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.zoar-clock-ringing-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.zoar-clock-ringing-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--zoar-atlas-ink);
+}
+
+.zoar-clock-ringing-meta {
+  font-size: 11px;
+  color: var(--zoar-atlas-muted);
+}
+
+.zoar-clock-private-notice {
+  margin: 0;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--zoar-atlas-card);
+  border: 1px solid var(--zoar-atlas-border);
+  color: var(--zoar-atlas-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* Segmented Mode Tabs */
+.zoar-clock-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--zoar-radius-pill);
+  background: color-mix(in srgb, var(--zoar-atlas-border) 42%, transparent);
+}
+
+.zoar-clock-tab {
+  appearance: none;
+  border: none;
+  border-radius: var(--zoar-radius-pill);
+  padding: 6px 8px;
+  background: transparent;
+  color: var(--zoar-atlas-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--zoar-motion-quick) ease,
+    color var(--zoar-motion-quick) ease;
+
+  &[aria-selected="true"] {
+    background: var(--zoar-atlas-card);
+    color: var(--zoar-atlas-ink);
+    box-shadow: 0 1px 3px #0000001a;
+  }
+
+  &:focus-visible {
+    outline: var(--zoar-focus-width) solid var(--zoar-focus-color);
+    outline-offset: -2px;
+  }
+}
+
+.zoar-clock-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+/* Shared Controls */
+.zoar-clock-section-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.zoar-clock-subtle-label {
+  font-size: 11px;
+  color: var(--zoar-atlas-muted);
+}
+
+.zoar-clock-btn {
+  appearance: none;
+  border: 1px solid var(--zoar-atlas-border);
+  border-radius: var(--zoar-radius-pill);
+  padding: 7px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--zoar-atlas-card);
+  color: var(--zoar-atlas-ink);
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: var(--zoar-focus-width) solid var(--zoar-focus-color);
+    outline-offset: var(--zoar-focus-offset);
+  }
+}
+
+.zoar-clock-btn-primary {
+  background: var(--zoar-color-dark);
+  border-color: var(--zoar-color-dark);
+  color: #fdfbff;
+
+  @media (prefers-color-scheme: dark) {
+    background: var(--zoar-color-primary);
+    border-color: var(--zoar-color-primary);
+    color: #161022;
+  }
+}
+
+.zoar-clock-btn-ghost {
+  background: transparent;
+}
+
+.zoar-clock-btn-sm {
+  padding: 4px 10px;
+  font-size: 11px;
+}
+
+.zoar-clock-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Readout Box (Timer & Pomodoro) */
+.zoar-clock-readout-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 10px;
+  border-radius: 16px;
+  background: var(--zoar-atlas-card);
+  border: 1px solid var(--zoar-atlas-border);
+}
+
+.zoar-clock-countdown-large {
+  font-size: 36px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.zoar-clock-status-caption {
+  font-size: 12px;
+  color: var(--zoar-atlas-muted);
+}
+
+.zoar-clock-presets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.zoar-clock-chip {
+  appearance: none;
+  border: 1px solid var(--zoar-atlas-border);
+  border-radius: var(--zoar-radius-pill);
+  padding: 5px 8px;
+  background: var(--zoar-atlas-card);
+  color: var(--zoar-atlas-ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--zoar-color-accent);
+  }
+
+  &:focus-visible {
+    outline: var(--zoar-focus-width) solid var(--zoar-focus-color);
+    outline-offset: var(--zoar-focus-offset);
+  }
+}
+
+/* Form Fields */
+.zoar-clock-alarm-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--zoar-atlas-card);
+  border: 1px solid var(--zoar-atlas-border);
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.zoar-clock-form-title {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.zoar-clock-form-row {
+  display: flex;
+  gap: 8px;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.zoar-clock-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.zoar-clock-field-grow {
+  flex: 1.6 1 0;
+}
+
+.zoar-clock-field-label {
+  font-size: 11px;
+  color: var(--zoar-atlas-muted);
+}
+
+.zoar-clock-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--zoar-atlas-border);
+  border-radius: 10px;
+  background: var(--zoar-atlas-surface);
+  color: var(--zoar-atlas-ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+
+  &:focus-visible {
+    outline: var(--zoar-focus-width) solid var(--zoar-focus-color);
+    outline-offset: 1px;
+  }
+}
+
+.zoar-clock-days-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.zoar-clock-day-btn {
+  appearance: none;
+  padding: 4px 0;
+  border: 1px solid var(--zoar-atlas-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--zoar-atlas-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+
+  &[aria-pressed="true"] {
+    background: var(--zoar-color-accent);
+    border-color: var(--zoar-color-accent);
+    color: #fdfbff;
+  }
+}
+
+.zoar-clock-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--zoar-color-danger);
+}
+
+/* Alarms List & Missed Banner */
+.zoar-clock-missed-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--zoar-color-amber) 14%, var(--zoar-atlas-card));
+  border: 1px solid color-mix(in srgb, var(--zoar-color-amber) 45%, transparent);
+  font-size: 12px;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.zoar-clock-alarm-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.zoar-clock-alarm-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--zoar-atlas-card);
+  border: 1px solid var(--zoar-atlas-border);
+
+  &.is-disabled {
+    opacity: 0.62;
+  }
+}
+
+.zoar-clock-alarm-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.zoar-clock-alarm-time {
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoar-clock-alarm-meta {
+  font-size: 11px;
+  color: var(--zoar-atlas-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zoar-clock-alarm-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.zoar-clock-switch {
+  accent-color: var(--zoar-color-accent);
+  cursor: pointer;
+
+  @media (prefers-color-scheme: dark) {
+    accent-color: var(--zoar-color-primary);
+  }
+}
+
+.zoar-clock-mini-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--zoar-atlas-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 6px;
+
+  &:hover {
+    color: var(--zoar-atlas-ink);
+  }
+
+  &.zoar-clock-mini-danger:hover {
+    color: var(--zoar-color-danger);
+  }
+
+  &:focus-visible {
+    outline: var(--zoar-focus-width) solid var(--zoar-focus-color);
+  }
+}
+
+.zoar-clock-empty {
+  margin: 6px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--zoar-atlas-muted);
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+/* Pomodoro */
+.zoar-clock-pomo-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.zoar-clock-phase-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: var(--zoar-radius-pill);
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--zoar-color-accent) 18%, transparent);
+  color: var(--zoar-focus-color);
+}
+
+.zoar-clock-cycles {
+  font-size: 11px;
+  color: var(--zoar-atlas-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.zoar-clock-details {
+  border-top: 1px solid var(--zoar-atlas-border);
+  padding-top: 8px;
+}
+
+.zoar-clock-details-summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--zoar-atlas-muted);
+  cursor: pointer;
+  margin-bottom: 8px;
+}
+
+.zoar-clock-pomo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* Non-blocking In-Chrome Completion Toast (Single Active Non-Private Window) */
+#zoar-clock-toast {
+  position: fixed;
+  z-index: 55;
+  top: 56px;
+  inset-inline-end: 16px;
+  max-width: 300px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--zoar-flyout-sheen), var(--zoar-flyout-background);
+  backdrop-filter: var(--zoar-flyout-backdrop);
+  box-shadow: var(--zoar-flyout-shadow);
+  color: var(--zoar-atlas-ink);
+  font-family: var(--zoar-font-family);
+}
+
+.zoar-clock-toast-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.zoar-clock-toast-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.zoar-clock-toast-body {
+  font-size: 12px;
+  color: var(--zoar-atlas-muted);
+}
+
+.zoar-clock-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.zoar-clock-toast-alarm {
+  border: 1px solid color-mix(in srgb, var(--zoar-color-accent, #7e52e0) 50%, transparent);
+}
+
+.zoar-clock-toast-dismiss {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--zoar-atlas-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+}
