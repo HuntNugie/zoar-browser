@@ -37,7 +37,10 @@
     {
       "source": "mcp-server",
       "destination": "mcp-server",
-      "exclude": ["node_modules", "dist"],
+      "exclude": [
+        "node_modules",
+        "dist"
+      ],
       "description": "Zoar MCP stdio sidecar (P0 read-only metadata, default-off)"
     }
   ],
@@ -67,7 +70,7 @@
       },
       {
         "file": "0005-visual-identity-themes-and-illustrations.patch",
-        "sha256": "59d05401b9845055c119a47c83ebc2d14fea74e58232344122ce7f0d20a47789",
+        "sha256": "7aaf44ae5a3b937c50065a614835eba09118c82f7195696e88655495e0c3bde1",
         "description": "Apply Zoar visual identity across newtab, Private Browsing, content-area, info-pages, and shared illustrations"
       },
       {

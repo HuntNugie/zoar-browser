@@ -117,6 +117,32 @@ body {
   gap: 4px;
 }
 
+.zf-overview-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.zf-overview-logo {
+  display: block;
+  flex: 0 0 auto;
+  inline-size: 40px;
+  block-size: 40px;
+  padding: 5px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background-color: light-dark(#ffffff, rgba(246, 242, 255, 0.96));
+  border: 1px solid light-dark(rgba(64, 56, 88, 0.12), rgba(169, 156, 208, 0.32));
+  box-shadow: light-dark(0 2px 8px rgba(64, 56, 88, 0.08), 0 4px 12px rgba(0, 0, 0, 0.28));
+  object-fit: contain;
+}
+
+.zf-overview-brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .zf-overview-title {
   margin: 0;
   font-size: 1.9rem;

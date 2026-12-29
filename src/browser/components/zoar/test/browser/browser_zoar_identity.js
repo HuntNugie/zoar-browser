@@ -57,6 +57,34 @@ add_task(async function test_zoar_brand_strings_and_chrome_identity_box() {
       settingsFavicon?.includes("zoar-hidden-path-color.svg"),
       `Focus Settings favicon uses original Hidden Path SVG: ${settingsFavicon}`
     );
+    await TestUtils.waitForCondition(
+      () => tab.linkedBrowser.contentDocument?.querySelector(".zf-overview-logo"),
+      "Focus Settings overview renders primary colored Hidden Path logo"
+    );
+    const overviewLogoSrc = tab.linkedBrowser.contentDocument
+      ?.querySelector(".zf-overview-logo")
+      ?.getAttribute("src");
+    Assert.ok(
+      overviewLogoSrc?.includes("zoar-hidden-path-color.svg"),
+      `Focus Settings header uses primary colored Hidden Path SVG: ${overviewLogoSrc}`
+    );
+    Assert.equal(
+      Services.prefs.getBoolPref("browser.promo.focus.enabled", true),
+      false,
+      "Firefox Focus promotional card pref is disabled in Zoar branding"
+    );
+    Assert.ok(
+      !/nightly|mozilla\.org/i.test(
+        Services.prefs.getStringPref("app.update.url.manual", "")
+      ),
+      "No unapproved Mozilla Nightly manual update endpoint"
+    );
+    Assert.ok(
+      !/nightly|mozilla\.org/i.test(
+        Services.prefs.getStringPref("app.update.url.details", "")
+      ),
+      "No unapproved Mozilla Nightly details update endpoint"
+    );
   } finally {
     BrowserTestUtils.removeTab(tab);
   }
@@ -130,22 +158,49 @@ add_task(async function test_private_browsing_zoar_visual_identity_and_isolation
   Assert.equal(enableResult.code, "PERMISSION_DENIED");
   Assert.equal(enableResult.reason, "private_browsing");
 
-  // Verify about:privatebrowsing shows Zoar copy and never Nightly/Firefox
-  const infoBody = await SpecialPowers.spawn(
+  // Verify about:privatebrowsing shows Zoar copy, primary colored Hidden Path logo,
+  // and ZERO Firefox Focus promotional card.
+  const pbCheck = await SpecialPowers.spawn(
     priv.gBrowser.selectedBrowser,
     [],
     () => {
-      const el = content.document.getElementById("info-body");
-      return el ? el.textContent.trim() : "";
+      const infoEl = content.document.getElementById("info-body");
+      const logoEl = content.document.querySelector(".logo");
+      const promoEl = content.document.querySelector(".promo.promo-visible, .promo");
+      const bodyText = content.document.body?.textContent || "";
+      return {
+        infoBody: infoEl ? infoEl.textContent.trim() : "",
+        logoBg: logoEl ? content.getComputedStyle(logoEl).backgroundImage : "",
+        promoVisible: Boolean(
+          promoEl &&
+            content.getComputedStyle(promoEl).display !== "none" &&
+            promoEl.getBoundingClientRect().height > 0
+        ),
+        hasFocusText: /Firefox Focus|Download Firefox/i.test(bodyText),
+      };
     }
   );
   Assert.ok(
-    infoBody.includes("Zoar"),
-    `about:privatebrowsing mentions Zoar: ${infoBody}`
+    pbCheck.infoBody.includes("Zoar"),
+    `about:privatebrowsing mentions Zoar: ${pbCheck.infoBody}`
   );
   Assert.ok(
-    !/nightly|firefox/i.test(infoBody),
-    `about:privatebrowsing has no Nightly/Firefox text: ${infoBody}`
+    !/nightly|firefox/i.test(pbCheck.infoBody),
+    `about:privatebrowsing has no Nightly/Firefox text: ${pbCheck.infoBody}`
+  );
+  Assert.ok(
+    pbCheck.logoBg.includes("zoar-hidden-path-color.svg"),
+    `about:privatebrowsing uses primary colored Hidden Path logo: ${pbCheck.logoBg}`
+  );
+  Assert.equal(
+    pbCheck.promoVisible,
+    false,
+    "about:privatebrowsing does not display Firefox Focus promotional card"
+  );
+  Assert.equal(
+    pbCheck.hasFocusText,
+    false,
+    "about:privatebrowsing contains zero Firefox Focus marketing copy"
   );
 
   // Forced-colors / high-contrast suspends Zoar Private Chrome cleanly

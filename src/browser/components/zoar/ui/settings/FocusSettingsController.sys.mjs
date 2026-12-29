@@ -417,8 +417,16 @@ export class FocusSettingsController {
     view.id = "zoar-focus-overview";
     view.setAttribute("aria-labelledby", "zoar-focus-overview-title");
 
-    // Header: "Settings." + "Pure Focus"
+    // Header: official colored Hidden Path brand mark + "Settings." + "Pure Focus"
     const header = el(doc, "header", "zf-overview-header");
+    const brandRow = el(doc, "div", "zf-overview-brand");
+    const brandLogo = el(doc, "img", "zf-overview-logo");
+    brandLogo.src = "chrome://branding/content/zoar-hidden-path-color.svg";
+    brandLogo.alt = "";
+    brandLogo.setAttribute("aria-hidden", "true");
+    brandLogo.width = 40;
+    brandLogo.height = 40;
+    const brandText = el(doc, "div", "zf-overview-brand-text");
     const title = el(doc, "h1", "zf-overview-title", "zoar-focus-overview-title");
     title.id = "zoar-focus-overview-title";
     const tagline = el(
@@ -427,7 +435,9 @@ export class FocusSettingsController {
       "zf-overview-tagline",
       "zoar-focus-overview-tagline"
     );
-    header.append(title, tagline);
+    brandText.append(title, tagline);
+    brandRow.append(brandLogo, brandText);
+    header.append(brandRow);
 
     // Minimal local search field: "Find a setting..."
     const searchWrap = el(doc, "div", "zf-search-wrap");
