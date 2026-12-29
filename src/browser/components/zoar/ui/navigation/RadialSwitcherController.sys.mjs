@@ -31,6 +31,18 @@ function isShortcutCaptureFocused(win) {
   return Boolean(contentActive?.dataset?.zoarShortcutCapture);
 }
 
+function isZoarChromeInputFocused(win) {
+  const active = win.document?.activeElement;
+  if (!active || !active.matches?.("input, textarea, select")) {
+    return false;
+  }
+  return Boolean(
+    active.closest?.(
+      "[data-zoar-atlas], #zoar-clock-popup, #zoar-command-center"
+    )
+  );
+}
+
 export class RadialSwitcherController {
   #window;
   #document;
@@ -101,6 +113,11 @@ export class RadialSwitcherController {
       return;
     }
     if (ShortcutUtils.getSystemActionForEvent(event) !== ShortcutUtils.CYCLE_TABS) {
+      return;
+    }
+    if (isZoarChromeInputFocused(win)) {
+      event.preventDefault();
+      event.stopPropagation();
       return;
     }
     if (

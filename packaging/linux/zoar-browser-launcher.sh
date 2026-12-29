@@ -41,6 +41,24 @@ if [[ "$HAS_PROFILE_ARG" == "0" && "$IS_INFO_ARG" == "0" ]]; then
   mkdir -p "$ZOAR_DEFAULT_PROFILE"
   chmod 700 "$ZOAR_DATA_HOME" "$ZOAR_DEFAULT_PROFILE" 2>/dev/null || true
   EXTRA_ARGS+=(--profile "$ZOAR_DEFAULT_PROFILE")
+
+  # Automatically invalidate stale Firefox startupCache once after an in-place
+  # package upgrade so updated Zoar JS modules take effect immediately without
+  # touching any user profile data.
+  META_FILE="$RUNTIME_DIR/zoar-package-metadata.json"
+  STAMP_FILE="$ZOAR_DEFAULT_PROFILE/.zoar-runtime-stamp"
+  if [[ -r "$META_FILE" ]]; then
+    CURRENT_STAMP="$(grep -E '"(productCommit|buildId)"' "$META_FILE" | tr -d '[:space:]",')"
+    PREV_STAMP=""
+    if [[ -r "$STAMP_FILE" ]]; then
+      PREV_STAMP="$(cat "$STAMP_FILE" 2>/dev/null || true)"
+    fi
+    if [[ -n "$CURRENT_STAMP" && "$CURRENT_STAMP" != "$PREV_STAMP" ]]; then
+      EXTRA_ARGS+=(-purgecaches)
+      printf '%s\n' "$CURRENT_STAMP" > "$STAMP_FILE" 2>/dev/null || true
+      chmod 600 "$STAMP_FILE" 2>/dev/null || true
+    fi
+  fi
 fi
 
 exec "$RUNTIME_DIR/firefox" "${EXTRA_ARGS[@]}" "$@"

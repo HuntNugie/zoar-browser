@@ -117,7 +117,8 @@ export function openAtlasEditor(
   folderId,
   onSubmit,
   onCancel,
-  signal
+  signal,
+  onTransition = null
 ) {
   const { atlasEdit: kind, atlasEditId: id } = opener.dataset;
   const { graph, graphRevision, selectedWorkspaceId: workspaceId } = snapshot;
@@ -188,6 +189,7 @@ export function openAtlasEditor(
   view.anchorEditor(opener, local.signal);
 
   const form = element(doc, "form", "zoar-atlas-editor");
+  form.noValidate = true;
   const heading = element(doc, "h2", "zoar-atlas-edit-heading");
   heading.id = "zoar-atlas-edit-heading";
   form.setAttribute("aria-labelledby", heading.id);
@@ -219,10 +221,13 @@ export function openAtlasEditor(
     );
     if (type.endsWith(".rename") || type.endsWith(".create")) {
       const input = element(doc, "input");
+      input.type = "text";
       input.name = "name";
       input.required = true;
+      input.setAttribute("aria-required", "true");
       input.maxLength = 100;
       input.autocomplete = "off";
+      input.spellcheck = false;
       input.dir = "auto";
       if (type.endsWith(".rename")) {
         input.value = (folder ?? workspace).name;
@@ -329,37 +334,115 @@ export function openAtlasEditor(
         }))
       );
     }
-    popover.replaceChildren(form);
-    const focusField = controls.querySelector("input, select");
-    (focusField ?? cancel).focus();
-    if (type.endsWith(".rename")) {
-      focusField.select();
+    const applyTransition = () => {
+      popover.replaceChildren(form);
+      const focusField = controls.querySelector("input, select");
+      (focusField ?? cancel).focus({ preventScroll: true });
+      if (type.endsWith(".rename") && focusField?.select) {
+        focusField.select();
+      }
+    };
+    if (typeof onTransition === "function") {
+      onTransition(applyTransition);
+    } else {
+      applyTransition();
     }
   };
+
+  // Contain Tab focus inside the active editor popover and prevent ordinary
+  // text-editing keys from propagating to browser chrome accelerators while
+  // preserving Escape cancellation, Enter submit, and standard edit shortcuts.
+  popover.addEventListener(
+    "keydown",
+    event => {
+      if (event.isComposing || event.keyCode === 229) {
+        return;
+      }
+      if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const focusables = [
+          ...popover.querySelectorAll(
+            'input:not([disabled]):not([hidden]), select:not([disabled]):not([hidden]), textarea:not([disabled]):not([hidden]), button:not([disabled]):not([hidden])'
+          ),
+        ];
+        if (focusables.length) {
+          const idx = focusables.indexOf(doc.activeElement);
+          const next = event.shiftKey
+            ? (idx <= 0 ? focusables.length - 1 : idx - 1)
+            : (idx < 0 || idx >= focusables.length - 1 ? 0 : idx + 1);
+          event.preventDefault();
+          event.stopPropagation();
+          focusables[next].focus({ preventScroll: true });
+        }
+        return;
+      }
+      const inTextInput = Boolean(
+        event.target?.matches?.("input, textarea") && popover.contains(event.target)
+      );
+      if (!inTextInput || event.key === "Escape") {
+        return;
+      }
+      if (!event.altKey && !event.metaKey && !event.ctrlKey) {
+        event.stopPropagation();
+        return;
+      }
+      // Keep standard text-editing shortcuts (Select All, Copy, Cut, Paste, Undo,
+      // Redo, word movement/deletion) scoped to the input without leaking to chrome.
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        /^(?:a|c|v|x|z|y|ArrowLeft|ArrowRight|Home|End|Backspace|Delete)$/i.test(
+          event.key
+        )
+      ) {
+        event.stopPropagation();
+      }
+    },
+    listen
+  );
 
   cancel.addEventListener("click", onCancel, listen);
   const commit = () => {
     const read = name => form.elements.namedItem(name).value;
     let fields;
     switch (type) {
-      case "workspace.create":
+      case "workspace.create": {
+        const trimmed = read("name").trim();
+        if (!trimmed) {
+          view.showError("zoar-atlas-feedback-name");
+          form.elements.namedItem("name")?.focus({ preventScroll: true });
+          return;
+        }
         fields = {
-          name: read("name").trim(),
+          name: trimmed,
           color: "#bfa7f7",
           order: nextOrder(graph.workspaces),
         };
         break;
-      case "workspace.rename":
-        fields = { workspaceId, name: read("name").trim() };
+      }
+      case "workspace.rename": {
+        const trimmed = read("name").trim();
+        if (!trimmed) {
+          view.showError("zoar-atlas-feedback-name");
+          form.elements.namedItem("name")?.focus({ preventScroll: true });
+          return;
+        }
+        fields = { workspaceId, name: trimmed };
         break;
+      }
       case "workspace.delete":
         fields = { workspaceId, confirmed: true, rehome: "inbox" };
         break;
-      case "folder.create":
+      case "folder.create": {
+        const trimmed = read("name").trim();
+        if (!trimmed) {
+          view.showError("zoar-atlas-feedback-name");
+          form.elements.namedItem("name")?.focus({ preventScroll: true });
+          return;
+        }
         fields = {
           workspaceId,
           parentId: folderId,
-          name: read("name").trim(),
+          name: trimmed,
           position: { x: 0, y: 0 },
           order: nextOrder(
             graph.folders.filter(
@@ -369,9 +452,17 @@ export function openAtlasEditor(
           ),
         };
         break;
-      case "folder.rename":
-        fields = { folderId: id, name: read("name").trim() };
+      }
+      case "folder.rename": {
+        const trimmed = read("name").trim();
+        if (!trimmed) {
+          view.showError("zoar-atlas-feedback-name");
+          form.elements.namedItem("name")?.focus({ preventScroll: true });
+          return;
+        }
+        fields = { folderId: id, name: trimmed };
         break;
+      }
       case "folder.delete":
         fields = { folderId: id, confirmed: true, rehome: "parent" };
         break;
@@ -491,24 +582,32 @@ export function openAtlasEditor(
         "data-atlas-destructive",
         action.endsWith(".delete")
       );
-      item.addEventListener("click", () => {
-        if (action === "tab.close") {
-          onSubmit({ type: action, tabId: id }, graphRevision);
-        } else if (action === "tab.pin" || action === "tab.unpin") {
-          onSubmit({ type: "tab.pin", tabId: id, pinned: action === "tab.pin" }, graphRevision);
-        } else if (action === "tab.favorite" || action === "tab.unfavorite") {
-          onSubmit(
-            {
-              type: "tab.setFavorite",
-              tabId: id,
-              favorite: action === "tab.favorite",
-            },
-            graphRevision
-          );
-        } else {
-          renderFields(action);
-        }
-      }, listen);
+      item.addEventListener(
+        "click",
+        event => {
+          event.stopPropagation();
+          if (action === "tab.close") {
+            onSubmit({ type: action, tabId: id }, graphRevision);
+          } else if (action === "tab.pin" || action === "tab.unpin") {
+            onSubmit(
+              { type: "tab.pin", tabId: id, pinned: action === "tab.pin" },
+              graphRevision
+            );
+          } else if (action === "tab.favorite" || action === "tab.unfavorite") {
+            onSubmit(
+              {
+                type: "tab.setFavorite",
+                tabId: id,
+                favorite: action === "tab.favorite",
+              },
+              graphRevision
+            );
+          } else {
+            renderFields(action);
+          }
+        },
+        listen
+      );
       menu.append(item);
     }
     menu.addEventListener(

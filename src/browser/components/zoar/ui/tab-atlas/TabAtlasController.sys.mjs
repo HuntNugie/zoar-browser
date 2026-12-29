@@ -108,6 +108,7 @@ export class TabAtlasController {
   #openRadial;
   #getCapabilities;
   #unregister;
+  #overlayCloseHandler = null;
   #button;
   #scope;
   #localized = false;
@@ -188,7 +189,8 @@ export class TabAtlasController {
       throw new Error("Tab Atlas stylesheet could not be applied");
     }
     button.addEventListener("command", this.#toggle);
-    this.#unregister = this.#coordinator?.register(() => this.close());
+    this.#overlayCloseHandler = () => this.close();
+    this.#unregister = this.#coordinator?.register(this.#overlayCloseHandler);
     if (adopting && adoptedSlot.pendingOpen) {
       this.#window.queueMicrotask(() => {
         if (!this.#destroyed && !this.#scope) {
@@ -286,7 +288,7 @@ export class TabAtlasController {
     ) {
       return false;
     }
-    this.#coordinator?.activate(null);
+    this.#coordinator?.activate(this.#overlayCloseHandler);
     removeClosingAtlasPanel(doc.querySelector("[data-atlas-closing]"));
     const caps = this.#getCapabilities?.() ?? {
       commandCenter: Boolean(this.#openCommandCenter),
@@ -314,6 +316,9 @@ export class TabAtlasController {
       lifetime,
       folderId,
       workspaceId: snapshot.selectedWorkspaceId,
+      ownedPopups: new Set(),
+      lastInternalPointerTarget: null,
+      editorTransitioning: false,
     });
     const listen = { signal };
     const capture = { signal, capture: true };
@@ -365,74 +370,177 @@ export class TabAtlasController {
         this.#close();
       }
     };
-    const nativeObserver = new win.MutationObserver(suspendForNative);
-    nativeObserver.observe(win.gURLBar, { attributeFilter: ["open"] });
-    nativeObserver.observe(browserArea, {
-      subtree: true,
-      attributeFilter: ["tabDialogShowing"],
-    });
-    signal.addEventListener("abort", () => nativeObserver.disconnect(), {
-      once: true,
-    });
     win.gBrowser.tabContainer.addEventListener(
       "TabSelect",
       suspendForNative,
       listen
     );
 
-    let ownedSelectPopup;
-    const outside = event => {
-      if (
-        !panel.contains(event.target) &&
-        !this.#button.contains(event.target) &&
-        !ownedSelectPopup?.contains(event.target)
-      ) {
-        this.#close();
+    const isInsideAtlasOrOwned = (node, event = null) => {
+      const checkNode = n => {
+        if (!n || typeof n.nodeType !== "number") {
+          return false;
+        }
+        if (panel.contains(n) || this.#button?.contains(n)) {
+          return true;
+        }
+        for (const popup of scope.ownedPopups) {
+          if (popup === n || popup.contains?.(n)) {
+            return true;
+          }
+        }
+        return false;
+      };
+      if (checkNode(node)) {
+        return true;
       }
+      if (event?.originalTarget && checkNode(event.originalTarget)) {
+        return true;
+      }
+      if (typeof event?.composedPath === "function") {
+        for (const pathNode of event.composedPath()) {
+          if (checkNode(pathNode)) {
+            return true;
+          }
+        }
+      }
+      return false;
     };
-    doc.addEventListener("pointerdown", outside, capture);
-    doc.addEventListener("focusin", outside, capture);
-    doc.addEventListener(
-      "popupshowing",
-      event => {
-        if (
-          event.target.parentElement?.id === "ContentSelectDropdown" &&
-          doc.activeElement?.matches("select") &&
-          panel.contains(doc.activeElement)
-        ) {
-          ownedSelectPopup = event.target;
-          event.target.addEventListener(
-            "popuphidden",
-            () => {
-              ownedSelectPopup = null;
-            },
-            { once: true, signal }
-          );
-        } else if (event.target.localName !== "tooltip") {
-          this.#close();
+
+    const isOwnedNativePopup = popupNode => {
+      if (!popupNode) {
+        return false;
+      }
+      // Native <select> dropdown owned by a <select> inside Tab Atlas
+      // (checks both activeElement and lastInternalPointerTarget for Wayland
+      // where popupshowing can fire before focus settles onto the <select>).
+      const isSelectPopup =
+        popupNode.id === "ContentSelectDropdownPopup" ||
+        popupNode.parentElement?.id === "ContentSelectDropdown";
+      if (isSelectPopup) {
+        const active = doc.activeElement;
+        const fromActive =
+          active && panel.contains(active) && active.matches?.("select");
+        const fromPointer =
+          scope.lastInternalPointerTarget &&
+          panel.contains(scope.lastInternalPointerTarget) &&
+          Boolean(scope.lastInternalPointerTarget.closest?.("select"));
+        return Boolean(fromActive || fromPointer);
+      }
+
+      // Native form helper / validation / picker popups owned by an active
+      // form control inside Tab Atlas (never unrelated browser/content popups).
+      if (
+        popupNode.id === "DateTimePickerPanel" ||
+        popupNode.id === "invalid-form-popup" ||
+        popupNode.id === "PopupAutoComplete"
+      ) {
+        const active = doc.activeElement;
+        return Boolean(
+          active &&
+            panel.contains(active) &&
+            active.matches?.("input, textarea, select")
+        );
+      }
+
+      // Native text-editing context menus (Cut/Copy/Paste/Select All) and
+      // their submenus opened directly on an input/control inside Tab Atlas.
+      if (popupNode.localName === "menupopup") {
+        if (popupNode.triggerNode && panel.contains(popupNode.triggerNode)) {
+          return true;
         }
+        const parentPopup = popupNode.parentElement?.closest?.("menupopup");
+        if (parentPopup && scope.ownedPopups.has(parentPopup)) {
+          return true;
+        }
+        if (popupNode.id === "textbox-contextmenu") {
+          const active = doc.activeElement;
+          const fromActive =
+            active &&
+            panel.contains(active) &&
+            active.matches?.("input, textarea");
+          const fromPointer =
+            scope.lastInternalPointerTarget &&
+            panel.contains(scope.lastInternalPointerTarget) &&
+            Boolean(
+              scope.lastInternalPointerTarget.closest?.("input, textarea")
+            );
+          return Boolean(fromActive || fromPointer);
+        }
+      }
+
+      return false;
+    };
+
+    const trackOwnedPopup = popupNode => {
+      scope.ownedPopups.add(popupNode);
+      popupNode.addEventListener(
+        "popuphidden",
+        () => {
+          scope.ownedPopups.delete(popupNode);
+        },
+        { once: true, signal }
+      );
+    };
+
+    // Outside-click dismissal (preserves clicks inside Tab Atlas, anonymous
+    // input internals, and native popups/dropdowns owned by Tab Atlas).
+    doc.addEventListener(
+      "pointerdown",
+      event => {
+        if (isInsideAtlasOrOwned(event.target, event)) {
+          if (
+            event.target &&
+            typeof event.target.nodeType === "number" &&
+            panel.contains(event.target)
+          ) {
+            scope.lastInternalPointerTarget = event.target;
+          }
+          return;
+        }
+        this.#close();
       },
       capture
     );
+
+    // Outside-focus dismissal (preserves transient focus drops during internal
+    // menu->form DOM replacement, Wayland IME activation, and owned popups,
+    // while immediately dismissing when focus intentionally leaves Tab Atlas).
     doc.addEventListener(
-      "beforetoggle",
+      "focusin",
       event => {
-        if (
-          event.newState === "open" &&
-          ["pointerlock-warning", "fullscreen-warning"].includes(
-            event.target.id
-          )
-        ) {
-          this.#close();
+        if (scope.editorTransitioning || scope.ownedPopups.size > 0) {
+          return;
         }
+        const target = event.target;
+        if (
+          !target ||
+          target === doc ||
+          target === doc.body ||
+          target === doc.documentElement ||
+          (target.nodeType === win.Node.ELEMENT_NODE && !target.isConnected)
+        ) {
+          return;
+        }
+        if (isInsideAtlasOrOwned(target, event)) {
+          return;
+        }
+        this.#close();
       },
       capture
     );
-    win.addEventListener(
-      "DOMWillOpenModalDialog",
-      () => this.#close(),
-      capture
-    );
+
+    // Native security, permission, and external browser overlay priority:
+    // dismiss immediately for all unowned overlays while allowing owned form popups.
+    observeNativeDismissal(win, browserArea, signal, () => this.#close(), {
+      isOwnedPopup: popupNode => {
+        if (isOwnedNativePopup(popupNode)) {
+          trackOwnedPopup(popupNode);
+          return true;
+        }
+        return false;
+      },
+    });
     panel.addEventListener(
       "keydown",
       event => {
@@ -535,7 +643,7 @@ export class TabAtlasController {
   }
 
   #openPrivate(browserArea) {
-    this.#coordinator?.activate(null);
+    this.#coordinator?.activate(this.#overlayCloseHandler);
     const win = this.#window;
     const doc = this.#document;
     const browser = win.gBrowser;
@@ -683,9 +791,12 @@ export class TabAtlasController {
   }
 
   #onClick = event => {
-    const target = event.target.closest?.("button");
     const scope = this.#scope;
-    if (!target || target.disabled || !scope) {
+    if (!scope || scope.view.editorHost?.contains(event.target)) {
+      return;
+    }
+    const target = event.target.closest?.("button");
+    if (!target || target.disabled) {
       return;
     }
     if (target.dataset.atlasGrip && !scope.busy) {
@@ -729,12 +840,25 @@ export class TabAtlasController {
         this.#commands.getSnapshot(),
         scope.folderId,
         (command, revision) => {
-          scope.closeEditor(true);
-          scope.closeEditor = null;
+          scope.editorTransitioning = true;
+          try {
+            scope.closeEditor(true);
+            scope.closeEditor = null;
+          } finally {
+            scope.editorTransitioning = false;
+          }
           this.#execute(scope, command, revision);
         },
         () => this.#cancelEditor(scope),
-        scope.lifetime.signal
+        scope.lifetime.signal,
+        fn => {
+          scope.editorTransitioning = true;
+          try {
+            fn();
+          } finally {
+            scope.editorTransitioning = false;
+          }
+        }
       );
       if (!scope.closeEditor) {
         scope.view.showError("zoar-atlas-feedback-target");
@@ -859,8 +983,13 @@ export class TabAtlasController {
   }
 
   #cancelEditor(scope) {
-    scope.closeEditor?.(true);
-    scope.closeEditor = null;
+    scope.editorTransitioning = true;
+    try {
+      scope.closeEditor?.(true);
+      scope.closeEditor = null;
+    } finally {
+      scope.editorTransitioning = false;
+    }
     scope.view.showStatus("zoar-atlas-feedback-cancelled");
   }
 

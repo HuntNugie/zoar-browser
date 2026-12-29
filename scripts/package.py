@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tarfile
@@ -132,6 +133,23 @@ def inject_runtime_overlays(runtime_dir: pathlib.Path, metadata: dict):
     shutil.copy2(pkg_linux / "zoar.cfg", runtime_dir / "zoar.cfg")
     os.chmod(runtime_dir / "zoar.cfg", 0o644)
 
+    # Stamp a unique package BuildID into application.ini / platform.ini so
+    # in-place package upgrades always invalidate Firefox's startupCache without
+    # modifying user profiles or browsing data.
+    build_id = metadata.get("buildId")
+    if build_id:
+        for ini_name in ("application.ini", "platform.ini"):
+            ini_path = runtime_dir / ini_name
+            if ini_path.is_file():
+                text = ini_path.read_text(encoding="utf-8")
+                updated = re.sub(
+                    r"(?m)^BuildID=.*$",
+                    f"BuildID={build_id}",
+                    text,
+                )
+                if updated != text:
+                    ini_path.write_text(updated, encoding="utf-8")
+
     # Write package provenance metadata
     meta_path = runtime_dir / "zoar-package-metadata.json"
     meta_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
@@ -179,6 +197,7 @@ def build_packages(work_dir: pathlib.Path, out_dir: pathlib.Path, mozbuild_state
     except Exception:
         pass
 
+    now_utc = datetime.now(timezone.utc)
     metadata = {
         "product": "Zoar Browser",
         "tagline": "Pure Focus",
@@ -187,11 +206,12 @@ def build_packages(work_dir: pathlib.Path, out_dir: pathlib.Path, mozbuild_state
         "engineVersion": version,
         "upstreamCommit": manifest["engine"]["upstreamCommit"],
         "productCommit": product_commit,
+        "buildId": now_utc.strftime("%Y%m%d%H%M%S"),
         "primaryLogo": "branding/unofficial/content/zoar-hidden-path-color.svg",
         "profileIsolationDir": "${XDG_DATA_HOME:-$HOME/.local/share}/zoar-browser/profiles/default",
         "mcpDefaultOff": True,
         "appUpdateEnabled": False,
-        "packagedAtUtc": datetime.now(timezone.utc).isoformat(),
+        "packagedAtUtc": now_utc.isoformat(),
     }
 
     out_dir.mkdir(parents=True, exist_ok=True)
