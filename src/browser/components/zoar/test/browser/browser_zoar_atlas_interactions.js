@@ -752,3 +752,147 @@ add_task(async function test_workspace_input_stability_and_overlay_isolation() {
   }
   await BrowserTestUtils.closeWindow(win);
 });
+
+add_task(
+  async function test_atlas_idle_stability_passive_panels_and_background_updates() {
+    const ctx = await openEditorWindow();
+    const { win } = ctx;
+    const doc = win.document;
+    const atlasBtn = doc.getElementById("zoar-atlas-button");
+
+    try {
+      // 1. Passive non-security Firefox panels (confirmation-hint, tab-preview-panel,
+      //    feature-callout, and role="tooltip" panels) must NEVER dismiss Tab Atlas.
+      const passiveIds = [
+        "confirmation-hint",
+        "tab-preview-panel",
+        "feature-callout",
+      ];
+      for (const id of passiveIds) {
+        let node = doc.getElementById(id);
+        let synthetic = false;
+        if (!node) {
+          node = doc.createXULElement("panel");
+          node.id = id;
+          doc.documentElement.append(node);
+          synthetic = true;
+        }
+        try {
+          node.dispatchEvent(
+            new win.Event("popupshowing", { bubbles: true, cancelable: true })
+          );
+          Assert.ok(
+            Boolean(doc.getElementById("zoar-tab-atlas")),
+            `Passive non-security panel #${id} keeps Tab Atlas open`
+          );
+        } finally {
+          if (synthetic) {
+            node.remove();
+          }
+        }
+      }
+
+      const roleTooltipPanel = doc.createXULElement("panel");
+      roleTooltipPanel.id = "zoar-test-tooltip-role-panel";
+      roleTooltipPanel.setAttribute("role", "tooltip");
+      doc.documentElement.append(roleTooltipPanel);
+      try {
+        roleTooltipPanel.dispatchEvent(
+          new win.Event("popupshowing", { bubbles: true, cancelable: true })
+        );
+        Assert.ok(
+          Boolean(doc.getElementById("zoar-tab-atlas")),
+          'Passive role="tooltip" panel keeps Tab Atlas open'
+        );
+      } finally {
+        roleTooltipPanel.remove();
+      }
+
+      // 2. Background tab updates, DOM reconciliation, and workspace editing
+      //    while idle keep Tab Atlas & active editor open without keyset thrash.
+      const initialKeyset = doc.getElementById("zoar-keyset");
+      action(ctx, "workspace");
+      operation(ctx, "workspace.create");
+      const nameInput = editor(ctx).elements.name;
+      Assert.equal(doc.activeElement, nameInput, "Workspace editor input focused");
+      EventUtils.sendString("Idle Draft", win);
+
+      const bgTab = BrowserTestUtils.addTab(
+        win.gBrowser,
+        "data:text/html,<title>Background Idle 1</title>"
+      );
+      await TestUtils.waitForCondition(
+        () =>
+          ctx.commands
+            .getSnapshot()
+            .tabs.some(row => row.title === "Background Idle 1")
+      );
+      bgTab.setAttribute("label", "Background Idle 2");
+      await new Promise(r =>
+        win.requestAnimationFrame(() => win.requestAnimationFrame(r))
+      );
+      Assert.ok(
+        Boolean(doc.getElementById("zoar-tab-atlas")),
+        "Tab Atlas stays open across background tab creation and title updates"
+      );
+      Assert.equal(
+        doc.activeElement,
+        nameInput,
+        "Workspace editor input retains focus during background tab reconciliation"
+      );
+      Assert.equal(
+        nameInput.value,
+        "Idle Draft",
+        "Unsaved workspace name draft survives background tab updates"
+      );
+      Assert.equal(
+        doc.getElementById("zoar-keyset"),
+        initialKeyset,
+        "Background tab updates do not thrash or recreate #zoar-keyset"
+      );
+      BrowserTestUtils.removeTab(bgTab);
+      await new Promise(r =>
+        win.requestAnimationFrame(() => win.requestAnimationFrame(r))
+      );
+      Assert.ok(
+        Boolean(doc.getElementById("zoar-tab-atlas")),
+        "Tab Atlas stays open when a background tab closes"
+      );
+      EventUtils.synthesizeKey("KEY_Escape", {}, win);
+      await live(ctx, "cancelled");
+
+      // 3. Unknown / security / permission panels STILL fail closed and dismiss Tab Atlas.
+      const unknownPanel = doc.createXULElement("panel");
+      unknownPanel.id = "zoar-test-unknown-panel";
+      doc.documentElement.append(unknownPanel);
+      try {
+        unknownPanel.dispatchEvent(
+          new win.Event("popupshowing", { bubbles: true, cancelable: true })
+        );
+        await TestUtils.waitForCondition(
+          () => !doc.getElementById("zoar-tab-atlas"),
+          "Unknown non-allowlisted panel fails closed and dismisses Tab Atlas"
+        );
+      } finally {
+        unknownPanel.remove();
+      }
+
+      // 4. Legitimate security/permission/identity popup still dismisses immediately.
+      atlasBtn.click();
+      await TestUtils.waitForCondition(() => doc.getElementById("zoar-tab-atlas"));
+      const identityPopup =
+        doc.getElementById("identity-popup") ||
+        doc.getElementById("notification-popup");
+      Assert.ok(identityPopup, "Native security/identity popup exists");
+      identityPopup.dispatchEvent(
+        new win.Event("popupshowing", { bubbles: true, cancelable: true })
+      );
+      await TestUtils.waitForCondition(
+        () => !doc.getElementById("zoar-tab-atlas"),
+        "Native security/identity popup immediately dismisses Tab Atlas"
+      );
+    } finally {
+      await BrowserTestUtils.closeWindow(win);
+    }
+  }
+);

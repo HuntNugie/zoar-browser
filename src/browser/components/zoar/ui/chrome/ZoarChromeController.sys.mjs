@@ -73,6 +73,7 @@ export class ZoarChromeController {
   #islandSurface;
   #islandLifetime;
   #keysetLifetime;
+  #keysetSignature = null;
   #repository;
   #isPrivate;
   #marker;
@@ -602,20 +603,34 @@ export class ZoarChromeController {
   }
 
   #syncKeyset() {
-    this.#keysetLifetime?.abort();
-    this.#keysetLifetime = null;
     if (!this.#baseMounted || this.#window.closed) {
+      this.#keysetLifetime?.abort();
+      this.#keysetLifetime = null;
+      this.#keysetSignature = null;
       return;
     }
     const win = this.#window;
     const configured = readConfiguredShortcuts();
-    this.#atlas?.setShortcutHint(configured.atlas);
     const activeBindings = {
       atlas: this.#atlas ? configured.atlas : "",
       commandCenter: this.#commandCenter ? configured.commandCenter : "",
       dock: this.#dock ? configured.dock : "",
       radial: this.#radial ? configured.radial : "",
     };
+    const nextSignature = JSON.stringify([
+      activeBindings,
+      Boolean(this.#atlas),
+      Boolean(this.#commandCenter),
+      Boolean(this.#dock),
+      Boolean(this.#radial),
+    ]);
+    if (this.#keysetLifetime && this.#keysetSignature === nextSignature) {
+      return;
+    }
+    this.#keysetLifetime?.abort();
+    this.#keysetLifetime = null;
+    this.#keysetSignature = nextSignature;
+    this.#atlas?.setShortcutHint(configured.atlas);
     const handlers = {
       atlas: () => {
         if (!this.#atlas) {
@@ -697,6 +712,7 @@ export class ZoarChromeController {
   #unmountNavigation() {
     this.#keysetLifetime?.abort();
     this.#keysetLifetime = null;
+    this.#keysetSignature = null;
     this.#tabStrip.unmount();
     this.#radial?.destroy();
     this.#radial = null;

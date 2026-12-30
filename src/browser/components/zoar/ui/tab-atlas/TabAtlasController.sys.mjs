@@ -319,12 +319,23 @@ export class TabAtlasController {
       ownedPopups: new Set(),
       lastInternalPointerTarget: null,
       editorTransitioning: false,
+      reconciling: false,
     });
     const listen = { signal };
     const capture = { signal, capture: true };
     const island = doc.getElementById("zoar-flex-island-surface");
     browserArea.append(panel);
-    const place = () => {
+    const place = (initial = false) => {
+      if (
+        !initial &&
+        (doc.hidden ||
+          win.innerHeight <= 0 ||
+          browserArea.getBoundingClientRect().height <= 0)
+      ) {
+        // Never dismiss Tab Atlas due to transient occluded/minimized/0px
+        // Wayland layout frames while idle; reposition once visible again.
+        return;
+      }
       if (!positionAtlasPanel(win, browserArea, this.#navBar, island, panel)) {
         this.#close("toggle");
         return;
@@ -346,18 +357,27 @@ export class TabAtlasController {
         }
       }
     };
-    place();
+    place(true);
     if (signal.aborted) {
       return false;
     }
     this.#button.setAttribute("aria-controls", panel.id);
     this.#button.setAttribute("aria-expanded", "true");
-    const observer = new win.ResizeObserver(place);
+    const observer = new win.ResizeObserver(() => place(false));
     observer.observe(browserArea);
     observer.observe(this.#navBar);
     if (island) {
       observer.observe(island);
     }
+    doc.addEventListener(
+      "visibilitychange",
+      () => {
+        if (!doc.hidden) {
+          place(false);
+        }
+      },
+      listen
+    );
     signal.addEventListener("abort", () => observer.disconnect(), {
       once: true,
     });
@@ -509,7 +529,11 @@ export class TabAtlasController {
     doc.addEventListener(
       "focusin",
       event => {
-        if (scope.editorTransitioning || scope.ownedPopups.size > 0) {
+        if (
+          scope.editorTransitioning ||
+          scope.reconciling ||
+          scope.ownedPopups.size > 0
+        ) {
           return;
         }
         const target = event.target;
@@ -656,21 +680,38 @@ export class TabAtlasController {
     browserArea.append(panel);
 
     const island = doc.getElementById("zoar-flex-island-surface");
-    const place = () => {
+    const place = (initial = false) => {
+      if (
+        !initial &&
+        (doc.hidden ||
+          win.innerHeight <= 0 ||
+          browserArea.getBoundingClientRect().height <= 0)
+      ) {
+        return;
+      }
       if (!positionAtlasPanel(win, browserArea, this.#navBar, island, panel)) {
         this.#close("toggle");
       }
     };
-    place();
+    place(true);
     if (signal.aborted) {
       return false;
     }
-    const observer = new win.ResizeObserver(place);
+    const observer = new win.ResizeObserver(() => place(false));
     observer.observe(browserArea);
     observer.observe(this.#navBar);
     if (island) {
       observer.observe(island);
     }
+    doc.addEventListener(
+      "visibilitychange",
+      () => {
+        if (!doc.hidden) {
+          place(false);
+        }
+      },
+      { signal }
+    );
     const render = () => {
       try {
         view.render(browser.nonHiddenTabs, browser.selectedTab);
@@ -710,13 +751,28 @@ export class TabAtlasController {
     }
 
     observeNativeDismissal(win, browserArea, signal, () => this.#close());
-    const outside = event => {
+    const outsidePointer = event => {
       if (!panel.contains(event.target) && !this.#button.contains(event.target)) {
         this.#close();
       }
     };
-    doc.addEventListener("pointerdown", outside, capture);
-    doc.addEventListener("focusin", outside, capture);
+    const outsideFocus = event => {
+      const target = event.target;
+      if (
+        !target ||
+        target === doc ||
+        target === doc.body ||
+        target === doc.documentElement ||
+        (target.nodeType === win.Node.ELEMENT_NODE && !target.isConnected)
+      ) {
+        return;
+      }
+      if (!panel.contains(target) && !this.#button.contains(target)) {
+        this.#close();
+      }
+    };
+    doc.addEventListener("pointerdown", outsidePointer, capture);
+    doc.addEventListener("focusin", outsideFocus, capture);
     panel.addEventListener(
       "keydown",
       event => {
@@ -777,11 +833,16 @@ export class TabAtlasController {
         scope.workspaceId = snapshot.selectedWorkspaceId;
         scope.folderId = null;
       }
-      scope.folderId = scope.view.render(
-        snapshot,
-        scope.folderId,
-        revealLocation
-      );
+      scope.reconciling = true;
+      try {
+        scope.folderId = scope.view.render(
+          snapshot,
+          scope.folderId,
+          revealLocation
+        );
+      } finally {
+        scope.reconciling = false;
+      }
       if (scope.arrange && !scope.arrange.item.isConnected) {
         this.#cancelArrange(scope, false);
       }
