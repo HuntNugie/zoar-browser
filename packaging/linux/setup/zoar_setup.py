@@ -1354,7 +1354,9 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
 
         self._cancel_event: Optional[threading.Event] = None
         self._install_thread: Optional[threading.Thread] = None
+        self._close_after_install = False
         self._install_result: Optional[InstallResult] = None
+        self.connect("close-request", self._on_close_request)
 
         self.set_default_size(680, 520)
         self.set_resizable(False)
@@ -1873,14 +1875,25 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
         return False
 
     def _on_cancel_install(self, *_args):
-        if self._cancel_event and self._install_thread and self._install_thread.is_alive():
+        if self._install_thread is not None:
             self._cancel_btn.set_sensitive(False)
             self._status_title.set_text("Cancelling and rolling back…")
             self._cancel_event.set()
         else:
             self.close()
 
+    def _on_close_request(self, _window) -> bool:
+        if self._install_thread is None:
+            return False
+        self._close_after_install = True
+        self._on_cancel_install()
+        return True
+
     def _on_install_failed(self, heading: str, message: str):
+        self._install_thread = None
+        if self._close_after_install:
+            self.close()
+            return False
         self._aurora.set_active(False)
         self._inst_heading.set_text(heading)
         self._status_title.set_text("All changes were safely rolled back.")
@@ -1893,6 +1906,10 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
         return False
 
     def _on_install_success(self, res: InstallResult):
+        self._install_thread = None
+        if self._close_after_install:
+            self.close()
+            return False
         self._install_result = res
         action_word = "upgraded" if res.was_upgrade else "installed"
         self._complete_summary.set_text(
@@ -2300,7 +2317,31 @@ def main() -> int:
     args = parser.parse_args()
 
     app = ZoarSetupApp(args)
-    return app.run(None)
+
+    try:
+        gi.require_version("GLibUnix", "2.0")
+        from gi.repository import GLibUnix
+
+        add_signal_watch = GLibUnix.signal_add
+    except (ImportError, ValueError):
+        add_signal_watch = GLib.unix_signal_add
+
+    def close_on_signal() -> bool:
+        if app._win is None:
+            app.quit()
+        else:
+            app._win.close()
+        return GLib.SOURCE_CONTINUE
+
+    sources = [
+        add_signal_watch(GLib.PRIORITY_DEFAULT, signum, close_on_signal)
+        for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+    ]
+    try:
+        return app.run(None)
+    finally:
+        for source in sources:
+            GLib.source_remove(source)
 
 
 if __name__ == "__main__":

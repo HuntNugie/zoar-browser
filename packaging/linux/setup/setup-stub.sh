@@ -38,11 +38,22 @@ fi
 
 SELF_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 WORK_DIR="$(mktemp -d -t zoar-setup-XXXXXX)"
-chmod 700 "$WORK_DIR"
+wizard_pid=""
+interrupted=0
 cleanup() {
-  rm -rf "$WORK_DIR"
+  rm -rf -- "$WORK_DIR"
 }
-trap cleanup EXIT INT TERM
+request_stop() {
+  interrupted="$1"
+  if [[ -n "$wizard_pid" ]]; then
+    kill -TERM "$wizard_pid" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
+trap 'request_stop 130' INT
+trap 'request_stop 143' TERM
+trap 'request_stop 129' HUP
+chmod 700 "$WORK_DIR"
 
 MARKER_LINE="$(awk '/^__ZOAR_SETUP_ARCHIVE_BELOW__$/ {print NR + 1; exit 0}' "$SELF_PATH")"
 if [[ -z "$MARKER_LINE" ]]; then
@@ -52,6 +63,10 @@ fi
 
 # Extract lightweight setup bundle (wizard + SVG + payload tar.xz) into private 0700 temp dir
 tail -n +"$MARKER_LINE" "$SELF_PATH" | tar -xf - -C "$WORK_DIR"
+
+if (( interrupted )); then
+  exit "$interrupted"
+fi
 
 if [[ "${1:-}" == "--verify-only" ]]; then
   ACTUAL_SHA="$(sha256sum "$WORK_DIR/$PAYLOAD_FILENAME" | awk '{print $1}')"
@@ -68,13 +83,26 @@ if ! command -v python3 >/dev/null 2>&1; then
   exit 1
 fi
 
-exec python3 "$WORK_DIR/zoar_setup.py" \
+# Keep the extraction owner alive until the wizard has stopped using the payload.
+python3 "$WORK_DIR/zoar_setup.py" \
   --payload "$WORK_DIR/$PAYLOAD_FILENAME" \
   --sha256 "$PAYLOAD_SHA256" \
   --logo "$WORK_DIR/zoar-hidden-path-color.svg" \
   --version "$VERSION" \
   --notice "$WORK_DIR/NOTICE" \
-  "$@"
+  "$@" &
+wizard_pid=$!
 
-exit 0
+if (( interrupted )); then
+  request_stop "$interrupted"
+fi
+status=0
+wait "$wizard_pid" || status=$?
+if (( interrupted )); then
+  # A signal can interrupt the first wait before GTK finishes rollback.
+  trap '' INT TERM HUP
+  wait "$wizard_pid" 2>/dev/null || true
+  exit "$interrupted"
+fi
+exit "$status"
 __ZOAR_SETUP_ARCHIVE_BELOW__
