@@ -368,8 +368,22 @@ def build_packages(work_dir: pathlib.Path, out_dir: pathlib.Path, mozbuild_state
             PRODUCT_ROOT / "branding" / "unofficial" / "content" / "zoar-hidden-path-color.svg",
             setup_bundle_dir / "zoar-hidden-path-color.svg",
         )
+        setup_assets_src = setup_src / "assets"
+        bundle_members = [
+            "zoar_setup.py",
+            "installer_core.py",
+            "zoar-hidden-path-color.svg",
+            "NOTICE",
+        ]
+        if setup_assets_src.is_dir():
+            shutil.copytree(setup_assets_src, setup_bundle_dir / "assets")
+            for asset_file in (setup_bundle_dir / "assets").rglob("*"):
+                if asset_file.is_file():
+                    os.chmod(asset_file, 0o644)
+            bundle_members.append("assets")
         shutil.copy2(PRODUCT_ROOT / "NOTICE", setup_bundle_dir / "NOTICE")
         shutil.copy2(tar_path, setup_bundle_dir / tar_name)
+        bundle_members.append(tar_name)
 
         setup_inner_tar = stage / "setup-bundle.tar"
         run(
@@ -383,11 +397,7 @@ def build_packages(work_dir: pathlib.Path, out_dir: pathlib.Path, mozbuild_state
                 str(setup_inner_tar),
                 "-C",
                 str(setup_bundle_dir),
-                "zoar_setup.py",
-                "installer_core.py",
-                "zoar-hidden-path-color.svg",
-                "NOTICE",
-                tar_name,
+                *bundle_members,
             ]
         )
 

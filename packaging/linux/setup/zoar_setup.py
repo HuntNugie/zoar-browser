@@ -72,38 +72,45 @@ from installer_core import (
 
 ZOAR_CSS = """
 window.zoar-setup-window {
-  background-color: #faf9fe;
-  color: #1f1b2e;
+  background-color: #ebe6f9;
+  color: #1c172b;
   font-family: "Inter", "Ubuntu", "Cantarell", sans-serif;
 }
 
 window.zoar-setup-window.dark {
-  background-color: #14111d;
-  color: #f3effc;
+  background-color: #0d0a1a;
+  color: #f6f3ff;
 }
 
-headerbar.zoar-header {
+.zoar-topbar {
   background: transparent;
-  box-shadow: none;
-  border-bottom: none;
   min-height: 40px;
-  padding: 6px 10px 0 10px;
+  padding: 8px 12px 0 12px;
 }
 
 .zoar-step-dots {
   margin-top: 2px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.52);
+  border: 1px solid rgba(64, 56, 88, 0.14);
+}
+
+.dark .zoar-step-dots {
+  background-color: rgba(16, 13, 30, 0.54);
+  border: 1px solid rgba(201, 169, 255, 0.22);
 }
 
 .zoar-dot {
   min-width: 8px;
   min-height: 8px;
   border-radius: 999px;
-  background-color: rgba(64, 56, 88, 0.20);
+  background-color: rgba(64, 56, 88, 0.26);
   transition: all 180ms ease;
 }
 
 .dark .zoar-dot {
-  background-color: rgba(169, 156, 208, 0.26);
+  background-color: rgba(201, 169, 255, 0.30);
 }
 
 .zoar-dot.active {
@@ -113,7 +120,7 @@ headerbar.zoar-header {
 }
 
 .dark .zoar-dot.active {
-  background-color: #a99cd0;
+  background-color: #c9a9ff;
 }
 
 .zoar-dot.done {
@@ -123,8 +130,9 @@ headerbar.zoar-header {
 .zoar-logo-plate {
   border-radius: 22px;
   padding: 12px;
-  background-color: rgba(246, 243, 255, 0.96);
-  box-shadow: 0 10px 28px rgba(169, 156, 208, 0.22);
+  background-color: rgba(250, 247, 255, 0.94);
+  border: 1px solid rgba(228, 211, 255, 0.55);
+  box-shadow: 0 12px 32px rgba(96, 68, 185, 0.34);
 }
 
 .zoar-logo-plate.compact {
@@ -132,15 +140,29 @@ headerbar.zoar-header {
   padding: 8px;
 }
 
+.zoar-welcome-glass {
+  background-color: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  border-radius: 24px;
+  padding: 28px 42px;
+  box-shadow: 0 18px 44px rgba(56, 40, 108, 0.14);
+}
+
+.dark .zoar-welcome-glass {
+  background-color: rgba(16, 13, 32, 0.66);
+  border: 1px solid rgba(201, 169, 255, 0.24);
+  box-shadow: 0 22px 52px rgba(5, 3, 16, 0.52);
+}
+
 .zoar-title {
   font-size: 28px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: #1f1b2e;
+  color: #1c172b;
 }
 
 .dark .zoar-title {
-  color: #f6f3ff;
+  color: #f8f5ff;
 }
 
 .zoar-tagline {
@@ -151,64 +173,71 @@ headerbar.zoar-header {
 }
 
 .dark .zoar-tagline {
-  color: #c9a9ff;
+  color: #d6beff;
 }
 
 .zoar-byline {
   font-size: 13px;
   font-weight: 500;
-  color: #6b6382;
+  color: #5b5274;
 }
 
 .dark .zoar-byline {
-  color: #a99cd0;
+  color: #c1b3e6;
 }
 
 .zoar-section-title {
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.015em;
+  color: #1c172b;
+}
+
+.dark .zoar-section-title {
+  color: #f8f5ff;
 }
 
 .zoar-muted {
   font-size: 13px;
-  color: #5e5775;
+  color: #4b4363;
 }
 
 .dark .zoar-muted {
-  color: #b4aacb;
+  color: #cfc6e8;
 }
 
 .zoar-card {
-  background-color: #ffffff;
-  border: 1px solid rgba(64, 56, 88, 0.12);
-  border-radius: 16px;
+  background-color: rgba(255, 255, 255, 0.80);
+  border: 1px solid rgba(112, 92, 168, 0.22);
+  border-radius: 18px;
   padding: 16px 18px;
+  box-shadow: 0 12px 32px rgba(52, 38, 102, 0.10);
 }
 
 .dark .zoar-card {
-  background-color: #1c1829;
-  border: 1px solid rgba(169, 156, 208, 0.18);
+  background-color: rgba(18, 15, 34, 0.74);
+  border: 1px solid rgba(201, 169, 255, 0.24);
+  box-shadow: 0 14px 36px rgba(4, 2, 14, 0.44);
 }
 
 .zoar-notice {
-  background-color: rgba(169, 156, 208, 0.16);
-  border: 1px solid rgba(169, 156, 208, 0.36);
+  background-color: rgba(246, 240, 255, 0.84);
+  border: 1px solid rgba(140, 114, 206, 0.40);
   border-radius: 12px;
   padding: 10px 14px;
   font-size: 12.5px;
-  color: #362f4d;
+  color: #2f2746;
 }
 
 .dark .zoar-notice {
-  background-color: rgba(169, 156, 208, 0.12);
-  border-color: rgba(169, 156, 208, 0.28);
-  color: #e4d8ff;
+  background-color: rgba(34, 26, 62, 0.78);
+  border-color: rgba(201, 169, 255, 0.34);
+  color: #efe6ff;
 }
 
 .zoar-error-banner {
-  background-color: rgba(196, 62, 74, 0.10);
-  border: 1px solid rgba(196, 62, 74, 0.35);
+  background-color: rgba(255, 236, 238, 0.88);
+  border: 1px solid rgba(196, 62, 74, 0.42);
   border-radius: 12px;
   padding: 10px 14px;
   font-size: 12.5px;
@@ -216,24 +245,24 @@ headerbar.zoar-header {
 }
 
 .dark .zoar-error-banner {
-  background-color: rgba(239, 114, 126, 0.14);
-  border-color: rgba(239, 114, 126, 0.36);
-  color: #ffc2c8;
+  background-color: rgba(66, 20, 30, 0.82);
+  border-color: rgba(239, 114, 126, 0.44);
+  color: #ffd0d5;
 }
 
 button.zoar-primary {
-  background-image: linear-gradient(135deg, #403858, #574b78);
+  background-image: linear-gradient(135deg, #403858, #634aa8, #8c6cd6);
   color: #ffffff;
   font-weight: 600;
   font-size: 14px;
   border-radius: 999px;
-  padding: 11px 26px;
-  border: none;
-  box-shadow: 0 6px 18px rgba(64, 56, 88, 0.22);
+  padding: 11px 28px;
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  box-shadow: 0 8px 24px rgba(64, 56, 88, 0.28);
 }
 
 button.zoar-primary:hover {
-  background-image: linear-gradient(135deg, #4d436a, #65578c);
+  background-image: linear-gradient(135deg, #4c4268, #7256be, #9b7ce4);
 }
 
 button.zoar-primary:disabled {
@@ -242,100 +271,111 @@ button.zoar-primary:disabled {
 }
 
 .dark button.zoar-primary {
-  background-image: linear-gradient(135deg, #a99cd0, #c9a9ff);
-  color: #14111d;
-  box-shadow: 0 6px 20px rgba(169, 156, 208, 0.25);
+  background-image: linear-gradient(135deg, #a99cd0, #c9a9ff, #e8b3df);
+  color: #141022;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: 0 8px 26px rgba(169, 156, 208, 0.30);
 }
 
 .dark button.zoar-primary:hover {
-  background-image: linear-gradient(135deg, #b8ace0, #d8c0ff);
+  background-image: linear-gradient(135deg, #b8ace0, #d8beff, #f2c4ea);
 }
 
 button.zoar-secondary {
-  background: transparent;
-  color: #403858;
+  background-image: none;
+  background-color: rgba(255, 255, 255, 0.78);
+  color: #2f2648;
   font-weight: 600;
   font-size: 13.5px;
   border-radius: 999px;
   padding: 9px 18px;
-  border: 1px solid rgba(64, 56, 88, 0.22);
+  border: 1px solid rgba(64, 56, 88, 0.28);
+  box-shadow: 0 4px 12px rgba(52, 38, 102, 0.08);
 }
 
 button.zoar-secondary:hover {
-  background-color: rgba(64, 56, 88, 0.07);
+  background-image: none;
+  background-color: rgba(255, 255, 255, 0.94);
 }
 
 .dark button.zoar-secondary {
-  color: #dfd4f8;
-  border-color: rgba(169, 156, 208, 0.28);
+  background-image: none;
+  background-color: rgba(24, 19, 44, 0.74);
+  color: #f0e8ff;
+  border-color: rgba(201, 169, 255, 0.34);
+  box-shadow: 0 4px 14px rgba(5, 3, 16, 0.32);
 }
 
 .dark button.zoar-secondary:hover {
-  background-color: rgba(169, 156, 208, 0.12);
+  background-image: none;
+  background-color: rgba(46, 36, 82, 0.86);
 }
 
 button.zoar-link {
   background: transparent;
   border: none;
   box-shadow: none;
-  color: #5a4e7c;
+  color: #463a68;
   font-size: 12px;
   padding: 4px 8px;
 }
 
 button.zoar-link:hover {
-  color: #403858;
+  color: #2c2246;
   text-decoration: underline;
 }
 
 .dark button.zoar-link {
-  color: #a99cd0;
+  color: #cbb8f6;
 }
 
 entry.zoar-entry {
   border-radius: 10px;
   padding: 7px 11px;
-  border: 1px solid rgba(64, 56, 88, 0.22);
-  background-color: #faf9fe;
-  color: #1f1b2e;
+  border: 1px solid rgba(64, 56, 88, 0.26);
+  background-color: rgba(250, 248, 255, 0.92);
+  color: #1c172b;
   outline-color: #a99cd0;
 }
 
 entry.zoar-entry:focus-within {
   border-color: #403858;
-  box-shadow: 0 0 0 2px rgba(169, 156, 208, 0.35);
+  box-shadow: 0 0 0 2px rgba(169, 156, 208, 0.42);
   outline: none;
 }
 
 entry.zoar-entry > text > selection {
   background-color: rgba(169, 156, 208, 0.45);
-  color: #1f1b2e;
+  color: #1c172b;
 }
 
 .dark entry.zoar-entry {
-  border-color: rgba(169, 156, 208, 0.28);
-  background-color: #14111d;
-  color: #f3effc;
+  border-color: rgba(201, 169, 255, 0.32);
+  background-color: rgba(14, 11, 26, 0.86);
+  color: #f6f3ff;
 }
 
 .dark entry.zoar-entry:focus-within {
-  border-color: #a99cd0;
-  box-shadow: 0 0 0 2px rgba(169, 156, 208, 0.28);
+  border-color: #c9a9ff;
+  box-shadow: 0 0 0 2px rgba(201, 169, 255, 0.32);
 }
 
 .dark entry.zoar-entry > text > selection {
-  background-color: rgba(169, 156, 208, 0.38);
+  background-color: rgba(201, 169, 255, 0.38);
   color: #ffffff;
 }
 
 checkbutton check {
+  background-image: none;
   border-radius: 6px;
-  border: 1px solid rgba(64, 56, 88, 0.34);
-  background-color: transparent;
+  border: 1px solid rgba(64, 56, 88, 0.42);
+  background-color: rgba(255, 255, 255, 0.82);
 }
 
 .dark checkbutton check {
-  border-color: rgba(169, 156, 208, 0.38);
+  background-image: none;
+  border-color: rgba(201, 169, 255, 0.48);
+  background-color: rgba(16, 13, 30, 0.70);
 }
 
 checkbutton check:checked {
@@ -347,47 +387,74 @@ checkbutton check:checked {
 
 .dark checkbutton check:checked {
   background-image: none;
-  background-color: #a99cd0;
-  border-color: #a99cd0;
-  color: #14111d;
+  background-color: #c9a9ff;
+  border-color: #c9a9ff;
+  color: #141022;
 }
 
 progressbar.zoar-progress trough {
   min-height: 8px;
   border-radius: 999px;
   border: none;
-  background-color: rgba(64, 56, 88, 0.14);
+  background-color: rgba(64, 56, 88, 0.16);
 }
 
 .dark progressbar.zoar-progress trough {
-  background-color: rgba(169, 156, 208, 0.18);
+  background-color: rgba(201, 169, 255, 0.20);
 }
 
 progressbar.zoar-progress progress {
   min-height: 8px;
   border-radius: 999px;
   border: none;
-  background-image: linear-gradient(90deg, #403858, #a99cd0, #c9a9ff);
+  background-image: linear-gradient(90deg, #403858, #8c6cd6, #c9a9ff, #eb9ad0);
 }
 
 .zoar-footer {
   font-size: 11.5px;
-  color: #776f8e;
+  color: #534a6c;
 }
 
 .dark .zoar-footer {
-  color: #8f84ad;
+  color: #bdb1dc;
 }
 
 .zoar-intro-tagline {
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  color: #403858;
+  letter-spacing: 0.10em;
+  color: #2f2648;
 }
 
 .dark .zoar-intro-tagline {
-  color: #e4d3ff;
+  color: #f4ecff;
+  text-shadow: 0 2px 16px rgba(14, 8, 36, 0.72);
+}
+
+windowcontrols button {
+  background-image: none;
+  background-color: rgba(255, 255, 255, 0.68);
+  color: #2d2544;
+  border-radius: 999px;
+  min-width: 26px;
+  min-height: 26px;
+  margin-left: 4px;
+}
+
+windowcontrols button:hover {
+  background-image: none;
+  background-color: rgba(255, 255, 255, 0.90);
+}
+
+.dark windowcontrols button {
+  background-image: none;
+  background-color: rgba(16, 13, 30, 0.62);
+  color: #efe9ff;
+}
+
+.dark windowcontrols button:hover {
+  background-image: none;
+  background-color: rgba(46, 36, 82, 0.84);
 }
 """
 
@@ -523,28 +590,28 @@ class SoftAuroraWaveWidget(Gtk.Widget):
         rounded.init_from_rect(bounds, 16.0)
         snapshot.push_rounded_clip(rounded)
 
-        # Soft ambient lavender backdrop
+        # Soft translucent Liquid Glass backdrop harmonizing with Liquid Aurora
         start_pt = Graphene.Point().init(0.0, 0.0)
         end_pt = Graphene.Point().init(width, height)
         if self._dark:
             bg_stops = [
-                _color_stop(0.0, 0.25, 0.22, 0.35, 0.42),
-                _color_stop(0.5, 0.48, 0.38, 0.72, 0.32),
-                _color_stop(1.0, 0.25, 0.22, 0.35, 0.42),
+                _color_stop(0.0, 0.09, 0.07, 0.19, 0.62),
+                _color_stop(0.5, 0.25, 0.20, 0.44, 0.48),
+                _color_stop(1.0, 0.11, 0.08, 0.22, 0.62),
             ]
         else:
             bg_stops = [
-                _color_stop(0.0, 0.89, 0.83, 1.00, 0.50),
-                _color_stop(0.5, 0.79, 0.66, 1.00, 0.34),
-                _color_stop(1.0, 0.89, 0.83, 1.00, 0.50),
+                _color_stop(0.0, 0.96, 0.93, 1.00, 0.68),
+                _color_stop(0.5, 0.91, 0.85, 0.99, 0.56),
+                _color_stop(1.0, 0.96, 0.92, 0.99, 0.68),
             ]
         snapshot.append_linear_gradient(bounds, start_pt, end_pt, bg_stops)
 
-        # Three organic multi-harmonic pastel aurora ribbons
+        # Three organic multi-harmonic Liquid Aurora wave ribbons (lavender + restrained rose highlight)
         ribbons = [
-            (0.46, 13.0, 1.35, 0.0, (0.698, 0.541, 0.910, 0.46 if not self._dark else 0.52)),  # #B28AE8
-            (0.58, 10.0, 1.95, 1.7, (0.788, 0.663, 1.000, 0.50 if not self._dark else 0.46)),  # #C9A9FF
-            (0.70, 7.5, 0.95, 3.1, (0.894, 0.827, 1.000, 0.55 if not self._dark else 0.38)),   # #E4D3FF
+            (0.45, 13.5, 1.30, 0.0, (0.580, 0.440, 0.880, 0.46 if not self._dark else 0.54)),  # Deep lavender-indigo
+            (0.58, 10.5, 1.85, 1.7, (0.788, 0.663, 1.000, 0.50 if not self._dark else 0.48)),  # #C9A9FF
+            (0.70, 7.8, 0.95, 3.1, (0.920, 0.585, 0.810, 0.44 if not self._dark else 0.42)),   # Restrained orchid-pink crest
         ]
         phase = 0.8 if self._reduced_motion else self._phase
         steps = 48
@@ -728,25 +795,205 @@ def find_running_zoar_pids(install_dir: Optional[pathlib.Path] = None) -> list[i
     return pids
 
 
+class LiquidAuroraBackdropWidget(Gtk.Widget):
+    """
+    Persistent full-window Liquid Aurora fluid canvas shared seamlessly across
+    the 15-second cinematic intro and all 4 Zoar Setup stages (Welcome, Options,
+    Installing, Complete).
+
+    Architecture (lightweight, zero extra runtime deps):
+      - Loads pre-rendered periodic domain-warped Liquid Aurora frames from
+        assets/aurora-{dark|light}-00..15.jpg via native Gdk.Texture.new_from_file.
+      - Crossfades consecutive frames with hardware Gsk.ScalingFilter.TRILINEAR
+        and subtle organic breathing zoom + soft reflective light sheen.
+      - Smoothly adapts between cinematic vibrancy (Intro) and calm restrained
+        readability scrim (Installer stages).
+      - Honors reduced motion by displaying a calm static frame with zero timers.
+    """
+
+    LOOP_SECONDS_INTRO = 11.5
+    LOOP_SECONDS_AMBIENT = 24.0
+
+    def __init__(self, assets_dir: pathlib.Path, dark: bool, reduced_motion: bool):
+        super().__init__()
+        self._dark = dark
+        self._reduced_motion = reduced_motion
+        self._textures: list[Gdk.Texture] = []
+        prefix = "aurora-dark-" if dark else "aurora-light-"
+        if assets_dir.is_dir():
+            for p in sorted(assets_dir.glob(f"{prefix}*.jpg")):
+                try:
+                    self._textures.append(Gdk.Texture.new_from_file(Gio.File.new_for_path(str(p))))
+                except Exception:
+                    pass
+
+        self._phase = 0.0  # Continuous loop coordinate in [0, N)
+        self._calm = 1.0 if reduced_motion else 0.0
+        self._target_calm = self._calm
+        self._capture_override: Optional[float] = None
+        self._last_mono = time.monotonic()
+        self._tick_id: Optional[int] = None
+        self.set_hexpand(True)
+        self.set_vexpand(True)
+        self.set_can_target(False)
+
+        if not self._reduced_motion:
+            self._tick_id = GLib.timeout_add(33, self._on_tick)
+
+    def set_ambient_calm(self, calm: bool, instant: bool = False):
+        self._target_calm = 1.0 if calm else 0.0
+        if instant or self._reduced_motion:
+            self._calm = self._target_calm
+        self.queue_draw()
+
+    def set_capture_time(self, seconds: Optional[float], calm: Optional[float] = None):
+        """Deterministic time control for live GTK4 QA captures & 30fps video recording."""
+        self._capture_override = seconds
+        if calm is not None:
+            self._calm = _clamp01(calm)
+            self._target_calm = self._calm
+        self.queue_draw()
+
+    def stop(self):
+        if self._tick_id is not None:
+            GLib.source_remove(self._tick_id)
+            self._tick_id = None
+
+    def _on_tick(self) -> bool:
+        now = time.monotonic()
+        dt = min(0.1, max(0.0, now - self._last_mono))
+        self._last_mono = now
+        if self._capture_override is None:
+            # Smoothly ease calm veil between Intro (0.0) and installer stages (1.0)
+            if abs(self._target_calm - self._calm) > 0.002:
+                step = dt / 0.65
+                if self._target_calm > self._calm:
+                    self._calm = min(self._target_calm, self._calm + step)
+                else:
+                    self._calm = max(self._target_calm, self._calm - step)
+            n = max(1, len(self._textures))
+            loop_s = _lerp(self.LOOP_SECONDS_INTRO, self.LOOP_SECONDS_AMBIENT, self._calm)
+            self._phase = (self._phase + (dt / loop_s) * n) % n
+            self.queue_draw()
+        return True
+
+    def do_snapshot(self, snapshot: Gtk.Snapshot):
+        width = float(self.get_width())
+        height = float(self.get_height())
+        if width <= 2.0 or height <= 2.0:
+            return
+
+        bounds = Graphene.Rect().init(0.0, 0.0, width, height)
+        n = len(self._textures)
+        if self._capture_override is not None:
+            t_sec = self._capture_override
+            phase = ((t_sec / self.LOOP_SECONDS_INTRO) * max(1, n)) % max(1, n)
+        elif self._reduced_motion:
+            t_sec = 0.0
+            phase = 0.0
+        else:
+            t_sec = (self._phase / max(1, n)) * self.LOOP_SECONDS_INTRO
+            phase = self._phase
+
+        if n >= 2:
+            idx0 = int(math.floor(phase)) % n
+            idx1 = (idx0 + 1) % n
+            frac = phase - math.floor(phase)
+            # Smooth cubic crossfade between seamless periodic fluid frames
+            blend = frac * frac * (3.0 - 2.0 * frac)
+
+            # Subtle organic breathing zoom & micro-drift (zero edge clipping)
+            zoom = 1.05 + 0.025 * math.sin(t_sec * 0.42) * (1.0 - 0.55 * self._calm)
+            dx = math.sin(t_sec * 0.31) * 10.0 * (1.0 - 0.6 * self._calm)
+            dy = math.cos(t_sec * 0.27) * 7.0 * (1.0 - 0.6 * self._calm)
+            rw = width * zoom
+            rh = height * zoom
+            tex_rect = Graphene.Rect().init(
+                (width - rw) * 0.5 + dx,
+                (height - rh) * 0.5 + dy,
+                rw,
+                rh,
+            )
+            snapshot.push_clip(bounds)
+            snapshot.append_scaled_texture(
+                self._textures[idx0], Gsk.ScalingFilter.TRILINEAR, tex_rect
+            )
+            if blend > 0.004:
+                snapshot.push_opacity(blend)
+                snapshot.append_scaled_texture(
+                    self._textures[idx1], Gsk.ScalingFilter.TRILINEAR, tex_rect
+                )
+                snapshot.pop()
+            snapshot.pop()
+        elif n == 1:
+            snapshot.append_scaled_texture(
+                self._textures[0], Gsk.ScalingFilter.TRILINEAR, bounds
+            )
+        else:
+            # Graceful fallback if assets directory is unavailable
+            top_pt = Graphene.Point().init(0.0, 0.0)
+            bot_pt = Graphene.Point().init(width, height)
+            if self._dark:
+                fb = [
+                    _color_stop(0.0, 0.05, 0.04, 0.14, 1.0),
+                    _color_stop(0.5, 0.25, 0.22, 0.35, 1.0),
+                    _color_stop(1.0, 0.10, 0.07, 0.24, 1.0),
+                ]
+            else:
+                fb = [
+                    _color_stop(0.0, 0.92, 0.89, 0.98, 1.0),
+                    _color_stop(0.5, 0.86, 0.82, 0.96, 1.0),
+                    _color_stop(1.0, 0.96, 0.91, 0.98, 1.0),
+                ]
+            snapshot.append_linear_gradient(bounds, top_pt, bot_pt, fb)
+
+        # Subtle drifting glossy light reflection across the liquid surface
+        sheen_x = width * (0.50 + 0.24 * math.sin(t_sec * 0.36))
+        sheen_y = height * (0.38 + 0.16 * math.cos(t_sec * 0.29))
+        sheen_a = (0.14 if self._dark else 0.18) * (1.0 - 0.55 * self._calm)
+        if sheen_a > 0.004:
+            snapshot.append_radial_gradient(
+                bounds,
+                Graphene.Point().init(sheen_x, sheen_y),
+                width * 0.48,
+                height * 0.44,
+                0.0,
+                1.0,
+                [
+                    _color_stop(0.0, 0.92, 0.72, 0.96, sheen_a),
+                    _color_stop(0.50, 0.663, 0.612, 0.816, sheen_a * 0.35),
+                    _color_stop(1.0, 0.251, 0.220, 0.345, 0.0),
+                ],
+            )
+
+        # Calm readability veil over Liquid Aurora during Welcome / Options / Installing / Complete
+        if self._calm > 0.004:
+            if self._dark:
+                snapshot.append_color(_rgba(0.048, 0.036, 0.098, 0.54 * self._calm), bounds)
+            else:
+                snapshot.append_color(_rgba(0.985, 0.976, 1.000, 0.46 * self._calm), bounds)
+
+
 class BrandIntroWidget(Gtk.Widget):
     """
-    ~15-second atmospheric cinematic motion-art experience ("The Hidden Path")
-    rendered purely with native GTK4/GSK4 (zero cairo, zero audio, zero extra deps):
+    ~15-second Liquid Aurora + 3D Hidden Path cinematic brand introduction rendered
+    transparently over the shared LiquidAuroraBackdropWidget so the intro flows
+    seamlessly into the Welcome screen with zero visual jump:
 
-      - Act I   (0.0–4.0s)  — The Unknown:
-            Layered atmospheric clouds with parallax depth, soft purple mist,
-            subtle volumetric light shafts, and restrained slow floating motes.
-      - Act II  (4.0–8.0s)  — Finding Clarity:
-            Gentle aurora veils and silk-like organic flowing energy currents
-            emerge smoothly through the parting clouds.
-      - Act III (8.0–12.0s) — The Hidden Path:
-            Clouds gently clear as luminous silk currents converge into two
-            graceful sculpted organic paths framing the center.
-      - Act IV  (12.0–15.0s) — Pure Focus:
-            Both untouched halves of the exact official colored Hidden Path logo
-            (#403858 Deep Purple & #A99CD0 Lavender) emerge at 100% fidelity inside
-            a serene diffused aura, followed by "Pure Focus." and a graceful
-            crossfade into the Welcome screen.
+      - Act I   (0.0–4.0s)  — Liquid Awakening:
+            Velvet midnight veil lifts into full living Liquid Aurora folds
+            (deep indigo, royal purple, lavender, restrained glossy orchid-pink).
+      - Act II  (4.0–7.5s)  — The Hidden Path Opens:
+            A serene luminous focal clearing breathes open at center with subtle
+            reflective depth guiding focus toward the emerging emblem.
+      - Act III (7.5–12.4s) — 3D Hidden Path Emergence:
+            The official Hidden Path emblem rises as a dimensional, bevel-extruded
+            3D sculptural object with realistic key/rim lighting, soft floating
+            shadow, and gentle 3D perspective rotation settling face-forward.
+      - Act IV  (12.4–15.0s) — Pure Focus & Seamless Welcome Handoff:
+            3D lighting calms at 1:1 exact alignment into the untouched official
+            colored Hidden Path logo (#403858 & #A99CD0) + "Pure Focus.", then
+            hands off continuously into the Liquid Aurora Welcome stage.
     """
 
     DURATION_S = 15.0
@@ -754,6 +1001,7 @@ class BrandIntroWidget(Gtk.Widget):
     def __init__(
         self,
         svg_path: pathlib.Path,
+        assets_dir: pathlib.Path,
         dark: bool,
         on_finished: Callable[[], None],
         on_progress: Optional[Callable[[float], None]] = None,
@@ -765,54 +1013,22 @@ class BrandIntroWidget(Gtk.Widget):
         self._left_tex, self._right_tex, self._full_tex = _load_hidden_path_textures(
             svg_path, 256
         )
+        self._logo3d_textures: list[Gdk.Texture] = []
+        if assets_dir.is_dir():
+            for p in sorted(assets_dir.glob("logo3d-*.png")):
+                try:
+                    self._logo3d_textures.append(
+                        Gdk.Texture.new_from_file(Gio.File.new_for_path(str(p)))
+                    )
+                except Exception:
+                    pass
+
         self._elapsed = 0.0
         self._start_mono: Optional[float] = None
         self._tick_id: Optional[int] = None
         self._finished = False
         self.set_hexpand(True)
         self.set_vexpand(True)
-
-        # Deterministic atmospheric seed (zero per-frame flicker)
-        rng = random.Random(20261231)
-
-        # Layered atmospheric cloud banks across 3 parallax depth planes
-        # (depth 0=far/1=mid/2=near, x_frac, y_frac, rx, ry, speed_x, bob_amp, phase,
-        #  tone_idx, base_alpha, part_dir_x, part_dir_y)
-        self._clouds = [
-            # Far deep atmospheric cloud banks (slowest parallax)
-            (0, 0.22, 0.28, 280.0, 145.0, 4.5, 8.0, 0.3, 0, 0.44, -1.0, -0.4),
-            (0, 0.78, 0.32, 295.0, 155.0, -4.0, 9.0, 1.9, 1, 0.40, 1.0, -0.3),
-            (0, 0.48, 0.74, 330.0, 165.0, 3.5, 7.0, 3.4, 0, 0.42, 0.1, 1.0),
-            # Mid soft violet mist clouds
-            (1, 0.14, 0.56, 225.0, 118.0, 8.5, 11.0, 0.9, 1, 0.34, -1.1, 0.2),
-            (1, 0.54, 0.24, 240.0, 112.0, -7.2, 10.0, 2.4, 2, 0.30, 0.2, -1.0),
-            (1, 0.86, 0.64, 235.0, 122.0, -8.0, 12.0, 4.1, 1, 0.34, 1.1, 0.3),
-            (1, 0.36, 0.46, 210.0, 108.0, 6.8, 9.5, 5.2, 2, 0.26, -0.9, -0.2),
-            (1, 0.66, 0.50, 215.0, 106.0, -6.4, 9.0, 1.3, 2, 0.26, 0.9, 0.2),
-            # Near translucent mist wisps (fastest gentle parallax)
-            (2, 0.28, 0.78, 195.0, 92.0, 12.0, 8.5, 2.8, 3, 0.22, -1.2, 0.6),
-            (2, 0.72, 0.22, 185.0, 88.0, -11.5, 8.0, 4.7, 3, 0.20, 1.2, -0.6),
-            (2, 0.50, 0.54, 220.0, 100.0, 9.5, 7.5, 0.6, 3, 0.18, 0.0, 0.8),
-        ]
-
-        # Restrained floating dust motes (22 serene slow-drifting atmospheric particles)
-        # (bx, by, drift_vx, drift_vy, freq, phase, rad, side, path_u, tone_idx)
-        self._motes = []
-        for i in range(22):
-            self._motes.append(
-                (
-                    rng.uniform(0.08, 0.92),
-                    rng.uniform(0.10, 0.88),
-                    rng.uniform(-7.0, 7.0),
-                    rng.uniform(-5.5, -1.2),
-                    rng.uniform(0.55, 1.25),
-                    rng.uniform(0.0, math.tau),
-                    rng.uniform(1.8, 3.4),
-                    i % 2,
-                    rng.uniform(0.08, 0.92),
-                    i % 3,
-                )
-            )
 
         # Allow instant skip via click without forcing users to wait
         click = Gtk.GestureClick.new()
@@ -830,7 +1046,7 @@ class BrandIntroWidget(Gtk.Widget):
         self.queue_draw()
 
     def set_time_for_capture(self, seconds: float):
-        """Deterministic scrubber for live GTK4 QA captures & frame recording."""
+        """Deterministic scrubber for live GTK4 QA captures & 30fps video recording."""
         self.stop()
         self._elapsed = max(0.0, min(self.DURATION_S, seconds))
         if self._on_progress:
@@ -863,95 +1079,6 @@ class BrandIntroWidget(Gtk.Widget):
             return False
         return True
 
-    @staticmethod
-    def _hidden_path_curve(
-        side: int,
-        u: float,
-        width: float,
-        height: float,
-        cx: float,
-        cy: float,
-        converge: float,
-        condense: float,
-        t: float,
-    ) -> tuple[float, float]:
-        """
-        Evaluates one of two smooth organic cubic Bezier paths (C2 continuous,
-        zero sharp bends) that emerge across the mist in Act II, sculpt into the
-        twin Hidden Path arcs in Act III, and condense into the exact central
-        Hidden Path emblem in Act IV.
-        """
-        # Smooth organic drift breathing gently along the ribbon
-        env = math.sin(u * math.pi)
-        breath = env * _lerp(18.0, 2.5, condense) * math.sin(
-            u * math.pi * 1.65 - t * 0.55 + side * 2.1
-        )
-        logo_r = 34.0
-
-        if side == 0:
-            # Left Deep Purple Hidden Path arc: sweeps organically from lower-left
-            # upward and arches gracefully toward the upper-center seam.
-            p0x = _lerp(_lerp(-width * 0.04, width * 0.14, converge), cx - logo_r * 0.78, condense)
-            p0y = _lerp(_lerp(height * 0.80, height * 0.74, converge), cy + logo_r * 0.52, condense)
-            p1x = _lerp(_lerp(width * 0.18, width * 0.24, converge), cx - logo_r * 0.82, condense)
-            p1y = _lerp(_lerp(height * 0.42, height * 0.36, converge), cy - logo_r * 0.54, condense)
-            p2x = _lerp(_lerp(width * 0.38, width * 0.44, converge), cx - logo_r * 0.18, condense)
-            p2y = _lerp(_lerp(height * 0.26, height * 0.28, converge), cy - logo_r * 0.68, condense)
-            p3x = _lerp(_lerp(width * 0.58, cx + 8.0, converge), cx - logo_r * 0.04, condense)
-            p3y = _lerp(_lerp(height * 0.44, cy - 10.0, converge), cy - logo_r * 0.18, condense)
-        else:
-            # Right Lavender Hidden Path arc: sweeps organically from upper-right
-            # downward and arches gracefully toward the lower-center seam.
-            p0x = _lerp(_lerp(width * 1.04, width * 0.86, converge), cx + logo_r * 0.78, condense)
-            p0y = _lerp(_lerp(height * 0.20, height * 0.26, converge), cy - logo_r * 0.48, condense)
-            p1x = _lerp(_lerp(width * 0.82, width * 0.76, converge), cx + logo_r * 0.82, condense)
-            p1y = _lerp(_lerp(height * 0.58, height * 0.62, converge), cy + logo_r * 0.54, condense)
-            p2x = _lerp(_lerp(width * 0.62, width * 0.56, converge), cx + logo_r * 0.18, condense)
-            p2y = _lerp(_lerp(height * 0.72, height * 0.66, converge), cy + logo_r * 0.68, condense)
-            p3x = _lerp(_lerp(width * 0.42, cx - 8.0, converge), cx + logo_r * 0.04, condense)
-            p3y = _lerp(_lerp(height * 0.54, cy + 10.0, converge), cy + logo_r * 0.18, condense)
-
-        inv = 1.0 - u
-        b0 = inv * inv * inv
-        b1 = 3.0 * inv * inv * u
-        b2 = 3.0 * inv * u * u
-        b3 = u * u * u
-        x = b0 * p0x + b1 * p1x + b2 * p2x + b3 * p3x
-        y = b0 * p0y + b1 * p1y + b2 * p2y + b3 * p3y + breath
-        return x, y
-
-    @staticmethod
-    def _build_tapered_silk_ribbon(
-        pts: list[tuple[float, float]], half_width: float
-    ) -> Gsk.Path:
-        """Builds a smooth variable-width silk ribbon path with tapered ends."""
-        n = len(pts)
-        left_edge = []
-        right_edge = []
-        for i in range(n):
-            u = i / float(max(1, n - 1))
-            taper = math.pow(math.sin(u * math.pi), 0.72)
-            hw = max(0.45, half_width * taper)
-            prev_p = pts[max(0, i - 1)]
-            next_p = pts[min(n - 1, i + 1)]
-            tx = next_p[0] - prev_p[0]
-            ty = next_p[1] - prev_p[1]
-            mag = math.hypot(tx, ty) or 1.0
-            nx = -ty / mag
-            ny = tx / mag
-            px, py = pts[i]
-            left_edge.append((px + nx * hw, py + ny * hw))
-            right_edge.append((px - nx * hw, py - ny * hw))
-
-        builder = Gsk.PathBuilder.new()
-        builder.move_to(left_edge[0][0], left_edge[0][1])
-        for x, y in left_edge[1:]:
-            builder.line_to(x, y)
-        for x, y in reversed(right_edge):
-            builder.line_to(x, y)
-        builder.close()
-        return builder.to_path()
-
     def do_snapshot(self, snapshot: Gtk.Snapshot):
         width = float(self.get_width())
         height = float(self.get_height())
@@ -961,438 +1088,167 @@ class BrandIntroWidget(Gtk.Widget):
         t = self._elapsed
         bounds = Graphene.Rect().init(0.0, 0.0, width, height)
         cx = width * 0.5
-        cy = height * 0.42
-
-        # Smooth quintic act envelopes across the 15.0s choreography
-        fade_in = _smootherstep(t / 1.1)
-        clarity = _smootherstep((t - 4.0) / 3.6)          # Act II (4–8s): aurora & silk rise
-        converge = _smootherstep((t - 7.8) / 3.4)         # Act III (8–12s): twin paths sculpt
-        condense = _smootherstep((t - 10.3) / 2.2)        # Late Act III -> Act IV: coalesce to emblem
-        cloud_part = _smootherstep((t - 7.6) / 4.2)       # Mist gently parts around center
-        outro_exhale = _smootherstep((t - 14.15) / 0.85)  # Calm handoff to Welcome screen
+        cy = height * 0.43
 
         # ------------------------------------------------------------------
-        # 1. Atmospheric Sky Backdrop (soft vertical gradient, dark & light)
+        # 1. Act I Opening Veil Lift (0.0–1.5s): Graceful cinema fade-in
         # ------------------------------------------------------------------
-        top_pt = Graphene.Point().init(0.0, 0.0)
-        bot_pt = Graphene.Point().init(0.0, height)
-        if self._dark:
-            # Deep obsidian-indigo sky settling smoothly into Zoar dark surface (#14111D)
-            settle_bg = _smootherstep((t - 11.2) / 3.0)
-            sky_stops = [
-                _color_stop(0.0, _lerp(0.042, 0.078, settle_bg), _lerp(0.032, 0.067, settle_bg), _lerp(0.078, 0.114, settle_bg), 1.0),
-                _color_stop(0.52, _lerp(0.088, 0.082, settle_bg), _lerp(0.068, 0.070, settle_bg), _lerp(0.155, 0.122, settle_bg), 1.0),
-                _color_stop(1.0, _lerp(0.055, 0.078, settle_bg), _lerp(0.042, 0.067, settle_bg), _lerp(0.105, 0.114, settle_bg), 1.0),
-            ]
-        else:
-            settle_bg = _smootherstep((t - 11.2) / 3.0)
-            sky_stops = [
-                _color_stop(0.0, _lerp(0.922, 0.980, settle_bg), _lerp(0.902, 0.976, settle_bg), _lerp(0.972, 0.996, settle_bg), 1.0),
-                _color_stop(0.55, _lerp(0.955, 0.982, settle_bg), _lerp(0.940, 0.978, settle_bg), _lerp(0.990, 0.997, settle_bg), 1.0),
-                _color_stop(1.0, _lerp(0.935, 0.980, settle_bg), _lerp(0.918, 0.976, settle_bg), _lerp(0.982, 0.996, settle_bg), 1.0),
-            ]
-        snapshot.append_linear_gradient(bounds, top_pt, bot_pt, sky_stops)
+        opening_veil = 1.0 - _smootherstep(t / 1.45)
+        if opening_veil > 0.004:
+            if self._dark:
+                snapshot.append_color(_rgba(0.032, 0.022, 0.075, opening_veil * 0.88), bounds)
+            else:
+                snapshot.append_color(_rgba(0.96, 0.94, 0.99, opening_veil * 0.85), bounds)
 
         # ------------------------------------------------------------------
-        # 2. Act I–III: Subtle Volumetric Light Diffusion & Soft Light Shafts
+        # 2. Act II (3.8–12.5s) — The Hidden Path Opens:
+        #    Soft reflective focal aura & tranquil liquid depth clearing at center
         # ------------------------------------------------------------------
-        vol_vis = fade_in * (1.0 - 0.55 * _smootherstep((t - 11.4) / 2.6))
-        if vol_vis > 0.004:
-            # Central celestial mist horizon bloom
-            hor_x = cx + math.sin(t * 0.22) * 28.0 * (1.0 - converge)
-            hor_y = cy + _lerp(18.0, 0.0, converge)
-            hor_center = Graphene.Point().init(hor_x, hor_y)
-            hor_alpha = (0.24 if self._dark else 0.22) * vol_vis
-            hor_stops = [
-                _color_stop(0.0, 0.72, 0.62, 0.94, hor_alpha),
-                _color_stop(0.45, 0.52, 0.43, 0.76, hor_alpha * 0.48),
-                _color_stop(1.0, 0.25, 0.22, 0.35, 0.0),
-            ]
+        focal_in = _smootherstep((t - 3.6) / 3.0)
+        outro_calm = _smootherstep((t - 13.6) / 1.4)
+        if focal_in > 0.004:
+            # Gentle dark/light radial focal cushion so the 3D Hidden Path pops cleanly
+            cushion_a = focal_in * (0.44 if self._dark else 0.34) * (1.0 - 0.30 * outro_calm)
+            if self._dark:
+                c_stops = [
+                    _color_stop(0.0, 0.050, 0.036, 0.115, cushion_a),
+                    _color_stop(0.48, 0.095, 0.068, 0.215, cushion_a * 0.62),
+                    _color_stop(0.82, 0.050, 0.036, 0.115, cushion_a * 0.18),
+                    _color_stop(1.0, 0.050, 0.036, 0.115, 0.0),
+                ]
+            else:
+                c_stops = [
+                    _color_stop(0.0, 1.000, 0.992, 1.000, cushion_a * 1.15),
+                    _color_stop(0.55, 0.965, 0.945, 1.000, cushion_a * 0.65),
+                    _color_stop(1.0, 0.965, 0.945, 1.000, 0.0),
+                ]
             snapshot.append_radial_gradient(
-                bounds, hor_center, width * 0.46, height * 0.40, 0.0, 1.0, hor_stops
+                bounds,
+                Graphene.Point().init(cx, cy),
+                235.0,
+                195.0,
+                0.0,
+                1.0,
+                c_stops,
             )
 
-            # Two soft diagonal volumetric light plumes descending through Act I–II clouds
-            # (rotated radial ellipses -> C-infinity soft falloff with zero geometric edges)
-            shaft_vis = fade_in * (1.0 - _smootherstep((t - 9.2) / 2.8))
-            if shaft_vis > 0.004:
-                for sx_f, sy_f, angle_deg, rx_s, ry_s, ph in (
-                    (0.34, 0.38, -18.0, 125.0, 340.0, 0.4),
-                    (0.66, 0.42, 16.0, 135.0, 360.0, 2.3),
-                ):
-                    sway = math.sin(t * 0.26 + ph) * 24.0
-                    px_s = width * sx_f + sway
-                    py_s = height * sy_f
-                    sa = (0.11 if self._dark else 0.13) * shaft_vis * (0.80 + 0.20 * math.sin(t * 0.42 + ph))
-                    plume_rect = Graphene.Rect().init(-rx_s, -ry_s, rx_s * 2.0, ry_s * 2.0)
-                    plume_stops = [
-                        _color_stop(0.0, 0.85, 0.78, 1.00, sa),
-                        _color_stop(0.42, 0.70, 0.62, 0.88, sa * 0.45),
-                        _color_stop(0.78, 0.663, 0.612, 0.816, sa * 0.10),
-                        _color_stop(1.0, 0.663, 0.612, 0.816, 0.0),
-                    ]
-                    snapshot.save()
-                    snapshot.translate(Graphene.Point().init(px_s, py_s))
-                    snapshot.rotate(angle_deg)
-                    snapshot.append_radial_gradient(
-                        plume_rect,
-                        Graphene.Point().init(0.0, 0.0),
-                        rx_s,
-                        ry_s,
-                        0.0,
-                        1.0,
-                        plume_stops,
-                    )
-                    snapshot.restore()
-
-        # ------------------------------------------------------------------
-        # 3. Layered Atmospheric Clouds (3 Parallax Depth Planes, Soft Mist)
-        # ------------------------------------------------------------------
-        cloud_tones = (
-            [
-                (0.251, 0.220, 0.345),  # #403858 Deep Purple mist
-                (0.350, 0.285, 0.515),  # Soft twilight violet
-                (0.510, 0.435, 0.720),  # Atmospheric plum-lavender
-                (0.663, 0.612, 0.816),  # #A99CD0 Official Lavender veil
-            ]
-            if self._dark
-            else [
-                (0.663, 0.612, 0.816),  # #A99CD0 soft mist
-                (0.750, 0.695, 0.900),  # pale lavender cloud
-                (0.825, 0.780, 0.955),  # luminous lilac mist
-                (0.520, 0.455, 0.700),  # subtle deep-violet cloud shadow
-            ]
-        )
-        # Clouds remain richly visible through Act I & II, then part gently in Act III
-        # leaving a calm ambient horizon in Act IV.
-        cloud_env = fade_in * (1.0 - 0.82 * _smootherstep((t - 8.6) / 4.0)) * (1.0 - 0.5 * outro_exhale)
-        if cloud_env > 0.004:
-            for depth, xf, yf, rx, ry, vx, bob, ph, tone_idx, base_a, pdx, pdy in self._clouds:
-                # Layered parallax drift + gentle parting away from center in Act III
-                drift_x = math.sin(t * 0.19 + ph) * 28.0 + vx * t * 0.65
-                drift_y = math.cos(t * 0.24 + ph * 1.3) * bob
-                part_shift_x = pdx * cloud_part * (105.0 + depth * 45.0)
-                part_shift_y = pdy * cloud_part * (58.0 + depth * 22.0)
-                ox = ((width * xf + drift_x) % (width + rx * 1.6)) - rx * 0.8 + part_shift_x
-                oy = height * yf + drift_y + part_shift_y
-                col = cloud_tones[tone_idx]
-                a = base_a * cloud_env * (1.0 if self._dark else 0.72)
-
-                # Multi-lobe organic cloud puff (3 soft overlapping elliptical gradients)
-                for lobe_dx, lobe_dy, sx, sy, la in (
-                    (0.0, 0.0, 1.0, 1.0, 1.0),
-                    (-rx * 0.36, ry * 0.08, 0.72, 0.78, 0.68),
-                    (rx * 0.38, -ry * 0.07, 0.68, 0.74, 0.62),
-                ):
-                    c_pt = Graphene.Point().init(ox + lobe_dx, oy + lobe_dy)
-                    c_stops = [
-                        _color_stop(0.0, col[0], col[1], col[2], a * la),
-                        _color_stop(0.48, col[0], col[1], col[2], a * la * 0.42),
-                        _color_stop(0.82, col[0], col[1], col[2], a * la * 0.10),
-                        _color_stop(1.0, col[0], col[1], col[2], 0.0),
-                    ]
-                    snapshot.append_radial_gradient(
-                        bounds, c_pt, rx * sx, ry * sy, 0.0, 1.0, c_stops
-                    )
-
-        # ------------------------------------------------------------------
-        # 4. Act II (4.0–8.0s) -> Act III: Gentle Aurora Veils Through the Clouds
-        # ------------------------------------------------------------------
-        aurora_vis = _smootherstep((t - 3.6) / 1.9) * (1.0 - _smootherstep((t - 9.4) / 2.2))
-        if aurora_vis > 0.004:
-            veil_specs = [
-                (0.44, 34.0, 0.85, 0.0, (0.580, 0.465, 0.860), 0.24),  # Deep lavender veil
-                (0.54, 28.0, 1.15, 1.7, (0.698, 0.541, 0.910), 0.26),  # #B28AE8 soft aurora
-                (0.63, 22.0, 0.72, 3.2, (0.810, 0.715, 0.985), 0.22),  # Pale silk aurora
-            ]
-            steps = 72
-            for base_ratio, amp, freq, off, col, max_a in veil_specs:
-                base_y = _lerp(height * base_ratio, cy + (base_ratio - 0.54) * 52.0, converge * 0.65)
-                pts = []
-                for i in range(steps + 1):
-                    u = i / float(steps)
-                    x = u * width
-                    env = math.sin(u * math.pi)
-                    wave = env * amp * (
-                        0.68 * math.sin(u * math.pi * 2.0 * freq + t * 0.52 + off)
-                        + 0.32 * math.cos(u * math.pi * 1.45 * freq - t * 0.36 + off * 1.3)
-                    )
-                    pts.append((x, base_y + wave))
-
-                # Soft vertical aurora curtain (glowing upward & downward fade — zero sharp edges)
-                curtain = Gsk.PathBuilder.new()
-                curtain.move_to(pts[0][0], pts[0][1])
-                for x, y in pts[1:]:
-                    curtain.line_to(x, y)
-                curtain.line_to(width, min(height, base_y + 135.0))
-                curtain.line_to(0.0, min(height, base_y + 135.0))
-                curtain.close()
-                snapshot.push_fill(curtain.to_path(), Gsk.FillRule.WINDING)
-                va = max_a * aurora_vis * (1.0 if self._dark else 0.78)
-                v_stops = [
-                    _color_stop(0.0, col[0], col[1], col[2], va),
-                    _color_stop(0.45, col[0], col[1], col[2], va * 0.38),
-                    _color_stop(1.0, col[0], col[1], col[2], 0.0),
-                ]
-                snapshot.append_linear_gradient(
-                    bounds,
-                    Graphene.Point().init(0.0, max(0.0, base_y - amp)),
-                    Graphene.Point().init(0.0, min(height, base_y + 135.0)),
-                    v_stops,
-                )
-                snapshot.pop()
-
-                # Gossamer diffused silk crest along the aurora wave
-                silk_ribbon = self._build_tapered_silk_ribbon(pts, 5.5)
-                snapshot.push_blur(5.0)
-                snapshot.push_fill(silk_ribbon, Gsk.FillRule.WINDING)
-                snapshot.append_color(
-                    _rgba(col[0], col[1], col[2], va * 1.15),
-                    bounds,
-                )
-                snapshot.pop()
-                snapshot.pop()
-
-        # ------------------------------------------------------------------
-        # 5. Act II–III (4.5–12.4s): Silk-Like Currents Converging Into Twin Hidden Paths
-        # ------------------------------------------------------------------
-        paths_vis = _smootherstep((t - 4.4) / 2.0) * (1.0 - _smootherstep((t - 11.75) / 1.15))
-        if paths_vis > 0.004:
-            steps = 84
-            for side in (0, 1):
-                # 3 smoothly blurred gossamer silk layers per path (outer mist halo ->
-                # feathered silk body -> luminous inner filament) with zero hard edges.
-                center_pts = [
-                    self._hidden_path_curve(
-                        side, i / float(steps), width, height, cx, cy, converge, condense, t
-                    )
-                    for i in range(steps + 1)
-                ]
-                if side == 0:
-                    # Deep Purple (#403858) path with soft plum-violet atmospheric sheen
-                    aura_col = (0.480, 0.395, 0.720) if self._dark else (0.360, 0.305, 0.520)
-                    body_col = (0.585, 0.495, 0.840) if self._dark else (0.251, 0.220, 0.345)
-                    core_col = (0.855, 0.790, 0.995) if self._dark else (0.440, 0.380, 0.620)
-                else:
-                    # Lavender (#A99CD0) path with balanced presence on both dark & light themes
-                    aura_col = (0.663, 0.612, 0.816) if self._dark else (0.580, 0.515, 0.790)
-                    body_col = (0.788, 0.695, 0.985) if self._dark else (0.555, 0.485, 0.765)
-                    core_col = (0.945, 0.905, 1.000) if self._dark else (0.725, 0.660, 0.910)
-
-                p0, p_end = center_pts[0], center_pts[-1]
-                g_start = Graphene.Point().init(p0[0], p0[1])
-                g_end = Graphene.Point().init(p_end[0], p_end[1])
-
-                # Secondary companion silk wisp that merges softly into the main path during Act III
-                wisp_sep = (1.0 - converge) * 24.0
-                if wisp_sep > 0.6:
-                    wisp_pts = [
-                        (
-                            px + math.sin((i / float(steps)) * math.pi) * wisp_sep * (0.6 if side == 0 else -0.6),
-                            py + math.sin((i / float(steps)) * math.pi * 1.5 + t * 0.65) * wisp_sep,
-                        )
-                        for i, (px, py) in enumerate(center_pts)
-                    ]
-                    wisp_path = self._build_tapered_silk_ribbon(wisp_pts, 8.0 * (1.0 - 0.5 * converge))
-                    wa = 0.24 * paths_vis * (1.0 - 0.7 * converge)
-                    snapshot.push_blur(8.0)
-                    snapshot.push_fill(wisp_path, Gsk.FillRule.WINDING)
-                    snapshot.append_linear_gradient(
-                        bounds,
-                        g_start,
-                        g_end,
-                        [
-                            _color_stop(0.0, aura_col[0], aura_col[1], aura_col[2], 0.0),
-                            _color_stop(0.45, aura_col[0], aura_col[1], aura_col[2], wa),
-                            _color_stop(1.0, aura_col[0], aura_col[1], aura_col[2], 0.0),
-                        ],
-                    )
-                    snapshot.pop()
-                    snapshot.pop()
-
-                # Wide diffused silk aura ribbon (GPU Gaussian blurred — atmospheric glow)
-                aura_w = _lerp(22.0, 14.0, condense)
-                aura_path = self._build_tapered_silk_ribbon(center_pts, aura_w)
-                aa = (0.34 if self._dark else 0.28) * paths_vis
-                snapshot.push_blur(15.0)
-                snapshot.push_fill(aura_path, Gsk.FillRule.WINDING)
-                snapshot.append_linear_gradient(
-                    bounds,
-                    g_start,
-                    g_end,
-                    [
-                        _color_stop(0.0, aura_col[0], aura_col[1], aura_col[2], 0.0),
-                        _color_stop(0.35, aura_col[0], aura_col[1], aura_col[2], aa),
-                        _color_stop(0.75, body_col[0], body_col[1], body_col[2], aa * 0.9),
-                        _color_stop(1.0, body_col[0], body_col[1], body_col[2], 0.0),
-                    ],
-                )
-                snapshot.pop()
-                snapshot.pop()
-
-                # Sculpted silk ribbon body (feathered softly at both ends)
-                body_w = _lerp(10.0, 6.8, condense)
-                body_path = self._build_tapered_silk_ribbon(center_pts, body_w)
-                body_alpha = (0.62 if self._dark else 0.56) * paths_vis
-                snapshot.push_blur(3.6)
-                snapshot.push_fill(body_path, Gsk.FillRule.WINDING)
-                b_stops = [
-                    _color_stop(0.0, aura_col[0], aura_col[1], aura_col[2], 0.0),
-                    _color_stop(0.18, aura_col[0], aura_col[1], aura_col[2], body_alpha * 0.65),
-                    _color_stop(0.55, body_col[0], body_col[1], body_col[2], body_alpha),
-                    _color_stop(0.86, core_col[0], core_col[1], core_col[2], body_alpha * 0.85),
-                    _color_stop(1.0, core_col[0], core_col[1], core_col[2], 0.0),
-                ]
-                snapshot.append_linear_gradient(bounds, g_start, g_end, b_stops)
-                snapshot.pop()
-                snapshot.pop()
-
-                # Soft luminous inner silk filament (dreamy pearlescent highlight)
-                core_w = _lerp(2.8, 2.0, condense)
-                core_path = self._build_tapered_silk_ribbon(center_pts, core_w)
-                ca = (0.76 if self._dark else 0.60) * paths_vis
-                snapshot.push_blur(1.2)
-                snapshot.push_fill(core_path, Gsk.FillRule.WINDING)
-                snapshot.append_linear_gradient(
-                    bounds,
-                    g_start,
-                    g_end,
-                    [
-                        _color_stop(0.0, core_col[0], core_col[1], core_col[2], 0.0),
-                        _color_stop(0.22, core_col[0], core_col[1], core_col[2], ca * 0.85),
-                        _color_stop(0.78, core_col[0], core_col[1], core_col[2], ca),
-                        _color_stop(1.0, core_col[0], core_col[1], core_col[2], 0.0),
-                    ],
-                )
-                snapshot.pop()
-                snapshot.pop()
-
-        # ------------------------------------------------------------------
-        # 6. Restrained Atmospheric Floating Motes (Calm Drift -> Gentle Follow -> Dissolve)
-        # ------------------------------------------------------------------
-        mote_vis = fade_in * (1.0 - _smootherstep((t - 11.4) / 1.8))
-        if mote_vis > 0.004:
-            mote_palette = (
-                [
-                    (0.894, 0.827, 1.000),  # #E4D3FF soft pearl
-                    (0.788, 0.663, 1.000),  # #C9A9FF soft lavender
-                    (0.663, 0.612, 0.816),  # #A99CD0 muted lavender
-                ]
-                if self._dark
-                else [
-                    (0.450, 0.380, 0.660),
-                    (0.580, 0.500, 0.810),
-                    (0.663, 0.612, 0.816),
-                ]
-            )
-            follow_blend = _smootherstep((t - 5.2) / 3.8)
-            for bx, by, dvx, dvy, freq, ph, rad, side, pu, tidx in self._motes:
-                # Dreamy floating motion in the mist
-                mx = (width * bx + dvx * t + math.sin(t * freq + ph) * 18.0) % width
-                my = (height * by + dvy * t + math.cos(t * freq * 0.82 + ph) * 14.0) % height
-                # Smoothly drift along the twin Hidden Paths in Act III
-                u_mote = (pu + t * 0.045) % 1.0
-                px_path, py_path = self._hidden_path_curve(
-                    side, u_mote, width, height, cx, cy, converge, condense, t
-                )
-                px = _lerp(mx, px_path + math.cos(ph) * 14.0 * (1.0 - condense), follow_blend * 0.85)
-                py = _lerp(my, py_path + math.sin(ph) * 14.0 * (1.0 - condense), follow_blend * 0.85)
-
-                shimmer = 0.45 + 0.55 * (0.5 + 0.5 * math.sin(t * (freq * 1.4) + ph))
-                ma = mote_vis * shimmer * (0.62 if self._dark else 0.52)
-                col = mote_palette[tidx]
-                glow_r = rad * 3.4
-                m_rect = Graphene.Rect().init(px - glow_r, py - glow_r, glow_r * 2.0, glow_r * 2.0)
-                m_stops = [
-                    _color_stop(0.0, col[0], col[1], col[2], ma),
-                    _color_stop(0.38, col[0], col[1], col[2], ma * 0.36),
-                    _color_stop(1.0, col[0], col[1], col[2], 0.0),
-                ]
-                snapshot.append_radial_gradient(
-                    m_rect, Graphene.Point().init(px, py), glow_r, glow_r, 0.0, 1.0, m_stops
-                )
-
-        # ------------------------------------------------------------------
-        # 7. Act IV (11.7–15.0s) — Pure Focus: Exact Official Colored Hidden Path Logo
-        # ------------------------------------------------------------------
-        if t >= 11.4 and self._full_tex is not None:
-            logo_box_size = 96.0
-            inner_logo = 76.0 if self._dark else 92.0
-
-            # Calm atmospheric focal aura behind the revealed emblem
-            bloom_in = _smootherstep((t - 11.45) / 1.45)
-            halo_alpha = bloom_in * (0.34 if self._dark else 0.28) * (1.0 - 0.35 * outro_exhale)
-            if halo_alpha > 0.004:
-                breathe = 1.0 + 0.035 * math.sin(max(0.0, t - 12.2) * 1.4)
-                halo_stops = [
-                    _color_stop(0.0, 0.894, 0.827, 1.000, halo_alpha),
-                    _color_stop(0.40, 0.788, 0.663, 1.000, halo_alpha * 0.48),
-                    _color_stop(0.75, 0.663, 0.612, 0.816, halo_alpha * 0.14),
-                    _color_stop(1.0, 0.663, 0.612, 0.816, 0.0),
-                ]
+            # Luminous Liquid Aurora halo breathing behind the emerging 3D logo
+            halo_rise = _smootherstep((t - 4.4) / 3.4) * (1.0 - 0.32 * outro_calm)
+            if halo_rise > 0.004:
+                breathe = 1.0 + 0.045 * math.sin(t * 1.15)
+                ha = halo_rise * (0.38 if self._dark else 0.30)
                 snapshot.append_radial_gradient(
                     bounds,
                     Graphene.Point().init(cx, cy),
-                    175.0 * breathe,
+                    180.0 * breathe,
                     155.0 * breathe,
                     0.0,
                     1.0,
-                    halo_stops,
+                    [
+                        _color_stop(0.0, 0.93, 0.78, 1.00, ha),
+                        _color_stop(0.36, 0.76, 0.60, 0.98, ha * 0.56),
+                        _color_stop(0.68, 0.91, 0.56, 0.80, ha * 0.22),
+                        _color_stop(1.0, 0.663, 0.612, 0.816, 0.0),
+                    ],
                 )
 
-            # Frosted emblem plate in dark mode so untouched Deep Purple (#403858)
-            # preserves crisp legibility matching the Welcome screen
-            plate_alpha = _smootherstep((t - 11.75) / 1.05)
+            # Subtle curved liquid-glass reflection ring emerging right before the 3D logo rises (4.5–9.2s)
+            ring_vis = _smootherstep((t - 4.5) / 1.8) * (1.0 - _smootherstep((t - 8.4) / 2.0))
+            if ring_vis > 0.004:
+                ring_r = _lerp(132.0, 74.0, _smootherstep((t - 4.5) / 4.2))
+                ring_b = Gsk.PathBuilder.new()
+                segs = 64
+                for i in range(segs + 1):
+                    ang = (i / float(segs)) * math.tau
+                    wobble = 1.0 + 0.04 * math.sin(ang * 3.0 + t * 0.85)
+                    rx = cx + math.cos(ang) * ring_r * wobble
+                    ry = cy + math.sin(ang) * (ring_r * 0.82) * wobble
+                    if i == 0:
+                        ring_b.move_to(rx, ry)
+                    else:
+                        ring_b.line_to(rx, ry)
+                ring_b.close()
+                ring_path = ring_b.to_path()
+                snapshot.push_blur(14.0)
+                snapshot.append_stroke(
+                    ring_path,
+                    _round_stroke(6.5),
+                    _rgba(0.90, 0.74, 1.00, (0.26 if self._dark else 0.22) * ring_vis),
+                )
+                snapshot.pop()
+
+        # ------------------------------------------------------------------
+        # 3. Act III–IV (7.2–15.0s) — Dimensional 3D Hidden Path Logo Reveal
+        #    Emerges from the Liquid Aurora, rotates gently face-forward, and
+        #    settles seamlessly into the exact official colored Zoar logo.
+        # ------------------------------------------------------------------
+        if t >= 7.1 and self._full_tex is not None:
+            emerge = _smootherstep((t - 7.15) / 1.65)
+            # 3D rotation & lighting progression over 7.15s -> 13.0s
+            seq_u = _clamp01((t - 7.15) / 5.85)
+            # Final seamless handoff from 3D last frame -> exact untouched flat SVG + frosted plate
+            flat_handoff = _smootherstep((t - 12.15) / 1.05)
+
+            logo_box_size = 104.0
+            final_flat_size = 80.0 if self._dark else 96.0
+            # Size of 3D sculptural emblem gently settles from dramatic 126px -> exact final size
+            size_3d = _lerp(106.0, 128.0, emerge) * _lerp(1.0, final_flat_size / 128.0, flat_handoff)
+            # Gentle buoyant lift emerging out of the liquid depth
+            lift_y = (1.0 - emerge) * 20.0 + math.sin(max(0.0, t - 7.2) * 1.1) * 3.0 * (1.0 - flat_handoff)
+
+            # In dark mode, gently materialize the frosted Liquid Glass emblem plate
+            # matching the Welcome stage so untouched Deep Purple (#403858) has crisp contrast
+            plate_alpha = _smootherstep((t - 11.75) / 1.15)
             if self._dark and plate_alpha > 0.004:
-                plate_scale = _lerp(0.93, 1.0, _smootherstep((t - 11.75) / 1.35))
-                ps = logo_box_size * plate_scale
+                ps = logo_box_size * _lerp(0.92, 1.0, plate_alpha)
                 plate_rect = Graphene.Rect().init(cx - ps * 0.5, cy - ps * 0.5, ps, ps)
                 plate_rr = Gsk.RoundedRect()
-                plate_rr.init_from_rect(plate_rect, 22.0)
+                plate_rr.init_from_rect(plate_rect, 24.0)
                 snapshot.push_rounded_clip(plate_rr)
                 snapshot.append_color(
-                    _rgba(0.965, 0.953, 1.000, 0.96 * plate_alpha),
+                    _rgba(0.975, 0.965, 1.000, 0.94 * plate_alpha),
                     plate_rect,
                 )
                 snapshot.pop()
 
-            if t < 13.35 and self._left_tex is not None and self._right_tex is not None:
-                # Progressive reveal of both untouched official SVG paths from the twin silk curves
-                p_left = _smootherstep((t - 11.75) / 1.15)
-                if p_left > 0.004:
-                    scale_l = _lerp(0.90, 1.0, p_left)
-                    sz_l = inner_logo * scale_l
-                    lx = cx - sz_l * 0.5 + (1.0 - p_left) * -10.0
-                    ly = cy - sz_l * 0.5 + (1.0 - p_left) * 8.0
-                    clip_h = sz_l * (0.14 + 0.86 * p_left)
-                    clip_l = Graphene.Rect().init(lx, ly + (sz_l - clip_h), sz_l, clip_h + 2.0)
-                    rect_l = Graphene.Rect().init(lx, ly, sz_l, sz_l)
-                    snapshot.push_opacity(p_left)
-                    snapshot.push_clip(clip_l)
-                    snapshot.append_texture(self._left_tex, rect_l)
-                    snapshot.pop()
+            # Render 3D extruded & beveled Hidden Path sequence with sub-frame interpolation
+            n3d = len(self._logo3d_textures)
+            if n3d >= 2 and flat_handoff < 0.995:
+                pos = seq_u * (n3d - 1)
+                i0 = min(n3d - 1, int(math.floor(pos)))
+                i1 = min(n3d - 1, i0 + 1)
+                f = pos - math.floor(pos)
+                alpha_3d = emerge * (1.0 - flat_handoff)
+                rect_3d = Graphene.Rect().init(
+                    cx - size_3d * 0.5,
+                    cy - size_3d * 0.5 + lift_y,
+                    size_3d,
+                    size_3d,
+                )
+                if alpha_3d > 0.004:
+                    snapshot.push_opacity(alpha_3d)
+                    snapshot.append_scaled_texture(
+                        self._logo3d_textures[i0], Gsk.ScalingFilter.TRILINEAR, rect_3d
+                    )
+                    if i1 != i0 and f > 0.004:
+                        snapshot.push_opacity(f)
+                        snapshot.append_scaled_texture(
+                            self._logo3d_textures[i1], Gsk.ScalingFilter.TRILINEAR, rect_3d
+                        )
+                        snapshot.pop()
                     snapshot.pop()
 
-                p_right = _smootherstep((t - 12.10) / 1.15)
-                if p_right > 0.004:
-                    scale_r = _lerp(0.90, 1.0, p_right)
-                    sz_r = inner_logo * scale_r
-                    rx = cx - sz_r * 0.5 + (1.0 - p_right) * 10.0
-                    ry = cy - sz_r * 0.5 + (1.0 - p_right) * -6.0
-                    clip_h_r = sz_r * (0.14 + 0.86 * p_right)
-                    clip_r = Graphene.Rect().init(rx, ry, sz_r, clip_h_r + 2.0)
-                    rect_r = Graphene.Rect().init(rx, ry, sz_r, sz_r)
-                    snapshot.push_opacity(p_right)
-                    snapshot.push_clip(clip_r)
-                    snapshot.append_texture(self._right_tex, rect_r)
-                    snapshot.pop()
-                    snapshot.pop()
-            else:
-                # Complete untouched official colored Hidden Path logo at 100% fidelity
-                settle = 1.0 + 0.008 * math.sin(_clamp01((t - 13.35) / 1.2) * math.pi)
-                sz = inner_logo * settle
+            # Exact untouched official colored Hidden Path SVG at 100% fidelity
+            flat_alpha = flat_handoff if n3d >= 2 else emerge
+            if flat_alpha > 0.004:
+                settle = 1.0 + 0.008 * math.sin(_clamp01((t - 12.8) / 1.4) * math.pi)
+                sz = final_flat_size * settle
                 rect_full = Graphene.Rect().init(cx - sz * 0.5, cy - sz * 0.5, sz, sz)
-                snapshot.append_texture(self._full_tex, rect_full)
+                snapshot.push_opacity(flat_alpha)
+                snapshot.append_scaled_texture(
+                    self._full_tex, Gsk.ScalingFilter.TRILINEAR, rect_full
+                )
+                snapshot.pop()
 
 
 class ZoarSetupWindow(Gtk.ApplicationWindow):
@@ -1428,14 +1284,29 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
 
         self.set_default_size(680, 520)
         self.set_resizable(False)
+        self.set_decorated(True)
         self.add_css_class("zoar-setup-window")
         if self._dark:
             self.add_css_class("dark")
 
-        # Minimal pure-focus headerbar with quiet step indicator dots
-        header = Gtk.HeaderBar()
-        header.add_css_class("zoar-header")
-        header.set_show_title_buttons(True)
+        # Hide solid system titlebar so Liquid Aurora flows edge-to-edge across the entire window,
+        # while providing a native draggable Gtk.WindowHandle + WindowControls floating cleanly on top.
+        empty_tb = Gtk.Box()
+        empty_tb.set_visible(False)
+        self.set_titlebar(empty_tb)
+
+        assets_dir = SCRIPT_DIR / "assets"
+        self._backdrop = LiquidAuroraBackdropWidget(
+            assets_dir=assets_dir,
+            dark=self._dark,
+            reduced_motion=self._reduced_motion,
+        )
+
+        # Floating draggable top bar with step dots and native minimize/close buttons
+        topbar = Gtk.CenterBox()
+        topbar.add_css_class("zoar-topbar")
+        topbar.set_hexpand(True)
+
         self._dots_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self._dots_box.add_css_class("zoar-step-dots")
         self._dots_box.set_halign(Gtk.Align.CENTER)
@@ -1448,29 +1319,50 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
             dot.add_css_class("zoar-dot")
             self._dots_box.append(dot)
             self._dots.append(dot)
-        header.set_title_widget(self._dots_box)
-        self.set_titlebar(header)
+        topbar.set_center_widget(self._dots_box)
 
-        # Stack holding the cinematic intro + 4 installer stages
+        win_controls = Gtk.WindowControls(side=Gtk.PackType.END)
+        win_controls.set_valign(Gtk.Align.CENTER)
+        topbar.set_end_widget(win_controls)
+
+        drag_handle = Gtk.WindowHandle()
+        drag_handle.set_child(topbar)
+        drag_handle.set_valign(Gtk.Align.START)
+        drag_handle.set_hexpand(True)
+
+        # Stack holding the cinematic intro + 4 installer stages above Liquid Aurora
         self._stack = Gtk.Stack()
+        self._stack.set_hexpand(True)
+        self._stack.set_vexpand(True)
         self._stack.set_transition_type(
             Gtk.StackTransitionType.NONE
             if self._reduced_motion
             else Gtk.StackTransitionType.CROSSFADE
         )
-        self._stack.set_transition_duration(0 if self._reduced_motion else 220)
-        self.set_child(self._stack)
+        self._stack.set_transition_duration(0 if self._reduced_motion else 260)
+
+        fg_shell = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        fg_shell.set_hexpand(True)
+        fg_shell.set_vexpand(True)
+        fg_shell.append(drag_handle)
+        fg_shell.append(self._stack)
+
+        root_overlay = Gtk.Overlay()
+        root_overlay.set_child(self._backdrop)
+        root_overlay.add_overlay(fg_shell)
+        self.set_child(root_overlay)
 
         self._intro_tagline = Gtk.Label(label="Pure Focus.")
         self._intro_tagline.add_css_class("zoar-intro-tagline")
         self._intro_tagline.set_halign(Gtk.Align.CENTER)
         self._intro_tagline.set_valign(Gtk.Align.CENTER)
-        self._intro_tagline.set_margin_top(104)
+        self._intro_tagline.set_margin_top(112)
         self._intro_tagline.set_opacity(0.0)
         self._intro_tagline.set_can_target(False)
 
         self._intro = BrandIntroWidget(
             self._logo_svg,
+            assets_dir=assets_dir,
             dark=self._dark,
             on_finished=lambda: self.show_stage("welcome"),
             on_progress=self._on_intro_progress,
@@ -1496,13 +1388,19 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
             self.show_stage("intro")
 
     def _on_intro_progress(self, t: float):
-        """Synchronize the 'Pure Focus.' typography reveal during Act IV (12.0–15.0s)."""
-        fade_in = _smootherstep((t - 12.85) / 0.95)
+        """Synchronize the 'Pure Focus.' typography reveal & calm handoff during Act IV (12.4–15.0s)."""
+        fade_in = _smootherstep((t - 12.60) / 0.90)
         fade_out = 1.0 - _smootherstep((t - 14.35) / 0.65)
         alpha = fade_in * max(0.0, fade_out)
         self._intro_tagline.set_opacity(alpha)
         lift = int(round((1.0 - fade_in) * 10.0))
-        self._intro_tagline.set_margin_top(104 + lift)
+        self._intro_tagline.set_margin_top(112 + lift)
+        # Gently begin easing the shared Liquid Aurora backdrop toward Welcome calm near the end
+        handoff_calm = _smootherstep((t - 13.85) / 1.15)
+        if self._backdrop._capture_override is not None:
+            self._backdrop.set_capture_time(t, calm=handoff_calm)
+        elif handoff_calm > 0.01:
+            self._backdrop._calm = max(self._backdrop._calm, handoff_calm)
 
     def _on_key_pressed(self, _ctrl, keyval, _keycode, _state) -> bool:
         if self._stack.get_visible_child_name() == "intro" and keyval in (
@@ -1519,6 +1417,7 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
         if name == "intro":
             self._dots_box.set_opacity(0.0)
             self._aurora.set_active(False)
+            self._backdrop.set_ambient_calm(False, instant=True)
             self._stack.set_transition_duration(0)
             self._stack.set_visible_child_name("intro")
             self._intro.start()
@@ -1527,8 +1426,9 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
         was_intro = self._stack.get_visible_child_name() == "intro"
         self._intro.stop()
         self._dots_box.set_opacity(1.0)
+        self._backdrop.set_ambient_calm(True, instant=not was_intro)
         self._stack.set_transition_duration(
-            0 if self._reduced_motion else (380 if was_intro else 180)
+            0 if self._reduced_motion else (420 if was_intro else 180)
         )
         order = ["welcome", "options", "installing", "complete"]
         idx = order.index(name)
@@ -1549,18 +1449,19 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
     # ------------------------------------------------------------------
     def _build_welcome_page(self):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        page.set_margin_top(26)
-        page.set_margin_bottom(22)
-        page.set_margin_start(48)
-        page.set_margin_end(48)
+        page.set_margin_top(14)
+        page.set_margin_bottom(18)
+        page.set_margin_start(44)
+        page.set_margin_end(44)
 
         center = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        center.add_css_class("zoar-welcome-glass")
         center.set_valign(Gtk.Align.CENTER)
         center.set_vexpand(True)
         center.set_halign(Gtk.Align.CENTER)
 
         logo = HiddenPathLogoWidget(self._logo_svg, size=92, dark=self._dark)
-        logo.set_margin_bottom(12)
+        logo.set_margin_bottom(10)
         center.append(logo)
 
         title = Gtk.Label(label="Welcome to Zoar.")
@@ -1573,7 +1474,7 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
 
         byline = Gtk.Label(label="By HuntNugie")
         byline.add_css_class("zoar-byline")
-        byline.set_margin_bottom(22)
+        byline.set_margin_bottom(18)
         center.append(byline)
 
         install_btn = Gtk.Button(label="Install Zoar Browser")
@@ -2174,7 +2075,7 @@ class ZoarSetupApp(Gtk.Application):
             self._schedule_intro_recording(out_dir)
 
     def _schedule_intro_recording(self, out_dir: pathlib.Path):
-        """Capture deterministic 30fps live GTK4/GSK4 frames of the 15.0s 'The Hidden Path' intro -> Welcome."""
+        """Capture deterministic 30fps live GTK4/GSK4 frames of the 15.0s Liquid Aurora + 3D Hidden Path intro -> Welcome."""
         win = self._win
         fps = 30
         intro_frames = int(round(BrandIntroWidget.DURATION_S * fps))  # 450 frames
@@ -2182,15 +2083,20 @@ class ZoarSetupApp(Gtk.Application):
         total = intro_frames + welcome_frames
         win.show_stage("intro")
         win._intro.stop()
+        win._backdrop.stop()
 
         def capture_frame(idx: int, retries: int = 0):
             if idx >= total:
                 GLib.timeout_add(120, lambda: (win.close(), False)[1])
                 return False
+            t_cur = idx / float(fps)
             if idx < intro_frames:
-                win._intro.set_time_for_capture(idx / float(fps))
-            elif idx == intro_frames and retries == 0:
-                win.show_stage("welcome")
+                win._backdrop.set_capture_time(t_cur, calm=_smootherstep((t_cur - 13.85) / 1.15))
+                win._intro.set_time_for_capture(t_cur)
+            else:
+                if idx == intro_frames and retries == 0:
+                    win.show_stage("welcome")
+                win._backdrop.set_capture_time(t_cur, calm=1.0)
 
             def snap(i=idx, r=retries):
                 ok = win.snapshot_to_png(out_dir / f"frame-{i:04d}.png")
@@ -2206,30 +2112,60 @@ class ZoarSetupApp(Gtk.Application):
         GLib.timeout_add(420, lambda: capture_frame(0, 0))
 
     def _schedule_stage_captures(self, out_dir: pathlib.Path):
-        """Render and capture live GTK4 Wayland snapshots of the 4 'The Hidden Path' acts + 4 Zoar Setup stages."""
+        """Render and capture live GTK4 Wayland snapshots of the 4 Liquid Aurora + 3D acts + 4 Zoar Setup stages."""
         win = self._win
+        win._backdrop.stop()
         steps = [
             (
-                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(2.00)),
-                "00a-intro-act1-unknown.png",
+                lambda: (
+                    win.show_stage("intro"),
+                    win._backdrop.set_capture_time(2.20, calm=0.0),
+                    win._intro.set_time_for_capture(2.20),
+                ),
+                "00a-intro-act1-liquid-aurora.png",
             ),
             (
-                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(6.20)),
-                "00b-intro-act2-clarity.png",
+                lambda: (
+                    win.show_stage("intro"),
+                    win._backdrop.set_capture_time(6.10, calm=0.0),
+                    win._intro.set_time_for_capture(6.10),
+                ),
+                "00b-intro-act2-path-opens.png",
             ),
             (
-                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(10.00)),
-                "00c-intro-act3-hidden-path.png",
+                lambda: (
+                    win.show_stage("intro"),
+                    win._backdrop.set_capture_time(9.40, calm=0.0),
+                    win._intro.set_time_for_capture(9.40),
+                ),
+                "00c-intro-act3-3d-hidden-path.png",
             ),
             (
-                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(13.85)),
+                lambda: (
+                    win.show_stage("intro"),
+                    win._backdrop.set_capture_time(13.65, calm=0.0),
+                    win._intro.set_time_for_capture(13.65),
+                ),
                 "00d-intro-act4-pure-focus.png",
             ),
-            (lambda: win.show_stage("welcome"), "01-setup-welcome.png"),
-            (lambda: win.show_stage("options"), "02-setup-options.png"),
+            (
+                lambda: (
+                    win.show_stage("welcome"),
+                    win._backdrop.set_capture_time(15.20, calm=1.0),
+                ),
+                "01-setup-welcome.png",
+            ),
+            (
+                lambda: (
+                    win.show_stage("options"),
+                    win._backdrop.set_capture_time(16.80, calm=1.0),
+                ),
+                "02-setup-options.png",
+            ),
             (
                 lambda: (
                     win.show_stage("installing"),
+                    win._backdrop.set_capture_time(18.40, calm=1.0),
                     win._update_progress_ui(
                         0.64,
                         "Installing Zoar Browser…",
@@ -2246,6 +2182,7 @@ class ZoarSetupApp(Gtk.Application):
                     ),
                     win._default_browser_check.set_sensitive(True),
                     win.show_stage("complete"),
+                    win._backdrop.set_capture_time(20.00, calm=1.0),
                 ),
                 "04-setup-complete.png",
             ),
@@ -2267,7 +2204,7 @@ class ZoarSetupApp(Gtk.Application):
                     run_step(i + 1, 0)
                 return False
 
-            GLib.timeout_add(360 if retries == 0 else 80, snap)
+            GLib.timeout_add(580 if retries == 0 else 80, snap)
             return False
 
         GLib.timeout_add(450, lambda: run_step(0, 0))
