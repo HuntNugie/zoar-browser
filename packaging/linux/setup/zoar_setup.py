@@ -21,6 +21,7 @@ import math
 import os
 import pathlib
 import random
+import signal
 import subprocess
 import sys
 import threading
@@ -684,25 +685,71 @@ def _load_hidden_path_textures(
     return left_tex or full_tex, right_tex or full_tex, full_tex
 
 
+def find_running_zoar_pids(install_dir: Optional[pathlib.Path] = None) -> list[int]:
+    """
+    Read-only /proc scan for running Zoar Browser parent processes owned by the
+    current user, so upgrades can warn the user instead of silently opening a
+    window inside an older in-memory process via Firefox single-instance remoting.
+    """
+    uid = os.getuid()
+    my_pid = os.getpid()
+    pids: list[int] = []
+    target_prefix = str(install_dir.resolve()) if install_dir else ""
+    proc_root = pathlib.Path("/proc")
+    if not proc_root.is_dir():
+        return pids
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        if pid == my_pid:
+            continue
+        try:
+            if entry.stat().st_uid != uid:
+                continue
+            raw = (entry / "cmdline").read_bytes()
+            if not raw:
+                continue
+            argv = [part.decode("utf-8", errors="ignore") for part in raw.split(b"\0") if part]
+            if not argv or "-contentproc" in argv:
+                continue
+            exe = argv[0]
+            joined = " ".join(argv)
+            is_zoar = (
+                "--class zoar-browser" in joined
+                or "--name zoar-browser" in joined
+                or (target_prefix and exe.startswith(target_prefix + "/"))
+                or "/zoar-browser/lib/firefox" in exe
+            )
+            if is_zoar and ("firefox" in pathlib.Path(exe).name):
+                pids.append(pid)
+        except OSError:
+            continue
+    return pids
+
+
 class BrandIntroWidget(Gtk.Widget):
     """
-    ~9-second abstract cinematic brand story ("From Noise to Pure Focus") rendered
-    purely with native GTK4/GSK4 (zero cairo, zero audio, zero heavyweight deps):
+    ~15-second atmospheric cinematic motion-art experience ("The Hidden Path")
+    rendered purely with native GTK4/GSK4 (zero cairo, zero audio, zero extra deps):
 
-      - Act I   (0.0–2.0s): Abstract particles, scattered ambient light orbs, and
-                            irregular intersecting lines symbolizing digital distraction.
-      - Act II  (2.0–5.0s): Smooth quintic deceleration calming the noise and organizing
-                            particles & stray currents into two luminous lavender energy
-                            paths converging gracefully toward center.
-      - Act III (5.0–7.0s): Abstract energy paths condense and transform into both
-                            untouched halves of the official colored Hidden Path logo
-                            (#403858 Deep Purple & #A99CD0 Lavender).
-      - Act IV  (7.0–9.0s): Complete logo reveal with serene atmospheric halo, gentle
-                            introduction of "Pure Focus.", and seamless crossfade into
-                            the existing Welcome to Zoar screen.
+      - Act I   (0.0–4.0s)  — The Unknown:
+            Layered atmospheric clouds with parallax depth, soft purple mist,
+            subtle volumetric light shafts, and restrained slow floating motes.
+      - Act II  (4.0–8.0s)  — Finding Clarity:
+            Gentle aurora veils and silk-like organic flowing energy currents
+            emerge smoothly through the parting clouds.
+      - Act III (8.0–12.0s) — The Hidden Path:
+            Clouds gently clear as luminous silk currents converge into two
+            graceful sculpted organic paths framing the center.
+      - Act IV  (12.0–15.0s) — Pure Focus:
+            Both untouched halves of the exact official colored Hidden Path logo
+            (#403858 Deep Purple & #A99CD0 Lavender) emerge at 100% fidelity inside
+            a serene diffused aura, followed by "Pure Focus." and a graceful
+            crossfade into the Welcome screen.
     """
 
-    DURATION_S = 9.0
+    DURATION_S = 15.0
 
     def __init__(
         self,
@@ -725,51 +772,47 @@ class BrandIntroWidget(Gtk.Widget):
         self.set_hexpand(True)
         self.set_vexpand(True)
 
-        # Deterministic abstract motion field (seeded once for zero per-frame jitter)
-        rng = random.Random(20261230)
-        # 46 particles: (base_x_frac, base_y_frac, freq_x, freq_y, phase, amp_x, amp_y,
-        #                radius, path_side (0=left/deep-purple, 1=right/lavender),
-        #                path_u, color_idx, twinkle_speed)
-        self._particles = []
-        for i in range(46):
-            side = i % 2
-            self._particles.append(
+        # Deterministic atmospheric seed (zero per-frame flicker)
+        rng = random.Random(20261231)
+
+        # Layered atmospheric cloud banks across 3 parallax depth planes
+        # (depth 0=far/1=mid/2=near, x_frac, y_frac, rx, ry, speed_x, bob_amp, phase,
+        #  tone_idx, base_alpha, part_dir_x, part_dir_y)
+        self._clouds = [
+            # Far deep atmospheric cloud banks (slowest parallax)
+            (0, 0.22, 0.28, 280.0, 145.0, 4.5, 8.0, 0.3, 0, 0.44, -1.0, -0.4),
+            (0, 0.78, 0.32, 295.0, 155.0, -4.0, 9.0, 1.9, 1, 0.40, 1.0, -0.3),
+            (0, 0.48, 0.74, 330.0, 165.0, 3.5, 7.0, 3.4, 0, 0.42, 0.1, 1.0),
+            # Mid soft violet mist clouds
+            (1, 0.14, 0.56, 225.0, 118.0, 8.5, 11.0, 0.9, 1, 0.34, -1.1, 0.2),
+            (1, 0.54, 0.24, 240.0, 112.0, -7.2, 10.0, 2.4, 2, 0.30, 0.2, -1.0),
+            (1, 0.86, 0.64, 235.0, 122.0, -8.0, 12.0, 4.1, 1, 0.34, 1.1, 0.3),
+            (1, 0.36, 0.46, 210.0, 108.0, 6.8, 9.5, 5.2, 2, 0.26, -0.9, -0.2),
+            (1, 0.66, 0.50, 215.0, 106.0, -6.4, 9.0, 1.3, 2, 0.26, 0.9, 0.2),
+            # Near translucent mist wisps (fastest gentle parallax)
+            (2, 0.28, 0.78, 195.0, 92.0, 12.0, 8.5, 2.8, 3, 0.22, -1.2, 0.6),
+            (2, 0.72, 0.22, 185.0, 88.0, -11.5, 8.0, 4.7, 3, 0.20, 1.2, -0.6),
+            (2, 0.50, 0.54, 220.0, 100.0, 9.5, 7.5, 0.6, 3, 0.18, 0.0, 0.8),
+        ]
+
+        # Restrained floating dust motes (22 serene slow-drifting atmospheric particles)
+        # (bx, by, drift_vx, drift_vy, freq, phase, rad, side, path_u, tone_idx)
+        self._motes = []
+        for i in range(22):
+            self._motes.append(
                 (
-                    rng.uniform(0.06, 0.94),
                     rng.uniform(0.08, 0.92),
-                    rng.uniform(1.1, 2.7),
-                    rng.uniform(1.0, 2.5),
+                    rng.uniform(0.10, 0.88),
+                    rng.uniform(-7.0, 7.0),
+                    rng.uniform(-5.5, -1.2),
+                    rng.uniform(0.55, 1.25),
                     rng.uniform(0.0, math.tau),
-                    rng.uniform(18.0, 56.0),
-                    rng.uniform(14.0, 48.0),
-                    rng.uniform(1.6, 3.8),
-                    side,
-                    rng.uniform(0.05, 0.96),
-                    i % 4,
-                    rng.uniform(2.2, 5.4),
+                    rng.uniform(1.8, 3.4),
+                    i % 2,
+                    rng.uniform(0.08, 0.92),
+                    i % 3,
                 )
             )
-
-        # 7 irregular distraction lines that calm & coalesce into the two energy paths
-        # (side, y_start_frac, y_end_frac, slope_bias, chaos_amp, freq_a, freq_b, phase, width)
-        self._streams = [
-            (0, 0.16, 0.78, -0.35, 34.0, 2.8, 5.1, 0.4, 1.8),
-            (0, 0.42, 0.24, 0.22, 28.0, 3.4, 6.2, 1.9, 1.3),
-            (0, 0.74, 0.46, -0.18, 32.0, 2.3, 4.7, 3.5, 1.5),
-            (1, 0.22, 0.68, 0.30, 30.0, 3.1, 5.7, 1.1, 1.7),
-            (1, 0.56, 0.20, -0.26, 26.0, 3.8, 6.5, 2.7, 1.2),
-            (1, 0.84, 0.58, 0.16, 36.0, 2.5, 4.4, 4.6, 1.5),
-            (0, 0.30, 0.84, 0.24, 24.0, 4.1, 7.2, 5.2, 1.0),
-        ]
-
-        # 4 scattered ambient light orbs in Act I that converge toward center in Act II
-        # (x_frac, y_frac, dx, dy, speed, phase, radius_x, radius_y)
-        self._orbs = [
-            (0.20, 0.26, 42.0, 26.0, 1.3, 0.2, 165.0, 125.0),
-            (0.80, 0.30, 38.0, 32.0, 1.1, 2.1, 155.0, 120.0),
-            (0.28, 0.76, 44.0, 22.0, 1.5, 3.9, 150.0, 115.0),
-            (0.76, 0.74, 34.0, 30.0, 1.2, 5.1, 160.0, 125.0),
-        ]
 
         # Allow instant skip via click without forcing users to wait
         click = Gtk.GestureClick.new()
@@ -821,36 +864,93 @@ class BrandIntroWidget(Gtk.Widget):
         return True
 
     @staticmethod
-    def _energy_path_point(
-        side: int, u: float, width: float, height: float, cx: float, cy: float, condense: float
+    def _hidden_path_curve(
+        side: int,
+        u: float,
+        width: float,
+        height: float,
+        cx: float,
+        cy: float,
+        converge: float,
+        condense: float,
+        t: float,
     ) -> tuple[float, float]:
         """
-        Evaluates a graceful organic S-curve energy path that sweeps from the frame
-        edges in Act II and smoothly condenses into the left (#403858) or right
-        (#A99CD0) Hidden Path silhouette region in Act III.
+        Evaluates one of two smooth organic cubic Bezier paths (C2 continuous,
+        zero sharp bends) that emerge across the mist in Act II, sculpt into the
+        twin Hidden Path arcs in Act III, and condense into the exact central
+        Hidden Path emblem in Act IV.
         """
-        # Condensed target anchors tucked smoothly inside the central emblem aura
-        logo_half = 32.0
-        if side == 0:
-            # Left Hidden Path form: arching from lower-left up into the central S-curve
-            start_x = _lerp(width * 0.02, cx - logo_half * 0.72, condense)
-            start_y = _lerp(height * 0.72, cy + logo_half * 0.45, condense)
-            end_x = _lerp(cx + 8.0, cx - logo_half * 0.06, condense)
-            end_y = _lerp(cy - 10.0, cy - logo_half * 0.42, condense)
-            curve_x = math.sin(u * math.pi) * _lerp(-28.0, -logo_half * 0.34, condense)
-            curve_y = math.sin(u * math.pi * 1.35) * _lerp(-52.0, -logo_half * 0.28, condense)
-        else:
-            # Right Hidden Path form: sweeping from upper-right down into the central S-curve
-            start_x = _lerp(width * 0.98, cx + logo_half * 0.72, condense)
-            start_y = _lerp(height * 0.28, cy - logo_half * 0.42, condense)
-            end_x = _lerp(cx - 8.0, cx + logo_half * 0.06, condense)
-            end_y = _lerp(cy + 10.0, cy + logo_half * 0.42, condense)
-            curve_x = math.sin(u * math.pi) * _lerp(28.0, logo_half * 0.34, condense)
-            curve_y = math.sin(u * math.pi * 1.35) * _lerp(52.0, logo_half * 0.28, condense)
+        # Smooth organic drift breathing gently along the ribbon
+        env = math.sin(u * math.pi)
+        breath = env * _lerp(18.0, 2.5, condense) * math.sin(
+            u * math.pi * 1.65 - t * 0.55 + side * 2.1
+        )
+        logo_r = 34.0
 
-        x = _lerp(start_x, end_x, u) + curve_x
-        y = _lerp(start_y, end_y, u) + curve_y
+        if side == 0:
+            # Left Deep Purple Hidden Path arc: sweeps organically from lower-left
+            # upward and arches gracefully toward the upper-center seam.
+            p0x = _lerp(_lerp(-width * 0.04, width * 0.14, converge), cx - logo_r * 0.78, condense)
+            p0y = _lerp(_lerp(height * 0.80, height * 0.74, converge), cy + logo_r * 0.52, condense)
+            p1x = _lerp(_lerp(width * 0.18, width * 0.24, converge), cx - logo_r * 0.82, condense)
+            p1y = _lerp(_lerp(height * 0.42, height * 0.36, converge), cy - logo_r * 0.54, condense)
+            p2x = _lerp(_lerp(width * 0.38, width * 0.44, converge), cx - logo_r * 0.18, condense)
+            p2y = _lerp(_lerp(height * 0.26, height * 0.28, converge), cy - logo_r * 0.68, condense)
+            p3x = _lerp(_lerp(width * 0.58, cx + 8.0, converge), cx - logo_r * 0.04, condense)
+            p3y = _lerp(_lerp(height * 0.44, cy - 10.0, converge), cy - logo_r * 0.18, condense)
+        else:
+            # Right Lavender Hidden Path arc: sweeps organically from upper-right
+            # downward and arches gracefully toward the lower-center seam.
+            p0x = _lerp(_lerp(width * 1.04, width * 0.86, converge), cx + logo_r * 0.78, condense)
+            p0y = _lerp(_lerp(height * 0.20, height * 0.26, converge), cy - logo_r * 0.48, condense)
+            p1x = _lerp(_lerp(width * 0.82, width * 0.76, converge), cx + logo_r * 0.82, condense)
+            p1y = _lerp(_lerp(height * 0.58, height * 0.62, converge), cy + logo_r * 0.54, condense)
+            p2x = _lerp(_lerp(width * 0.62, width * 0.56, converge), cx + logo_r * 0.18, condense)
+            p2y = _lerp(_lerp(height * 0.72, height * 0.66, converge), cy + logo_r * 0.68, condense)
+            p3x = _lerp(_lerp(width * 0.42, cx - 8.0, converge), cx + logo_r * 0.04, condense)
+            p3y = _lerp(_lerp(height * 0.54, cy + 10.0, converge), cy + logo_r * 0.18, condense)
+
+        inv = 1.0 - u
+        b0 = inv * inv * inv
+        b1 = 3.0 * inv * inv * u
+        b2 = 3.0 * inv * u * u
+        b3 = u * u * u
+        x = b0 * p0x + b1 * p1x + b2 * p2x + b3 * p3x
+        y = b0 * p0y + b1 * p1y + b2 * p2y + b3 * p3y + breath
         return x, y
+
+    @staticmethod
+    def _build_tapered_silk_ribbon(
+        pts: list[tuple[float, float]], half_width: float
+    ) -> Gsk.Path:
+        """Builds a smooth variable-width silk ribbon path with tapered ends."""
+        n = len(pts)
+        left_edge = []
+        right_edge = []
+        for i in range(n):
+            u = i / float(max(1, n - 1))
+            taper = math.pow(math.sin(u * math.pi), 0.72)
+            hw = max(0.45, half_width * taper)
+            prev_p = pts[max(0, i - 1)]
+            next_p = pts[min(n - 1, i + 1)]
+            tx = next_p[0] - prev_p[0]
+            ty = next_p[1] - prev_p[1]
+            mag = math.hypot(tx, ty) or 1.0
+            nx = -ty / mag
+            ny = tx / mag
+            px, py = pts[i]
+            left_edge.append((px + nx * hw, py + ny * hw))
+            right_edge.append((px - nx * hw, py - ny * hw))
+
+        builder = Gsk.PathBuilder.new()
+        builder.move_to(left_edge[0][0], left_edge[0][1])
+        for x, y in left_edge[1:]:
+            builder.line_to(x, y)
+        for x, y in reversed(right_edge):
+            builder.line_to(x, y)
+        builder.close()
+        return builder.to_path()
 
     def do_snapshot(self, snapshot: Gtk.Snapshot):
         width = float(self.get_width())
@@ -863,235 +963,388 @@ class BrandIntroWidget(Gtk.Widget):
         cx = width * 0.5
         cy = height * 0.42
 
-        # Act progression envelopes (all smooth C2 quintic eased)
-        act1_in = _smootherstep(t / 0.45)
-        calm = _smootherstep((t - 2.0) / 3.0)       # 0 in Act I -> 1 by end of Act II (5.0s)
-        morph = _smootherstep((t - 5.0) / 2.0)      # 0 before 5.0s -> 1 by 7.0s
-        complete = _smootherstep((t - 6.8) / 0.8)   # 0 -> 1 around 7.0s
-        outro_exhale = _smootherstep((t - 8.35) / 0.65)
-        noise_level = 1.0 - calm
-        stream_fade = act1_in * (1.0 - _smootherstep((t - 5.05) / 0.85))
+        # Smooth quintic act envelopes across the 15.0s choreography
+        fade_in = _smootherstep(t / 1.1)
+        clarity = _smootherstep((t - 4.0) / 3.6)          # Act II (4–8s): aurora & silk rise
+        converge = _smootherstep((t - 7.8) / 3.4)         # Act III (8–12s): twin paths sculpt
+        condense = _smootherstep((t - 10.3) / 2.2)        # Late Act III -> Act IV: coalesce to emblem
+        cloud_part = _smootherstep((t - 7.6) / 4.2)       # Mist gently parts around center
+        outro_exhale = _smootherstep((t - 14.15) / 0.85)  # Calm handoff to Welcome screen
 
         # ------------------------------------------------------------------
-        # 1. Atmospheric backdrop (deep distraction twilight -> calm Zoar surface)
+        # 1. Atmospheric Sky Backdrop (soft vertical gradient, dark & light)
         # ------------------------------------------------------------------
+        top_pt = Graphene.Point().init(0.0, 0.0)
+        bot_pt = Graphene.Point().init(0.0, height)
         if self._dark:
-            bg_r = _lerp(0.055, 0.078, calm)
-            bg_g = _lerp(0.045, 0.067, calm)
-            bg_b = _lerp(0.092, 0.114, calm)
-            snapshot.append_color(_rgba(bg_r, bg_g, bg_b, 1.0), bounds)
+            # Deep obsidian-indigo sky settling smoothly into Zoar dark surface (#14111D)
+            settle_bg = _smootherstep((t - 11.2) / 3.0)
+            sky_stops = [
+                _color_stop(0.0, _lerp(0.042, 0.078, settle_bg), _lerp(0.032, 0.067, settle_bg), _lerp(0.078, 0.114, settle_bg), 1.0),
+                _color_stop(0.52, _lerp(0.088, 0.082, settle_bg), _lerp(0.068, 0.070, settle_bg), _lerp(0.155, 0.122, settle_bg), 1.0),
+                _color_stop(1.0, _lerp(0.055, 0.078, settle_bg), _lerp(0.042, 0.067, settle_bg), _lerp(0.105, 0.114, settle_bg), 1.0),
+            ]
         else:
-            bg_r = _lerp(0.952, 0.980, calm)
-            bg_g = _lerp(0.938, 0.976, calm)
-            bg_b = _lerp(0.988, 0.996, calm)
-            snapshot.append_color(_rgba(bg_r, bg_g, bg_b, 1.0), bounds)
+            settle_bg = _smootherstep((t - 11.2) / 3.0)
+            sky_stops = [
+                _color_stop(0.0, _lerp(0.922, 0.980, settle_bg), _lerp(0.902, 0.976, settle_bg), _lerp(0.972, 0.996, settle_bg), 1.0),
+                _color_stop(0.55, _lerp(0.955, 0.982, settle_bg), _lerp(0.940, 0.978, settle_bg), _lerp(0.990, 0.997, settle_bg), 1.0),
+                _color_stop(1.0, _lerp(0.935, 0.980, settle_bg), _lerp(0.918, 0.976, settle_bg), _lerp(0.982, 0.996, settle_bg), 1.0),
+            ]
+        snapshot.append_linear_gradient(bounds, top_pt, bot_pt, sky_stops)
 
-        # Scattered drifting light orbs (Act I) converging into centered aurora wash (Act II-IV)
-        orb_alpha_base = (0.24 if self._dark else 0.22) * act1_in * (1.0 - 0.65 * morph)
-        if orb_alpha_base > 0.004:
-            for idx, (xf, yf, dx, dy, spd, ph, rx, ry) in enumerate(self._orbs):
-                chaos_x = width * xf + math.sin(t * spd + ph) * dx * (0.35 + 0.65 * noise_level)
-                chaos_y = height * yf + math.cos(t * spd * 0.85 + ph) * dy * (0.35 + 0.65 * noise_level)
-                ox = _lerp(chaos_x, cx, _smootherstep((t - 2.2) / 3.2))
-                oy = _lerp(chaos_y, cy, _smootherstep((t - 2.2) / 3.2))
-                center = Graphene.Point().init(ox, oy)
-                if idx % 2 == 0:
-                    col = (0.698, 0.541, 0.910)  # #B28AE8
-                else:
-                    col = (0.788, 0.663, 1.000)  # #C9A9FF
-                stops = [
-                    _color_stop(0.0, col[0], col[1], col[2], orb_alpha_base),
-                    _color_stop(0.55, col[0], col[1], col[2], orb_alpha_base * 0.35),
+        # ------------------------------------------------------------------
+        # 2. Act I–III: Subtle Volumetric Light Diffusion & Soft Light Shafts
+        # ------------------------------------------------------------------
+        vol_vis = fade_in * (1.0 - 0.55 * _smootherstep((t - 11.4) / 2.6))
+        if vol_vis > 0.004:
+            # Central celestial mist horizon bloom
+            hor_x = cx + math.sin(t * 0.22) * 28.0 * (1.0 - converge)
+            hor_y = cy + _lerp(18.0, 0.0, converge)
+            hor_center = Graphene.Point().init(hor_x, hor_y)
+            hor_alpha = (0.24 if self._dark else 0.22) * vol_vis
+            hor_stops = [
+                _color_stop(0.0, 0.72, 0.62, 0.94, hor_alpha),
+                _color_stop(0.45, 0.52, 0.43, 0.76, hor_alpha * 0.48),
+                _color_stop(1.0, 0.25, 0.22, 0.35, 0.0),
+            ]
+            snapshot.append_radial_gradient(
+                bounds, hor_center, width * 0.46, height * 0.40, 0.0, 1.0, hor_stops
+            )
+
+            # Two soft diagonal volumetric light plumes descending through Act I–II clouds
+            # (rotated radial ellipses -> C-infinity soft falloff with zero geometric edges)
+            shaft_vis = fade_in * (1.0 - _smootherstep((t - 9.2) / 2.8))
+            if shaft_vis > 0.004:
+                for sx_f, sy_f, angle_deg, rx_s, ry_s, ph in (
+                    (0.34, 0.38, -18.0, 125.0, 340.0, 0.4),
+                    (0.66, 0.42, 16.0, 135.0, 360.0, 2.3),
+                ):
+                    sway = math.sin(t * 0.26 + ph) * 24.0
+                    px_s = width * sx_f + sway
+                    py_s = height * sy_f
+                    sa = (0.11 if self._dark else 0.13) * shaft_vis * (0.80 + 0.20 * math.sin(t * 0.42 + ph))
+                    plume_rect = Graphene.Rect().init(-rx_s, -ry_s, rx_s * 2.0, ry_s * 2.0)
+                    plume_stops = [
+                        _color_stop(0.0, 0.85, 0.78, 1.00, sa),
+                        _color_stop(0.42, 0.70, 0.62, 0.88, sa * 0.45),
+                        _color_stop(0.78, 0.663, 0.612, 0.816, sa * 0.10),
+                        _color_stop(1.0, 0.663, 0.612, 0.816, 0.0),
+                    ]
+                    snapshot.save()
+                    snapshot.translate(Graphene.Point().init(px_s, py_s))
+                    snapshot.rotate(angle_deg)
+                    snapshot.append_radial_gradient(
+                        plume_rect,
+                        Graphene.Point().init(0.0, 0.0),
+                        rx_s,
+                        ry_s,
+                        0.0,
+                        1.0,
+                        plume_stops,
+                    )
+                    snapshot.restore()
+
+        # ------------------------------------------------------------------
+        # 3. Layered Atmospheric Clouds (3 Parallax Depth Planes, Soft Mist)
+        # ------------------------------------------------------------------
+        cloud_tones = (
+            [
+                (0.251, 0.220, 0.345),  # #403858 Deep Purple mist
+                (0.350, 0.285, 0.515),  # Soft twilight violet
+                (0.510, 0.435, 0.720),  # Atmospheric plum-lavender
+                (0.663, 0.612, 0.816),  # #A99CD0 Official Lavender veil
+            ]
+            if self._dark
+            else [
+                (0.663, 0.612, 0.816),  # #A99CD0 soft mist
+                (0.750, 0.695, 0.900),  # pale lavender cloud
+                (0.825, 0.780, 0.955),  # luminous lilac mist
+                (0.520, 0.455, 0.700),  # subtle deep-violet cloud shadow
+            ]
+        )
+        # Clouds remain richly visible through Act I & II, then part gently in Act III
+        # leaving a calm ambient horizon in Act IV.
+        cloud_env = fade_in * (1.0 - 0.82 * _smootherstep((t - 8.6) / 4.0)) * (1.0 - 0.5 * outro_exhale)
+        if cloud_env > 0.004:
+            for depth, xf, yf, rx, ry, vx, bob, ph, tone_idx, base_a, pdx, pdy in self._clouds:
+                # Layered parallax drift + gentle parting away from center in Act III
+                drift_x = math.sin(t * 0.19 + ph) * 28.0 + vx * t * 0.65
+                drift_y = math.cos(t * 0.24 + ph * 1.3) * bob
+                part_shift_x = pdx * cloud_part * (105.0 + depth * 45.0)
+                part_shift_y = pdy * cloud_part * (58.0 + depth * 22.0)
+                ox = ((width * xf + drift_x) % (width + rx * 1.6)) - rx * 0.8 + part_shift_x
+                oy = height * yf + drift_y + part_shift_y
+                col = cloud_tones[tone_idx]
+                a = base_a * cloud_env * (1.0 if self._dark else 0.72)
+
+                # Multi-lobe organic cloud puff (3 soft overlapping elliptical gradients)
+                for lobe_dx, lobe_dy, sx, sy, la in (
+                    (0.0, 0.0, 1.0, 1.0, 1.0),
+                    (-rx * 0.36, ry * 0.08, 0.72, 0.78, 0.68),
+                    (rx * 0.38, -ry * 0.07, 0.68, 0.74, 0.62),
+                ):
+                    c_pt = Graphene.Point().init(ox + lobe_dx, oy + lobe_dy)
+                    c_stops = [
+                        _color_stop(0.0, col[0], col[1], col[2], a * la),
+                        _color_stop(0.48, col[0], col[1], col[2], a * la * 0.42),
+                        _color_stop(0.82, col[0], col[1], col[2], a * la * 0.10),
+                        _color_stop(1.0, col[0], col[1], col[2], 0.0),
+                    ]
+                    snapshot.append_radial_gradient(
+                        bounds, c_pt, rx * sx, ry * sy, 0.0, 1.0, c_stops
+                    )
+
+        # ------------------------------------------------------------------
+        # 4. Act II (4.0–8.0s) -> Act III: Gentle Aurora Veils Through the Clouds
+        # ------------------------------------------------------------------
+        aurora_vis = _smootherstep((t - 3.6) / 1.9) * (1.0 - _smootherstep((t - 9.4) / 2.2))
+        if aurora_vis > 0.004:
+            veil_specs = [
+                (0.44, 34.0, 0.85, 0.0, (0.580, 0.465, 0.860), 0.24),  # Deep lavender veil
+                (0.54, 28.0, 1.15, 1.7, (0.698, 0.541, 0.910), 0.26),  # #B28AE8 soft aurora
+                (0.63, 22.0, 0.72, 3.2, (0.810, 0.715, 0.985), 0.22),  # Pale silk aurora
+            ]
+            steps = 72
+            for base_ratio, amp, freq, off, col, max_a in veil_specs:
+                base_y = _lerp(height * base_ratio, cy + (base_ratio - 0.54) * 52.0, converge * 0.65)
+                pts = []
+                for i in range(steps + 1):
+                    u = i / float(steps)
+                    x = u * width
+                    env = math.sin(u * math.pi)
+                    wave = env * amp * (
+                        0.68 * math.sin(u * math.pi * 2.0 * freq + t * 0.52 + off)
+                        + 0.32 * math.cos(u * math.pi * 1.45 * freq - t * 0.36 + off * 1.3)
+                    )
+                    pts.append((x, base_y + wave))
+
+                # Soft vertical aurora curtain (glowing upward & downward fade — zero sharp edges)
+                curtain = Gsk.PathBuilder.new()
+                curtain.move_to(pts[0][0], pts[0][1])
+                for x, y in pts[1:]:
+                    curtain.line_to(x, y)
+                curtain.line_to(width, min(height, base_y + 135.0))
+                curtain.line_to(0.0, min(height, base_y + 135.0))
+                curtain.close()
+                snapshot.push_fill(curtain.to_path(), Gsk.FillRule.WINDING)
+                va = max_a * aurora_vis * (1.0 if self._dark else 0.78)
+                v_stops = [
+                    _color_stop(0.0, col[0], col[1], col[2], va),
+                    _color_stop(0.45, col[0], col[1], col[2], va * 0.38),
                     _color_stop(1.0, col[0], col[1], col[2], 0.0),
                 ]
-                snapshot.append_radial_gradient(
+                snapshot.append_linear_gradient(
                     bounds,
-                    center,
-                    _lerp(rx, 175.0, calm),
-                    _lerp(ry, 145.0, calm),
-                    0.0,
-                    1.0,
-                    stops,
+                    Graphene.Point().init(0.0, max(0.0, base_y - amp)),
+                    Graphene.Point().init(0.0, min(height, base_y + 135.0)),
+                    v_stops,
                 )
+                snapshot.pop()
+
+                # Gossamer diffused silk crest along the aurora wave
+                silk_ribbon = self._build_tapered_silk_ribbon(pts, 5.5)
+                snapshot.push_blur(5.0)
+                snapshot.push_fill(silk_ribbon, Gsk.FillRule.WINDING)
+                snapshot.append_color(
+                    _rgba(col[0], col[1], col[2], va * 1.15),
+                    bounds,
+                )
+                snapshot.pop()
+                snapshot.pop()
 
         # ------------------------------------------------------------------
-        # 2. Act I–III: Irregular distraction lines -> two elegant lavender energy paths
+        # 5. Act II–III (4.5–12.4s): Silk-Like Currents Converging Into Twin Hidden Paths
         # ------------------------------------------------------------------
-        if stream_fade > 0.004:
-            steps = 88
-            condense = _smootherstep((t - 4.35) / 1.55)
-            # Slow down temporal drift smoothly as distraction gives way to focus
-            drift_phase = t * _lerp(2.5, 0.95, calm)
-
-            for idx, (side, y0f, y1f, slope, camp, fa, fb, ph, sw) in enumerate(self._streams):
-                builder = Gsk.PathBuilder.new()
-                for i in range(steps + 1):
-                    u = i / steps
-                    # Match travel direction to target energy path (side 0: L->R, side 1: R->L)
-                    # so lines never fold back on themselves during Act II convergence.
-                    raw_x = u * width if side == 0 else (1.0 - u) * width
-                    raw_y = (
-                        _lerp(height * y0f, height * y1f, u)
-                        + slope * 65.0 * math.sin(u * math.pi)
-                        + camp
-                        * (
-                            0.55 * math.sin(u * math.tau * fa + drift_phase + ph)
-                            + 0.30 * math.cos(u * math.tau * fb - drift_phase * 1.3 + ph * 1.7)
-                            + 0.15 * math.sin(u * math.tau * (fa + fb) * 0.7 + drift_phase * 1.8)
-                        )
+        paths_vis = _smootherstep((t - 4.4) / 2.0) * (1.0 - _smootherstep((t - 11.75) / 1.15))
+        if paths_vis > 0.004:
+            steps = 84
+            for side in (0, 1):
+                # 3 smoothly blurred gossamer silk layers per path (outer mist halo ->
+                # feathered silk body -> luminous inner filament) with zero hard edges.
+                center_pts = [
+                    self._hidden_path_curve(
+                        side, i / float(steps), width, height, cx, cy, converge, condense, t
                     )
-                    # Act II–III: harmonized lavender energy path target
-                    px, py = self._energy_path_point(side, u, width, height, cx, cy, condense)
-                    # Subtle organic breathing along the calm energy path
-                    env = math.sin(u * math.pi)
-                    calm_wave = env * _lerp(12.0, 2.0, condense) * math.sin(
-                        u * math.pi * 2.2 - t * 1.45 + side * 1.8 + idx * 0.18
-                    )
-                    x = _lerp(raw_x, px, calm)
-                    y = _lerp(raw_y, py + calm_wave, calm)
-                    if i == 0:
-                        builder.move_to(x, y)
-                    else:
-                        builder.line_to(x, y)
-
-                path = builder.to_path()
-                # Color shifts from cool muted distraction indigo/slate -> luminous lavender paths
+                    for i in range(steps + 1)
+                ]
                 if side == 0:
-                    r = _lerp(0.50 if self._dark else 0.48, 0.698 if self._dark else 0.50, calm)
-                    g = _lerp(0.45 if self._dark else 0.42, 0.541 if self._dark else 0.40, calm)
-                    b = _lerp(0.68 if self._dark else 0.66, 0.910 if self._dark else 0.76, calm)
+                    # Deep Purple (#403858) path with soft plum-violet atmospheric sheen
+                    aura_col = (0.480, 0.395, 0.720) if self._dark else (0.360, 0.305, 0.520)
+                    body_col = (0.585, 0.495, 0.840) if self._dark else (0.251, 0.220, 0.345)
+                    core_col = (0.855, 0.790, 0.995) if self._dark else (0.440, 0.380, 0.620)
                 else:
-                    r = _lerp(0.62 if self._dark else 0.58, 0.820 if self._dark else 0.663, calm)
-                    g = _lerp(0.55 if self._dark else 0.52, 0.710 if self._dark else 0.612, calm)
-                    b = _lerp(0.78 if self._dark else 0.76, 1.000 if self._dark else 0.860, calm)
+                    # Lavender (#A99CD0) path with balanced presence on both dark & light themes
+                    aura_col = (0.663, 0.612, 0.816) if self._dark else (0.580, 0.515, 0.790)
+                    body_col = (0.788, 0.695, 0.985) if self._dark else (0.555, 0.485, 0.765)
+                    core_col = (0.945, 0.905, 1.000) if self._dark else (0.725, 0.660, 0.910)
 
-                base_alpha = _lerp(0.30 if self._dark else 0.24, 0.54 if self._dark else 0.44, calm)
-                alpha = base_alpha * stream_fade
-                # Soft outer glow pass during Act II–III energy-path formation
-                if calm > 0.15 and idx < 4:
-                    snapshot.append_stroke(
-                        path,
-                        _round_stroke(sw + 4.0 * calm),
-                        _rgba(r, g, b, alpha * 0.22 * calm),
-                    )
-                snapshot.append_stroke(path, _round_stroke(_lerp(sw, sw * 1.25, calm)), _rgba(r, g, b, alpha))
+                p0, p_end = center_pts[0], center_pts[-1]
+                g_start = Graphene.Point().init(p0[0], p0[1])
+                g_end = Graphene.Point().init(p_end[0], p_end[1])
 
-            # Dedicated twin luminous core ribbons emerging during Act II -> early Act III (2.3s–5.8s)
-            ribbon_vis = _smootherstep((t - 2.3) / 1.35) * (1.0 - _smootherstep((t - 5.05) / 0.75))
-            if ribbon_vis > 0.005:
-                for side in (0, 1):
-                    builder = Gsk.PathBuilder.new()
-                    for i in range(steps + 1):
-                        u = i / steps
-                        px, py = self._energy_path_point(side, u, width, height, cx, cy, condense)
-                        env = math.sin(u * math.pi)
-                        ripple = env * _lerp(9.0, 1.5, condense) * math.sin(u * math.pi * 2.0 - t * 1.7 + side * 2.1)
-                        if i == 0:
-                            builder.move_to(px, py + ripple)
-                        else:
-                            builder.line_to(px, py + ripple)
-                    rpath = builder.to_path()
-                    if side == 0:
-                        col = (0.698, 0.541, 0.910) if self._dark else (0.35, 0.28, 0.52)
-                    else:
-                        col = (0.894, 0.827, 1.000) if self._dark else (0.663, 0.612, 0.816)
-                    snapshot.append_stroke(
-                        rpath,
-                        _round_stroke(8.5 * (1.0 - 0.35 * condense)),
-                        _rgba(col[0], col[1], col[2], 0.16 * ribbon_vis),
+                # Secondary companion silk wisp that merges softly into the main path during Act III
+                wisp_sep = (1.0 - converge) * 24.0
+                if wisp_sep > 0.6:
+                    wisp_pts = [
+                        (
+                            px + math.sin((i / float(steps)) * math.pi) * wisp_sep * (0.6 if side == 0 else -0.6),
+                            py + math.sin((i / float(steps)) * math.pi * 1.5 + t * 0.65) * wisp_sep,
+                        )
+                        for i, (px, py) in enumerate(center_pts)
+                    ]
+                    wisp_path = self._build_tapered_silk_ribbon(wisp_pts, 8.0 * (1.0 - 0.5 * converge))
+                    wa = 0.24 * paths_vis * (1.0 - 0.7 * converge)
+                    snapshot.push_blur(8.0)
+                    snapshot.push_fill(wisp_path, Gsk.FillRule.WINDING)
+                    snapshot.append_linear_gradient(
+                        bounds,
+                        g_start,
+                        g_end,
+                        [
+                            _color_stop(0.0, aura_col[0], aura_col[1], aura_col[2], 0.0),
+                            _color_stop(0.45, aura_col[0], aura_col[1], aura_col[2], wa),
+                            _color_stop(1.0, aura_col[0], aura_col[1], aura_col[2], 0.0),
+                        ],
                     )
-                    snapshot.append_stroke(
-                        rpath,
-                        _round_stroke(2.4),
-                        _rgba(col[0], col[1], col[2], (0.78 if self._dark else 0.68) * ribbon_vis),
-                    )
+                    snapshot.pop()
+                    snapshot.pop()
+
+                # Wide diffused silk aura ribbon (GPU Gaussian blurred — atmospheric glow)
+                aura_w = _lerp(22.0, 14.0, condense)
+                aura_path = self._build_tapered_silk_ribbon(center_pts, aura_w)
+                aa = (0.34 if self._dark else 0.28) * paths_vis
+                snapshot.push_blur(15.0)
+                snapshot.push_fill(aura_path, Gsk.FillRule.WINDING)
+                snapshot.append_linear_gradient(
+                    bounds,
+                    g_start,
+                    g_end,
+                    [
+                        _color_stop(0.0, aura_col[0], aura_col[1], aura_col[2], 0.0),
+                        _color_stop(0.35, aura_col[0], aura_col[1], aura_col[2], aa),
+                        _color_stop(0.75, body_col[0], body_col[1], body_col[2], aa * 0.9),
+                        _color_stop(1.0, body_col[0], body_col[1], body_col[2], 0.0),
+                    ],
+                )
+                snapshot.pop()
+                snapshot.pop()
+
+                # Sculpted silk ribbon body (feathered softly at both ends)
+                body_w = _lerp(10.0, 6.8, condense)
+                body_path = self._build_tapered_silk_ribbon(center_pts, body_w)
+                body_alpha = (0.62 if self._dark else 0.56) * paths_vis
+                snapshot.push_blur(3.6)
+                snapshot.push_fill(body_path, Gsk.FillRule.WINDING)
+                b_stops = [
+                    _color_stop(0.0, aura_col[0], aura_col[1], aura_col[2], 0.0),
+                    _color_stop(0.18, aura_col[0], aura_col[1], aura_col[2], body_alpha * 0.65),
+                    _color_stop(0.55, body_col[0], body_col[1], body_col[2], body_alpha),
+                    _color_stop(0.86, core_col[0], core_col[1], core_col[2], body_alpha * 0.85),
+                    _color_stop(1.0, core_col[0], core_col[1], core_col[2], 0.0),
+                ]
+                snapshot.append_linear_gradient(bounds, g_start, g_end, b_stops)
+                snapshot.pop()
+                snapshot.pop()
+
+                # Soft luminous inner silk filament (dreamy pearlescent highlight)
+                core_w = _lerp(2.8, 2.0, condense)
+                core_path = self._build_tapered_silk_ribbon(center_pts, core_w)
+                ca = (0.76 if self._dark else 0.60) * paths_vis
+                snapshot.push_blur(1.2)
+                snapshot.push_fill(core_path, Gsk.FillRule.WINDING)
+                snapshot.append_linear_gradient(
+                    bounds,
+                    g_start,
+                    g_end,
+                    [
+                        _color_stop(0.0, core_col[0], core_col[1], core_col[2], 0.0),
+                        _color_stop(0.22, core_col[0], core_col[1], core_col[2], ca * 0.85),
+                        _color_stop(0.78, core_col[0], core_col[1], core_col[2], ca),
+                        _color_stop(1.0, core_col[0], core_col[1], core_col[2], 0.0),
+                    ],
+                )
+                snapshot.pop()
+                snapshot.pop()
 
         # ------------------------------------------------------------------
-        # 3. Abstract Particles: Scattered noise (0–2s) -> Energy streams (2–5s) -> Absorb into logo (5–7s)
+        # 6. Restrained Atmospheric Floating Motes (Calm Drift -> Gentle Follow -> Dissolve)
         # ------------------------------------------------------------------
-        particle_fade = act1_in * (1.0 - _smootherstep((t - 6.1) / 1.05))
-        if particle_fade > 0.004:
-            condense_p = _smootherstep((t - 4.7) / 2.0)
-            palette = (
+        mote_vis = fade_in * (1.0 - _smootherstep((t - 11.4) / 1.8))
+        if mote_vis > 0.004:
+            mote_palette = (
                 [
-                    (0.788, 0.663, 1.000),  # #C9A9FF
-                    (0.894, 0.827, 1.000),  # #E4D3FF
-                    (0.698, 0.541, 0.910),  # #B28AE8
-                    (0.663, 0.612, 0.816),  # #A99CD0
+                    (0.894, 0.827, 1.000),  # #E4D3FF soft pearl
+                    (0.788, 0.663, 1.000),  # #C9A9FF soft lavender
+                    (0.663, 0.612, 0.816),  # #A99CD0 muted lavender
                 ]
                 if self._dark
                 else [
-                    (0.470, 0.390, 0.690),  # soft deep lavender
-                    (0.580, 0.490, 0.820),  # bright violet-lavender
-                    (0.663, 0.612, 0.816),  # #A99CD0
-                    (0.698, 0.541, 0.910),  # #B28AE8
+                    (0.450, 0.380, 0.660),
+                    (0.580, 0.500, 0.810),
+                    (0.663, 0.612, 0.816),
                 ]
             )
-            for (bxf, byf, fx, fy, ph, ax, ay, rad, side, pu, cidx, twk) in self._particles:
-                # Chaotic scattered motion in Act I
-                nx = width * bxf + math.sin(t * fx + ph) * ax + math.cos(t * fx * 0.63 - ph) * (ax * 0.4)
-                ny = height * byf + math.cos(t * fy + ph * 1.3) * ay + math.sin(t * fy * 0.71 + ph) * (ay * 0.35)
-                # Organized streaming along the two lavender energy paths in Act II–III
-                stream_u = (pu + t * _lerp(0.16, 0.24, calm)) % 1.0
-                if condense_p > 0.01:
-                    stream_u = _lerp(stream_u, 0.52 + (pu - 0.5) * 0.45, condense_p)
-                tx, ty = self._energy_path_point(side, stream_u, width, height, cx, cy, condense_p)
-                # Pull final particles smoothly into the emblem core during Act III
-                tx = _lerp(tx, cx + (18.0 if side else -18.0) * math.cos(ph), condense_p * 0.65)
-                ty = _lerp(ty, cy + 18.0 * math.sin(ph), condense_p * 0.65)
+            follow_blend = _smootherstep((t - 5.2) / 3.8)
+            for bx, by, dvx, dvy, freq, ph, rad, side, pu, tidx in self._motes:
+                # Dreamy floating motion in the mist
+                mx = (width * bx + dvx * t + math.sin(t * freq + ph) * 18.0) % width
+                my = (height * by + dvy * t + math.cos(t * freq * 0.82 + ph) * 14.0) % height
+                # Smoothly drift along the twin Hidden Paths in Act III
+                u_mote = (pu + t * 0.045) % 1.0
+                px_path, py_path = self._hidden_path_curve(
+                    side, u_mote, width, height, cx, cy, converge, condense, t
+                )
+                px = _lerp(mx, px_path + math.cos(ph) * 14.0 * (1.0 - condense), follow_blend * 0.85)
+                py = _lerp(my, py_path + math.sin(ph) * 14.0 * (1.0 - condense), follow_blend * 0.85)
 
-                px = _lerp(nx, tx, calm)
-                py = _lerp(ny, ty, calm)
-                twinkle = 0.62 + 0.38 * math.sin(t * twk + ph)
-                p_alpha = particle_fade * twinkle * _lerp(0.76, 0.92, calm)
-                col = palette[cidx]
-                glow_r = rad * _lerp(2.6, 3.6, calm)
-                p_rect = Graphene.Rect().init(px - glow_r, py - glow_r, glow_r * 2.0, glow_r * 2.0)
-                p_center = Graphene.Point().init(px, py)
-                p_stops = [
-                    _color_stop(0.0, col[0], col[1], col[2], p_alpha),
-                    _color_stop(0.35, col[0], col[1], col[2], p_alpha * 0.45),
+                shimmer = 0.45 + 0.55 * (0.5 + 0.5 * math.sin(t * (freq * 1.4) + ph))
+                ma = mote_vis * shimmer * (0.62 if self._dark else 0.52)
+                col = mote_palette[tidx]
+                glow_r = rad * 3.4
+                m_rect = Graphene.Rect().init(px - glow_r, py - glow_r, glow_r * 2.0, glow_r * 2.0)
+                m_stops = [
+                    _color_stop(0.0, col[0], col[1], col[2], ma),
+                    _color_stop(0.38, col[0], col[1], col[2], ma * 0.36),
                     _color_stop(1.0, col[0], col[1], col[2], 0.0),
                 ]
                 snapshot.append_radial_gradient(
-                    p_rect, p_center, glow_r, glow_r, 0.0, 1.0, p_stops
+                    m_rect, Graphene.Point().init(px, py), glow_r, glow_r, 0.0, 1.0, m_stops
                 )
 
         # ------------------------------------------------------------------
-        # 4. Act III–IV (5.0–9.0s): Transform Into Exact Official Hidden Path Logo
+        # 7. Act IV (11.7–15.0s) — Pure Focus: Exact Official Colored Hidden Path Logo
         # ------------------------------------------------------------------
-        if t >= 4.85 and self._full_tex is not None:
+        if t >= 11.4 and self._full_tex is not None:
             logo_box_size = 96.0
             inner_logo = 76.0 if self._dark else 92.0
 
-            # Converging focal bloom (peaks gently at 5.8s, settles into calm Act IV aura)
-            bloom_peak = math.sin(_clamp01((t - 4.9) / 2.0) * math.pi)
-            aura_steady = _smootherstep((t - 5.4) / 1.4) * (1.0 - 0.38 * outro_exhale)
-            halo_strength = max(bloom_peak * 0.42, aura_steady * 0.32)
-            if halo_strength > 0.005:
-                breathe = 1.0 + 0.045 * math.sin(max(0.0, t - 6.6) * 2.0)
-                halo_center = Graphene.Point().init(cx, cy)
+            # Calm atmospheric focal aura behind the revealed emblem
+            bloom_in = _smootherstep((t - 11.45) / 1.45)
+            halo_alpha = bloom_in * (0.34 if self._dark else 0.28) * (1.0 - 0.35 * outro_exhale)
+            if halo_alpha > 0.004:
+                breathe = 1.0 + 0.035 * math.sin(max(0.0, t - 12.2) * 1.4)
                 halo_stops = [
-                    _color_stop(0.0, 0.894, 0.827, 1.000, halo_strength * (1.0 if self._dark else 0.85)),
-                    _color_stop(0.38, 0.788, 0.663, 1.000, halo_strength * 0.52),
-                    _color_stop(0.72, 0.663, 0.612, 0.816, halo_strength * 0.18),
+                    _color_stop(0.0, 0.894, 0.827, 1.000, halo_alpha),
+                    _color_stop(0.40, 0.788, 0.663, 1.000, halo_alpha * 0.48),
+                    _color_stop(0.75, 0.663, 0.612, 0.816, halo_alpha * 0.14),
                     _color_stop(1.0, 0.663, 0.612, 0.816, 0.0),
                 ]
                 snapshot.append_radial_gradient(
                     bounds,
-                    halo_center,
+                    Graphene.Point().init(cx, cy),
+                    175.0 * breathe,
                     155.0 * breathe,
-                    140.0 * breathe,
                     0.0,
                     1.0,
                     halo_stops,
                 )
 
-            # In dark mode, fade in the frosted rounded emblem plate matching Welcome
-            # so untouched Deep Purple (#403858) retains crisp contrast.
-            plate_alpha = _smootherstep((t - 5.15) / 1.05)
-            if self._dark and plate_alpha > 0.005:
-                plate_scale = _lerp(0.92, 1.0, _smootherstep((t - 5.15) / 1.5))
+            # Frosted emblem plate in dark mode so untouched Deep Purple (#403858)
+            # preserves crisp legibility matching the Welcome screen
+            plate_alpha = _smootherstep((t - 11.75) / 1.05)
+            if self._dark and plate_alpha > 0.004:
+                plate_scale = _lerp(0.93, 1.0, _smootherstep((t - 11.75) / 1.35))
                 ps = logo_box_size * plate_scale
                 plate_rect = Graphene.Rect().init(cx - ps * 0.5, cy - ps * 0.5, ps, ps)
                 plate_rr = Gsk.RoundedRect()
@@ -1103,17 +1356,15 @@ class BrandIntroWidget(Gtk.Widget):
                 )
                 snapshot.pop()
 
-            if t < 7.05 and self._left_tex is not None and self._right_tex is not None:
-                # Act III (5.0–7.0s): Progressive morph/reveal of BOTH untouched official SVG halves
-                p_left = _smootherstep((t - 5.15) / 1.25)
-                if p_left > 0.005:
-                    scale_l = _lerp(0.88, 1.0, p_left)
+            if t < 13.35 and self._left_tex is not None and self._right_tex is not None:
+                # Progressive reveal of both untouched official SVG paths from the twin silk curves
+                p_left = _smootherstep((t - 11.75) / 1.15)
+                if p_left > 0.004:
+                    scale_l = _lerp(0.90, 1.0, p_left)
                     sz_l = inner_logo * scale_l
-                    dx_l = (1.0 - p_left) * -14.0
-                    dy_l = (1.0 - p_left) * 10.0
-                    lx = cx - sz_l * 0.5 + dx_l
-                    ly = cy - sz_l * 0.5 + dy_l
-                    clip_h = sz_l * (0.12 + 0.88 * p_left)
+                    lx = cx - sz_l * 0.5 + (1.0 - p_left) * -10.0
+                    ly = cy - sz_l * 0.5 + (1.0 - p_left) * 8.0
+                    clip_h = sz_l * (0.14 + 0.86 * p_left)
                     clip_l = Graphene.Rect().init(lx, ly + (sz_l - clip_h), sz_l, clip_h + 2.0)
                     rect_l = Graphene.Rect().init(lx, ly, sz_l, sz_l)
                     snapshot.push_opacity(p_left)
@@ -1122,15 +1373,13 @@ class BrandIntroWidget(Gtk.Widget):
                     snapshot.pop()
                     snapshot.pop()
 
-                p_right = _smootherstep((t - 5.55) / 1.28)
-                if p_right > 0.005:
-                    scale_r = _lerp(0.88, 1.0, p_right)
+                p_right = _smootherstep((t - 12.10) / 1.15)
+                if p_right > 0.004:
+                    scale_r = _lerp(0.90, 1.0, p_right)
                     sz_r = inner_logo * scale_r
-                    dx_r = (1.0 - p_right) * 14.0
-                    dy_r = (1.0 - p_right) * -8.0
-                    rx = cx - sz_r * 0.5 + dx_r
-                    ry = cy - sz_r * 0.5 + dy_r
-                    clip_h_r = sz_r * (0.12 + 0.88 * p_right)
+                    rx = cx - sz_r * 0.5 + (1.0 - p_right) * 10.0
+                    ry = cy - sz_r * 0.5 + (1.0 - p_right) * -6.0
+                    clip_h_r = sz_r * (0.14 + 0.86 * p_right)
                     clip_r = Graphene.Rect().init(rx, ry, sz_r, clip_h_r + 2.0)
                     rect_r = Graphene.Rect().init(rx, ry, sz_r, sz_r)
                     snapshot.push_opacity(p_right)
@@ -1139,8 +1388,8 @@ class BrandIntroWidget(Gtk.Widget):
                     snapshot.pop()
                     snapshot.pop()
             else:
-                # Act IV (7.0–9.0s): Complete untouched official colored Hidden Path logo at 100% fidelity
-                settle = 1.0 + 0.012 * math.sin(_clamp01((t - 7.0) / 1.1) * math.pi)
+                # Complete untouched official colored Hidden Path logo at 100% fidelity
+                settle = 1.0 + 0.008 * math.sin(_clamp01((t - 13.35) / 1.2) * math.pi)
                 sz = inner_logo * settle
                 rect_full = Graphene.Rect().init(cx - sz * 0.5, cy - sz * 0.5, sz, sz)
                 snapshot.append_texture(self._full_tex, rect_full)
@@ -1247,9 +1496,9 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
             self.show_stage("intro")
 
     def _on_intro_progress(self, t: float):
-        """Synchronize the 'Pure Focus.' typography reveal during Act IV (7.0–9.0s)."""
-        fade_in = _smootherstep((t - 7.10) / 0.95)
-        fade_out = 1.0 - _smootherstep((t - 8.55) / 0.45)
+        """Synchronize the 'Pure Focus.' typography reveal during Act IV (12.0–15.0s)."""
+        fade_in = _smootherstep((t - 12.85) / 0.95)
+        fade_out = 1.0 - _smootherstep((t - 14.35) / 0.65)
         alpha = fade_in * max(0.0, fade_out)
         self._intro_tagline.set_opacity(alpha)
         lift = int(round((1.0 - fade_in) * 10.0))
@@ -1486,6 +1735,11 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
             notes.append(
                 f"System .deb package (/opt/zoar-browser, {sver}) detected. User-local installation will stay separate without requiring sudo or touching /opt."
             )
+        running = find_running_zoar_pids(target)
+        if running:
+            notes.append(
+                "An active Zoar Browser session is currently running. Close it (or use Restart Zoar Browser when finished) so the updated build takes effect."
+            )
         if notes:
             self._existing_notice.set_text(" ".join(notes))
             self._existing_notice.set_visible(True)
@@ -1673,6 +1927,17 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
         self._default_browser_check.set_sensitive(res.desktop_entry_path is not None)
         self._default_browser_check.set_active(False)
         self._default_browser_note.set_visible(False)
+        running = find_running_zoar_pids(res.install_dir)
+        if running:
+            self._running_notice.set_text(
+                "An older Zoar Browser window is still running in memory. "
+                "Click Restart Zoar Browser to gracefully close the previous session and launch the updated build (your profile and workspaces are preserved)."
+            )
+            self._running_notice.set_visible(True)
+            self._launch_btn.set_label("Restart Zoar Browser")
+        else:
+            self._running_notice.set_visible(False)
+            self._launch_btn.set_label("Launch Zoar Browser")
         self.show_stage("complete")
         return False
 
@@ -1707,6 +1972,13 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
         self._complete_summary.set_wrap(True)
         center.append(self._complete_summary)
 
+        self._running_notice = Gtk.Label()
+        self._running_notice.set_wrap(True)
+        self._running_notice.set_xalign(0)
+        self._running_notice.add_css_class("zoar-notice")
+        self._running_notice.set_visible(False)
+        center.append(self._running_notice)
+
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         card.add_css_class("zoar-card")
         card.set_margin_top(10)
@@ -1735,10 +2007,10 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
         done_btn.connect("clicked", self._on_finish_only)
         btn_row.append(done_btn)
 
-        launch_btn = Gtk.Button(label="Launch Zoar Browser")
-        launch_btn.add_css_class("zoar-primary")
-        launch_btn.connect("clicked", self._on_launch_and_close)
-        btn_row.append(launch_btn)
+        self._launch_btn = Gtk.Button(label="Launch Zoar Browser")
+        self._launch_btn.add_css_class("zoar-primary")
+        self._launch_btn.connect("clicked", self._on_launch_and_close)
+        btn_row.append(self._launch_btn)
         page.append(btn_row)
 
         self._stack.add_named(page, "complete")
@@ -1758,10 +2030,24 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
     def _on_launch_and_close(self, *_args):
         self._apply_optional_default_browser()
         if self._install_result and self._install_result.launcher_path.is_file():
+            running = find_running_zoar_pids(self._install_result.install_dir)
+            if running:
+                # User explicitly clicked "Restart Zoar Browser": ask running
+                # user-owned Zoar parent processes to save session and exit cleanly.
+                for pid in running:
+                    try:
+                        os.kill(pid, signal.SIGTERM)
+                    except OSError:
+                        pass
+                deadline = time.monotonic() + 4.0
+                while time.monotonic() < deadline:
+                    if not find_running_zoar_pids(self._install_result.install_dir):
+                        break
+                    time.sleep(0.15)
             env = os.environ.copy()
             env["XDG_DATA_HOME"] = str(self._xdg_data_home)
             subprocess.Popen(
-                [str(self._install_result.launcher_path)],
+                [str(self._install_result.launcher_path), "-purgecaches"],
                 env=env,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
@@ -1888,53 +2174,55 @@ class ZoarSetupApp(Gtk.Application):
             self._schedule_intro_recording(out_dir)
 
     def _schedule_intro_recording(self, out_dir: pathlib.Path):
-        """Capture deterministic 30fps live GTK4/GSK4 frames of the 9.0s brand story -> Welcome."""
+        """Capture deterministic 30fps live GTK4/GSK4 frames of the 15.0s 'The Hidden Path' intro -> Welcome."""
         win = self._win
         fps = 30
-        intro_frames = int(round(BrandIntroWidget.DURATION_S * fps))  # 270 frames
+        intro_frames = int(round(BrandIntroWidget.DURATION_S * fps))  # 450 frames
         welcome_frames = 30  # 1.0s hold on Welcome after transition
         total = intro_frames + welcome_frames
         win.show_stage("intro")
         win._intro.stop()
 
-        def capture_frame(idx: int):
+        def capture_frame(idx: int, retries: int = 0):
             if idx >= total:
                 GLib.timeout_add(120, lambda: (win.close(), False)[1])
                 return False
             if idx < intro_frames:
                 win._intro.set_time_for_capture(idx / float(fps))
-            elif idx == intro_frames:
+            elif idx == intro_frames and retries == 0:
                 win.show_stage("welcome")
-            GLib.timeout_add(
-                28 if idx < intro_frames else 35,
-                lambda i=idx: (
-                    win.snapshot_to_png(out_dir / f"frame-{i:04d}.png"),
-                    capture_frame(i + 1),
-                    False,
-                )[2],
-            )
+
+            def snap(i=idx, r=retries):
+                ok = win.snapshot_to_png(out_dir / f"frame-{i:04d}.png")
+                if not ok and r < 25:
+                    GLib.timeout_add(40, lambda: capture_frame(i, r + 1))
+                else:
+                    capture_frame(i + 1, 0)
+                return False
+
+            GLib.timeout_add(24 if idx < intro_frames else 32, snap)
             return False
 
-        GLib.timeout_add(350, lambda: capture_frame(0))
+        GLib.timeout_add(420, lambda: capture_frame(0, 0))
 
     def _schedule_stage_captures(self, out_dir: pathlib.Path):
-        """Render and capture live GTK4 Wayland snapshots of the 4 intro acts + 4 Zoar Setup stages."""
+        """Render and capture live GTK4 Wayland snapshots of the 4 'The Hidden Path' acts + 4 Zoar Setup stages."""
         win = self._win
         steps = [
             (
-                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(1.05)),
-                "00a-intro-act1-noise.png",
+                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(2.00)),
+                "00a-intro-act1-unknown.png",
             ),
             (
-                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(3.55)),
-                "00b-intro-act2-energy-paths.png",
+                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(6.20)),
+                "00b-intro-act2-clarity.png",
             ),
             (
-                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(6.05)),
-                "00c-intro-act3-logo-morph.png",
+                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(10.00)),
+                "00c-intro-act3-hidden-path.png",
             ),
             (
-                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(8.00)),
+                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(13.85)),
                 "00d-intro-act4-pure-focus.png",
             ),
             (lambda: win.show_stage("welcome"), "01-setup-welcome.png"),
@@ -1963,23 +2251,26 @@ class ZoarSetupApp(Gtk.Application):
             ),
         ]
 
-        def run_step(idx: int):
+        def run_step(idx: int, retries: int = 0):
             if idx >= len(steps):
                 GLib.timeout_add(250, lambda: (win.close(), False)[1])
                 return False
             prep, fname = steps[idx]
-            prep()
-            GLib.timeout_add(
-                360,
-                lambda f=fname, nxt=idx + 1: (
-                    win.snapshot_to_png(out_dir / f),
-                    run_step(nxt),
-                    False,
-                )[2],
-            )
+            if retries == 0:
+                prep()
+
+            def snap(f=fname, i=idx, r=retries):
+                ok = win.snapshot_to_png(out_dir / f)
+                if not ok and r < 20:
+                    GLib.timeout_add(60, lambda: run_step(i, r + 1))
+                else:
+                    run_step(i + 1, 0)
+                return False
+
+            GLib.timeout_add(360 if retries == 0 else 80, snap)
             return False
 
-        GLib.timeout_add(450, lambda: run_step(0))
+        GLib.timeout_add(450, lambda: run_step(0, 0))
 
 
 def main() -> int:
