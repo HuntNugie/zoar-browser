@@ -698,6 +698,27 @@ add_task(async function test_flex_island_viewport_centering_and_import_button_hi
       );
       const idIconBox = win.document.getElementById("identity-icon-box");
       const idRect = assertFlushBadgeGeometry(idIconBox, "Zoar chromeUI identity badge");
+      const idStyle = win.getComputedStyle(idIconBox);
+      Assert.notEqual(
+        idStyle.backgroundColor,
+        "rgba(0, 0, 0, 0)",
+        "Zoar chromeUI identity badge paints a visible background directly on #identity-icon-box"
+      );
+      Assert.equal(
+        idStyle.marginTop,
+        "0px",
+        "Zoar identity badge has 0px top margin"
+      );
+      Assert.equal(
+        idStyle.marginBottom,
+        "0px",
+        "Zoar identity badge has 0px bottom margin"
+      );
+      Assert.equal(
+        idStyle.outlineColor,
+        "rgba(0, 0, 0, 0)",
+        "Unfocused Zoar identity badge paints no stray outline border"
+      );
       const idIcon = win.document.getElementById("identity-icon");
       if (idIcon) {
         const iconRect = idIcon.getBoundingClientRect();

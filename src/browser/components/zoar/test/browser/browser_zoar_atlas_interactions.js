@@ -896,3 +896,149 @@ add_task(
     }
   }
 );
+
+add_task(
+  async function test_tab_atlas_mouse_movement_and_nac_tooltip_stability() {
+    const { resolvePopupTarget, isPassiveNonSecurityPopup } =
+      ChromeUtils.importESModule(
+        "moz-src:///browser/components/zoar/ui/chrome/NativeOverlay.sys.mjs"
+      );
+    const ctx = await openEditorWindow();
+    const { win } = ctx;
+    const doc = win.document;
+    try {
+      const panel = await TestUtils.waitForCondition(() =>
+        doc.getElementById("zoar-tab-atlas")
+      );
+
+      // 1. Unit-verify resolvePopupTarget prefers originalTarget for NAC tooltips
+      //    retargeted to <html id="main-window">, while preserving fail-closed
+      //    for security panels.
+      const fakeNacTooltip = doc.createXULElement("tooltip");
+      const retargetedEvent = {
+        target: doc.documentElement,
+        originalTarget: fakeNacTooltip,
+      };
+      Assert.equal(
+        resolvePopupTarget(retargetedEvent),
+        fakeNacTooltip,
+        "resolvePopupTarget resolves native-anonymous tooltip via originalTarget"
+      );
+      Assert.ok(
+        isPassiveNonSecurityPopup(resolvePopupTarget(retargetedEvent)),
+        "Retargeted NAC tooltip is classified as passive non-security popup"
+      );
+      const secPanel = doc.getElementById("notification-popup");
+      Assert.ok(
+        !isPassiveNonSecurityPopup(
+          resolvePopupTarget({ target: secPanel, originalTarget: secPanel })
+        ),
+        "Security panel remains fail-closed in resolvePopupTarget"
+      );
+
+      // 2. Dispatch retargeted popupshowing on documentElement (simulating Gecko's
+      //    default chrome NAC tooltip fired on mouse movement over Tab Atlas).
+      const nacEvent = new win.Event("popupshowing", {
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(nacEvent, "originalTarget", {
+        value: fakeNacTooltip,
+        configurable: true,
+      });
+      doc.documentElement.dispatchEvent(nacEvent);
+      await new Promise(r => win.requestAnimationFrame(r));
+      Assert.ok(
+        Boolean(doc.getElementById("zoar-tab-atlas")),
+        "Retargeted NAC tooltip popupshowing does not close Tab Atlas"
+      );
+
+      // 3. Continuous pointer/mouse movement across Tab Atlas, Flex Island,
+      //    toolbar, and content area must NEVER close Tab Atlas.
+      const targets = [
+        panel,
+        panel.querySelector(".zoar-atlas-card") || panel,
+        doc.getElementById("urlbar"),
+        doc.getElementById("unified-extensions-button"),
+        doc.getElementById("zoar-clock-button"),
+        doc.getElementById("nav-bar"),
+        win.gBrowser.selectedBrowser,
+      ].filter(Boolean);
+
+      for (const el of targets) {
+        const r = el.getBoundingClientRect();
+        const cx = Math.round(r.left + Math.max(2, r.width / 2));
+        const cy = Math.round(r.top + Math.max(2, r.height / 2));
+        for (const type of [
+          "pointerover",
+          "mouseover",
+          "pointermove",
+          "mousemove",
+          "pointerout",
+          "mouseout",
+        ]) {
+          el.dispatchEvent(
+            new win.MouseEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              clientX: cx,
+              clientY: cy,
+            })
+          );
+        }
+      }
+      await new Promise(r =>
+        win.requestAnimationFrame(() => win.requestAnimationFrame(r))
+      );
+      Assert.ok(
+        Boolean(doc.getElementById("zoar-tab-atlas")),
+        "Continuous mouse/pointer movement across Atlas, Flex Island, and content keeps Tab Atlas open"
+      );
+
+      // 4. Repeat while editing a new workspace name — draft and focus must survive.
+      const wsTrigger = panel.querySelector(
+        ".zoar-atlas-workspace-menu, [data-atlas-edit='workspace']"
+      );
+      if (wsTrigger) {
+        wsTrigger.click();
+        const createBtn = panel.querySelector(
+          "[data-atlas-action='create-workspace'], [data-atlas-edit='workspace-create']"
+        );
+        if (createBtn) {
+          createBtn.click();
+          const input = await TestUtils.waitForCondition(() =>
+            panel.querySelector("input")
+          );
+          input.value = "Pointer Safe Draft";
+          input.dispatchEvent(new win.Event("input", { bubbles: true }));
+          doc.documentElement.dispatchEvent(nacEvent);
+          win.gBrowser.selectedBrowser.dispatchEvent(
+            new win.MouseEvent("mousemove", { bubbles: true, clientX: 50, clientY: 400 })
+          );
+          await new Promise(r => win.requestAnimationFrame(r));
+          Assert.ok(
+            Boolean(doc.getElementById("zoar-tab-atlas")),
+            "Tab Atlas stays open during mouse movement while creating a workspace"
+          );
+          Assert.equal(
+            input.value,
+            "Pointer Safe Draft",
+            "Workspace draft text preserved across mouse movement and NAC tooltip events"
+          );
+        }
+      }
+
+      // 5. Intentional Escape still closes Tab Atlas cleanly.
+      EventUtils.synthesizeKey("KEY_Escape", {}, win);
+      if (doc.getElementById("zoar-tab-atlas")) {
+        EventUtils.synthesizeKey("KEY_Escape", {}, win);
+      }
+      await TestUtils.waitForCondition(
+        () => !doc.getElementById("zoar-tab-atlas"),
+        "Intentional Escape closes Tab Atlas after mouse movement checks"
+      );
+    } finally {
+      await BrowserTestUtils.closeWindow(win);
+    }
+  }
+);

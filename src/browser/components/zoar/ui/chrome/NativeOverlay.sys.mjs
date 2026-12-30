@@ -16,6 +16,18 @@ const PASSIVE_NON_SECURITY_PANEL_IDS = new Set([
   "feature-callout",
 ]);
 
+export function resolvePopupTarget(event) {
+  // Gecko's chrome default <tooltip> is Native Anonymous Content (NAC)
+  // attached to <html id="main-window">. DOM retargeting reports
+  // event.target === #main-window, while event.originalTarget exposes
+  // the actual <tooltip>/<panel>/<menupopup> node.
+  const original = event?.originalTarget;
+  if (original && typeof original.localName === "string") {
+    return original;
+  }
+  return event?.target || null;
+}
+
 export function isPassiveNonSecurityPopup(node) {
   if (!node) {
     return false;
@@ -81,13 +93,11 @@ export function observeNativeDismissal(
   doc.addEventListener(
     "popupshowing",
     event => {
-      if (isPassiveNonSecurityPopup(event.target)) {
+      const popup = resolvePopupTarget(event);
+      if (isPassiveNonSecurityPopup(popup)) {
         return;
       }
-      if (
-        typeof isOwnedPopup === "function" &&
-        isOwnedPopup(event.target, event)
-      ) {
+      if (typeof isOwnedPopup === "function" && isOwnedPopup(popup, event)) {
         return;
       }
       onDismiss();

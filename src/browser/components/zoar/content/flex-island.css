@@ -290,6 +290,10 @@
             border-start-end-radius: var(--zoar-island-badge-inner-radius);
             border-end-end-radius: var(--zoar-island-badge-inner-radius);
 
+            &:not(:focus-visible) {
+              outline-color: transparent;
+            }
+
             > #identity-icon-label {
               padding-inline-start: 6px;
               margin: 0;
@@ -358,7 +362,12 @@
         > #page-action-buttons > .urlbar-page-action {
           width: var(--zoar-island-action-size);
           height: var(--zoar-island-action-size);
+          box-sizing: border-box;
           border-radius: var(--zoar-island-badge-inner-radius);
+        }
+
+        > .urlbar-go-button {
+          padding: 6px;
         }
 
         > #page-action-buttons {
