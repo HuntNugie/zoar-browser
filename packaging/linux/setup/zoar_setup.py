@@ -20,6 +20,7 @@ import json
 import math
 import os
 import pathlib
+import random
 import subprocess
 import sys
 import threading
@@ -376,6 +377,17 @@ progressbar.zoar-progress progress {
 .dark .zoar-footer {
   color: #8f84ad;
 }
+
+.zoar-intro-tagline {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #403858;
+}
+
+.dark .zoar-intro-tagline {
+  color: #e4d3ff;
+}
 """
 
 
@@ -599,6 +611,23 @@ def _smoothstep(v: float) -> float:
     return t * t * (3.0 - 2.0 * t)
 
 
+def _smootherstep(v: float) -> float:
+    """Ken Perlin quintic easing for ultra-smooth cinematic deceleration."""
+    t = _clamp01(v)
+    return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+
+
+def _lerp(a: float, b: float, u: float) -> float:
+    return a + (b - a) * u
+
+
+def _round_stroke(width: float) -> Gsk.Stroke:
+    s = Gsk.Stroke.new(width)
+    s.set_line_cap(Gsk.LineCap.ROUND)
+    s.set_line_join(Gsk.LineJoin.ROUND)
+    return s
+
+
 def _svg_bytes_to_texture(svg_bytes: bytes, size_px: int) -> Optional[Gdk.Texture]:
     try:
         loader = GdkPixbuf.PixbufLoader.new_with_type("svg")
@@ -657,32 +686,90 @@ def _load_hidden_path_textures(
 
 class BrandIntroWidget(Gtk.Widget):
     """
-    Minimalist 2.2s cinematic brand reveal rendered purely with native GTK4/GSK4:
-      - 0.0–0.6s: Calm theme-matched backdrop with flowing lavender light.
-      - 0.6–1.4s: Progressive reveal of both untouched parts of the official Hidden Path SVG
-                  (#403858 Deep Purple + #A99CD0 Lavender).
-      - 1.4–2.2s: Complete colored logo with subtle radial lavender glow, then smooth
-                  crossfade into the Welcome to Zoar screen.
+    ~9-second abstract cinematic brand story ("From Noise to Pure Focus") rendered
+    purely with native GTK4/GSK4 (zero cairo, zero audio, zero heavyweight deps):
+
+      - Act I   (0.0–2.0s): Abstract particles, scattered ambient light orbs, and
+                            irregular intersecting lines symbolizing digital distraction.
+      - Act II  (2.0–5.0s): Smooth quintic deceleration calming the noise and organizing
+                            particles & stray currents into two luminous lavender energy
+                            paths converging gracefully toward center.
+      - Act III (5.0–7.0s): Abstract energy paths condense and transform into both
+                            untouched halves of the official colored Hidden Path logo
+                            (#403858 Deep Purple & #A99CD0 Lavender).
+      - Act IV  (7.0–9.0s): Complete logo reveal with serene atmospheric halo, gentle
+                            introduction of "Pure Focus.", and seamless crossfade into
+                            the existing Welcome to Zoar screen.
     """
 
-    DURATION_S = 2.2
+    DURATION_S = 9.0
 
     def __init__(
         self,
         svg_path: pathlib.Path,
         dark: bool,
         on_finished: Callable[[], None],
+        on_progress: Optional[Callable[[float], None]] = None,
     ):
         super().__init__()
         self._dark = dark
         self._on_finished = on_finished
-        self._left_tex, self._right_tex, self._full_tex = _load_hidden_path_textures(svg_path, 256)
+        self._on_progress = on_progress
+        self._left_tex, self._right_tex, self._full_tex = _load_hidden_path_textures(
+            svg_path, 256
+        )
         self._elapsed = 0.0
         self._start_mono: Optional[float] = None
         self._tick_id: Optional[int] = None
         self._finished = False
         self.set_hexpand(True)
         self.set_vexpand(True)
+
+        # Deterministic abstract motion field (seeded once for zero per-frame jitter)
+        rng = random.Random(20261230)
+        # 46 particles: (base_x_frac, base_y_frac, freq_x, freq_y, phase, amp_x, amp_y,
+        #                radius, path_side (0=left/deep-purple, 1=right/lavender),
+        #                path_u, color_idx, twinkle_speed)
+        self._particles = []
+        for i in range(46):
+            side = i % 2
+            self._particles.append(
+                (
+                    rng.uniform(0.06, 0.94),
+                    rng.uniform(0.08, 0.92),
+                    rng.uniform(1.1, 2.7),
+                    rng.uniform(1.0, 2.5),
+                    rng.uniform(0.0, math.tau),
+                    rng.uniform(18.0, 56.0),
+                    rng.uniform(14.0, 48.0),
+                    rng.uniform(1.6, 3.8),
+                    side,
+                    rng.uniform(0.05, 0.96),
+                    i % 4,
+                    rng.uniform(2.2, 5.4),
+                )
+            )
+
+        # 7 irregular distraction lines that calm & coalesce into the two energy paths
+        # (side, y_start_frac, y_end_frac, slope_bias, chaos_amp, freq_a, freq_b, phase, width)
+        self._streams = [
+            (0, 0.16, 0.78, -0.35, 34.0, 2.8, 5.1, 0.4, 1.8),
+            (0, 0.42, 0.24, 0.22, 28.0, 3.4, 6.2, 1.9, 1.3),
+            (0, 0.74, 0.46, -0.18, 32.0, 2.3, 4.7, 3.5, 1.5),
+            (1, 0.22, 0.68, 0.30, 30.0, 3.1, 5.7, 1.1, 1.7),
+            (1, 0.56, 0.20, -0.26, 26.0, 3.8, 6.5, 2.7, 1.2),
+            (1, 0.84, 0.58, 0.16, 36.0, 2.5, 4.4, 4.6, 1.5),
+            (0, 0.30, 0.84, 0.24, 24.0, 4.1, 7.2, 5.2, 1.0),
+        ]
+
+        # 4 scattered ambient light orbs in Act I that converge toward center in Act II
+        # (x_frac, y_frac, dx, dy, speed, phase, radius_x, radius_y)
+        self._orbs = [
+            (0.20, 0.26, 42.0, 26.0, 1.3, 0.2, 165.0, 125.0),
+            (0.80, 0.30, 38.0, 32.0, 1.1, 2.1, 155.0, 120.0),
+            (0.28, 0.76, 44.0, 22.0, 1.5, 3.9, 150.0, 115.0),
+            (0.76, 0.74, 34.0, 30.0, 1.2, 5.1, 160.0, 125.0),
+        ]
 
         # Allow instant skip via click without forcing users to wait
         click = Gtk.GestureClick.new()
@@ -694,6 +781,8 @@ class BrandIntroWidget(Gtk.Widget):
         self._finished = False
         self._elapsed = 0.0
         self._start_mono = time.monotonic()
+        if self._on_progress:
+            self._on_progress(0.0)
         self._tick_id = GLib.timeout_add(16, self._on_tick)
         self.queue_draw()
 
@@ -701,6 +790,8 @@ class BrandIntroWidget(Gtk.Widget):
         """Deterministic scrubber for live GTK4 QA captures & frame recording."""
         self.stop()
         self._elapsed = max(0.0, min(self.DURATION_S, seconds))
+        if self._on_progress:
+            self._on_progress(self._elapsed)
         self.queue_draw()
 
     def stop(self):
@@ -720,12 +811,46 @@ class BrandIntroWidget(Gtk.Widget):
             self._tick_id = None
             return False
         self._elapsed = time.monotonic() - self._start_mono
+        if self._on_progress:
+            self._on_progress(self._elapsed)
         self.queue_draw()
         if self._elapsed >= self.DURATION_S:
             self._tick_id = None
             self.finish_now()
             return False
         return True
+
+    @staticmethod
+    def _energy_path_point(
+        side: int, u: float, width: float, height: float, cx: float, cy: float, condense: float
+    ) -> tuple[float, float]:
+        """
+        Evaluates a graceful organic S-curve energy path that sweeps from the frame
+        edges in Act II and smoothly condenses into the left (#403858) or right
+        (#A99CD0) Hidden Path silhouette region in Act III.
+        """
+        # Condensed target anchors tucked smoothly inside the central emblem aura
+        logo_half = 32.0
+        if side == 0:
+            # Left Hidden Path form: arching from lower-left up into the central S-curve
+            start_x = _lerp(width * 0.02, cx - logo_half * 0.72, condense)
+            start_y = _lerp(height * 0.72, cy + logo_half * 0.45, condense)
+            end_x = _lerp(cx + 8.0, cx - logo_half * 0.06, condense)
+            end_y = _lerp(cy - 10.0, cy - logo_half * 0.42, condense)
+            curve_x = math.sin(u * math.pi) * _lerp(-28.0, -logo_half * 0.34, condense)
+            curve_y = math.sin(u * math.pi * 1.35) * _lerp(-52.0, -logo_half * 0.28, condense)
+        else:
+            # Right Hidden Path form: sweeping from upper-right down into the central S-curve
+            start_x = _lerp(width * 0.98, cx + logo_half * 0.72, condense)
+            start_y = _lerp(height * 0.28, cy - logo_half * 0.42, condense)
+            end_x = _lerp(cx - 8.0, cx + logo_half * 0.06, condense)
+            end_y = _lerp(cy + 10.0, cy + logo_half * 0.42, condense)
+            curve_x = math.sin(u * math.pi) * _lerp(28.0, logo_half * 0.34, condense)
+            curve_y = math.sin(u * math.pi * 1.35) * _lerp(52.0, logo_half * 0.28, condense)
+
+        x = _lerp(start_x, end_x, u) + curve_x
+        y = _lerp(start_y, end_y, u) + curve_y
+        return x, y
 
     def do_snapshot(self, snapshot: Gtk.Snapshot):
         width = float(self.get_width())
@@ -736,102 +861,239 @@ class BrandIntroWidget(Gtk.Widget):
         t = self._elapsed
         bounds = Graphene.Rect().init(0.0, 0.0, width, height)
         cx = width * 0.5
-        cy = height * 0.44
+        cy = height * 0.42
 
-        # Base backdrop matching Zoar Setup window palette
+        # Act progression envelopes (all smooth C2 quintic eased)
+        act1_in = _smootherstep(t / 0.45)
+        calm = _smootherstep((t - 2.0) / 3.0)       # 0 in Act I -> 1 by end of Act II (5.0s)
+        morph = _smootherstep((t - 5.0) / 2.0)      # 0 before 5.0s -> 1 by 7.0s
+        complete = _smootherstep((t - 6.8) / 0.8)   # 0 -> 1 around 7.0s
+        outro_exhale = _smootherstep((t - 8.35) / 0.65)
+        noise_level = 1.0 - calm
+        stream_fade = act1_in * (1.0 - _smootherstep((t - 5.05) / 0.85))
+
+        # ------------------------------------------------------------------
+        # 1. Atmospheric backdrop (deep distraction twilight -> calm Zoar surface)
+        # ------------------------------------------------------------------
         if self._dark:
-            snapshot.append_color(_rgba(0.078, 0.067, 0.114, 1.0), bounds)  # #14111D
+            bg_r = _lerp(0.055, 0.078, calm)
+            bg_g = _lerp(0.045, 0.067, calm)
+            bg_b = _lerp(0.092, 0.114, calm)
+            snapshot.append_color(_rgba(bg_r, bg_g, bg_b, 1.0), bounds)
         else:
-            snapshot.append_color(_rgba(0.980, 0.976, 0.996, 1.0), bounds)  # #FAF9FE
+            bg_r = _lerp(0.952, 0.980, calm)
+            bg_g = _lerp(0.938, 0.976, calm)
+            bg_b = _lerp(0.988, 0.996, calm)
+            snapshot.append_color(_rgba(bg_r, bg_g, bg_b, 1.0), bounds)
+
+        # Scattered drifting light orbs (Act I) converging into centered aurora wash (Act II-IV)
+        orb_alpha_base = (0.24 if self._dark else 0.22) * act1_in * (1.0 - 0.65 * morph)
+        if orb_alpha_base > 0.004:
+            for idx, (xf, yf, dx, dy, spd, ph, rx, ry) in enumerate(self._orbs):
+                chaos_x = width * xf + math.sin(t * spd + ph) * dx * (0.35 + 0.65 * noise_level)
+                chaos_y = height * yf + math.cos(t * spd * 0.85 + ph) * dy * (0.35 + 0.65 * noise_level)
+                ox = _lerp(chaos_x, cx, _smootherstep((t - 2.2) / 3.2))
+                oy = _lerp(chaos_y, cy, _smootherstep((t - 2.2) / 3.2))
+                center = Graphene.Point().init(ox, oy)
+                if idx % 2 == 0:
+                    col = (0.698, 0.541, 0.910)  # #B28AE8
+                else:
+                    col = (0.788, 0.663, 1.000)  # #C9A9FF
+                stops = [
+                    _color_stop(0.0, col[0], col[1], col[2], orb_alpha_base),
+                    _color_stop(0.55, col[0], col[1], col[2], orb_alpha_base * 0.35),
+                    _color_stop(1.0, col[0], col[1], col[2], 0.0),
+                ]
+                snapshot.append_radial_gradient(
+                    bounds,
+                    center,
+                    _lerp(rx, 175.0, calm),
+                    _lerp(ry, 145.0, calm),
+                    0.0,
+                    1.0,
+                    stops,
+                )
 
         # ------------------------------------------------------------------
-        # 0.0–0.6s (and softly tapering through 1.4s): Flowing lavender light
+        # 2. Act I–III: Irregular distraction lines -> two elegant lavender energy paths
         # ------------------------------------------------------------------
-        light_in = _smoothstep(t / 0.25)
-        light_out = 1.0 - _smoothstep((t - 0.85) / 0.65)
-        light_alpha = light_in * max(0.0, light_out)
+        if stream_fade > 0.004:
+            steps = 88
+            condense = _smootherstep((t - 4.35) / 1.55)
+            # Slow down temporal drift smoothly as distraction gives way to focus
+            drift_phase = t * _lerp(2.5, 0.95, calm)
 
-        if light_alpha > 0.005:
-            sweep_u = _smoothstep(min(1.0, t / 0.72))
-            glow_x = width * (0.12 + 0.38 * sweep_u)
-            glow_center = Graphene.Point().init(glow_x, cy)
-            glow_stops = [
-                _color_stop(0.0, 0.788, 0.663, 1.000, (0.34 if self._dark else 0.30) * light_alpha),
-                _color_stop(0.45, 0.663, 0.612, 0.816, (0.16 if self._dark else 0.14) * light_alpha),
-                _color_stop(1.0, 0.663, 0.612, 0.816, 0.0),
-            ]
-            snapshot.append_radial_gradient(
-                bounds, glow_center, width * 0.48, height * 0.30, 0.0, 1.0, glow_stops
-            )
-
-            # Two calm organic lavender light ribbons gliding across the center
-            phase = t * 2.4
-            ribbon_specs = [
-                (16.0, 1.25, 0.0, (0.698, 0.541, 0.910, (0.48 if self._dark else 0.42) * light_alpha), 2.2),
-                (11.0, 1.75, 1.9, (0.894, 0.827, 1.000, (0.40 if self._dark else 0.34) * light_alpha), 1.5),
-            ]
-            steps = 56
-            for amp, freq, offset, col, stroke_w in ribbon_specs:
+            for idx, (side, y0f, y1f, slope, camp, fa, fb, ph, sw) in enumerate(self._streams):
                 builder = Gsk.PathBuilder.new()
-                x_span = width * (0.18 + 0.82 * _smoothstep(t / 0.58))
-                x_start = (width - x_span) * 0.5
                 for i in range(steps + 1):
                     u = i / steps
-                    x = x_start + u * x_span
-                    env = math.sin(u * math.pi)
-                    y = (
-                        cy
-                        + env
-                        * amp
+                    # Match travel direction to target energy path (side 0: L->R, side 1: R->L)
+                    # so lines never fold back on themselves during Act II convergence.
+                    raw_x = u * width if side == 0 else (1.0 - u) * width
+                    raw_y = (
+                        _lerp(height * y0f, height * y1f, u)
+                        + slope * 65.0 * math.sin(u * math.pi)
+                        + camp
                         * (
-                            0.65 * math.sin(u * math.pi * 2.0 * freq - phase + offset)
-                            + 0.35 * math.cos(u * math.pi * 3.1 * freq + phase * 0.6 + offset)
+                            0.55 * math.sin(u * math.tau * fa + drift_phase + ph)
+                            + 0.30 * math.cos(u * math.tau * fb - drift_phase * 1.3 + ph * 1.7)
+                            + 0.15 * math.sin(u * math.tau * (fa + fb) * 0.7 + drift_phase * 1.8)
                         )
                     )
+                    # Act II–III: harmonized lavender energy path target
+                    px, py = self._energy_path_point(side, u, width, height, cx, cy, condense)
+                    # Subtle organic breathing along the calm energy path
+                    env = math.sin(u * math.pi)
+                    calm_wave = env * _lerp(12.0, 2.0, condense) * math.sin(
+                        u * math.pi * 2.2 - t * 1.45 + side * 1.8 + idx * 0.18
+                    )
+                    x = _lerp(raw_x, px, calm)
+                    y = _lerp(raw_y, py + calm_wave, calm)
                     if i == 0:
                         builder.move_to(x, y)
                     else:
                         builder.line_to(x, y)
+
                 path = builder.to_path()
-                snapshot.append_stroke(path, Gsk.Stroke.new(stroke_w), _rgba(*col))
+                # Color shifts from cool muted distraction indigo/slate -> luminous lavender paths
+                if side == 0:
+                    r = _lerp(0.50 if self._dark else 0.48, 0.698 if self._dark else 0.50, calm)
+                    g = _lerp(0.45 if self._dark else 0.42, 0.541 if self._dark else 0.40, calm)
+                    b = _lerp(0.68 if self._dark else 0.66, 0.910 if self._dark else 0.76, calm)
+                else:
+                    r = _lerp(0.62 if self._dark else 0.58, 0.820 if self._dark else 0.663, calm)
+                    g = _lerp(0.55 if self._dark else 0.52, 0.710 if self._dark else 0.612, calm)
+                    b = _lerp(0.78 if self._dark else 0.76, 1.000 if self._dark else 0.860, calm)
+
+                base_alpha = _lerp(0.30 if self._dark else 0.24, 0.54 if self._dark else 0.44, calm)
+                alpha = base_alpha * stream_fade
+                # Soft outer glow pass during Act II–III energy-path formation
+                if calm > 0.15 and idx < 4:
+                    snapshot.append_stroke(
+                        path,
+                        _round_stroke(sw + 4.0 * calm),
+                        _rgba(r, g, b, alpha * 0.22 * calm),
+                    )
+                snapshot.append_stroke(path, _round_stroke(_lerp(sw, sw * 1.25, calm)), _rgba(r, g, b, alpha))
+
+            # Dedicated twin luminous core ribbons emerging during Act II -> early Act III (2.3s–5.8s)
+            ribbon_vis = _smootherstep((t - 2.3) / 1.35) * (1.0 - _smootherstep((t - 5.05) / 0.75))
+            if ribbon_vis > 0.005:
+                for side in (0, 1):
+                    builder = Gsk.PathBuilder.new()
+                    for i in range(steps + 1):
+                        u = i / steps
+                        px, py = self._energy_path_point(side, u, width, height, cx, cy, condense)
+                        env = math.sin(u * math.pi)
+                        ripple = env * _lerp(9.0, 1.5, condense) * math.sin(u * math.pi * 2.0 - t * 1.7 + side * 2.1)
+                        if i == 0:
+                            builder.move_to(px, py + ripple)
+                        else:
+                            builder.line_to(px, py + ripple)
+                    rpath = builder.to_path()
+                    if side == 0:
+                        col = (0.698, 0.541, 0.910) if self._dark else (0.35, 0.28, 0.52)
+                    else:
+                        col = (0.894, 0.827, 1.000) if self._dark else (0.663, 0.612, 0.816)
+                    snapshot.append_stroke(
+                        rpath,
+                        _round_stroke(8.5 * (1.0 - 0.35 * condense)),
+                        _rgba(col[0], col[1], col[2], 0.16 * ribbon_vis),
+                    )
+                    snapshot.append_stroke(
+                        rpath,
+                        _round_stroke(2.4),
+                        _rgba(col[0], col[1], col[2], (0.78 if self._dark else 0.68) * ribbon_vis),
+                    )
 
         # ------------------------------------------------------------------
-        # 0.6–2.2s: Hidden Path logo geometry reveal & subtle ambient halo
+        # 3. Abstract Particles: Scattered noise (0–2s) -> Energy streams (2–5s) -> Absorb into logo (5–7s)
         # ------------------------------------------------------------------
-        if t >= 0.55 and self._full_tex is not None:
+        particle_fade = act1_in * (1.0 - _smootherstep((t - 6.1) / 1.05))
+        if particle_fade > 0.004:
+            condense_p = _smootherstep((t - 4.7) / 2.0)
+            palette = (
+                [
+                    (0.788, 0.663, 1.000),  # #C9A9FF
+                    (0.894, 0.827, 1.000),  # #E4D3FF
+                    (0.698, 0.541, 0.910),  # #B28AE8
+                    (0.663, 0.612, 0.816),  # #A99CD0
+                ]
+                if self._dark
+                else [
+                    (0.470, 0.390, 0.690),  # soft deep lavender
+                    (0.580, 0.490, 0.820),  # bright violet-lavender
+                    (0.663, 0.612, 0.816),  # #A99CD0
+                    (0.698, 0.541, 0.910),  # #B28AE8
+                ]
+            )
+            for (bxf, byf, fx, fy, ph, ax, ay, rad, side, pu, cidx, twk) in self._particles:
+                # Chaotic scattered motion in Act I
+                nx = width * bxf + math.sin(t * fx + ph) * ax + math.cos(t * fx * 0.63 - ph) * (ax * 0.4)
+                ny = height * byf + math.cos(t * fy + ph * 1.3) * ay + math.sin(t * fy * 0.71 + ph) * (ay * 0.35)
+                # Organized streaming along the two lavender energy paths in Act II–III
+                stream_u = (pu + t * _lerp(0.16, 0.24, calm)) % 1.0
+                if condense_p > 0.01:
+                    stream_u = _lerp(stream_u, 0.52 + (pu - 0.5) * 0.45, condense_p)
+                tx, ty = self._energy_path_point(side, stream_u, width, height, cx, cy, condense_p)
+                # Pull final particles smoothly into the emblem core during Act III
+                tx = _lerp(tx, cx + (18.0 if side else -18.0) * math.cos(ph), condense_p * 0.65)
+                ty = _lerp(ty, cy + 18.0 * math.sin(ph), condense_p * 0.65)
+
+                px = _lerp(nx, tx, calm)
+                py = _lerp(ny, ty, calm)
+                twinkle = 0.62 + 0.38 * math.sin(t * twk + ph)
+                p_alpha = particle_fade * twinkle * _lerp(0.76, 0.92, calm)
+                col = palette[cidx]
+                glow_r = rad * _lerp(2.6, 3.6, calm)
+                p_rect = Graphene.Rect().init(px - glow_r, py - glow_r, glow_r * 2.0, glow_r * 2.0)
+                p_center = Graphene.Point().init(px, py)
+                p_stops = [
+                    _color_stop(0.0, col[0], col[1], col[2], p_alpha),
+                    _color_stop(0.35, col[0], col[1], col[2], p_alpha * 0.45),
+                    _color_stop(1.0, col[0], col[1], col[2], 0.0),
+                ]
+                snapshot.append_radial_gradient(
+                    p_rect, p_center, glow_r, glow_r, 0.0, 1.0, p_stops
+                )
+
+        # ------------------------------------------------------------------
+        # 4. Act III–IV (5.0–9.0s): Transform Into Exact Official Hidden Path Logo
+        # ------------------------------------------------------------------
+        if t >= 4.85 and self._full_tex is not None:
             logo_box_size = 96.0
-            inner_logo = 72.0 if self._dark else 88.0
+            inner_logo = 76.0 if self._dark else 92.0
 
-            # Subtle lavender halo growing gently in Phase 2 -> peaking in Phase 3 (1.4–2.2s)
-            halo_in = _smoothstep((t - 1.15) / 0.55)
-            halo_breathe = 1.0 + 0.06 * math.sin(max(0.0, t - 1.4) * 3.4)
-            if halo_in > 0.005:
+            # Converging focal bloom (peaks gently at 5.8s, settles into calm Act IV aura)
+            bloom_peak = math.sin(_clamp01((t - 4.9) / 2.0) * math.pi)
+            aura_steady = _smootherstep((t - 5.4) / 1.4) * (1.0 - 0.38 * outro_exhale)
+            halo_strength = max(bloom_peak * 0.42, aura_steady * 0.32)
+            if halo_strength > 0.005:
+                breathe = 1.0 + 0.045 * math.sin(max(0.0, t - 6.6) * 2.0)
                 halo_center = Graphene.Point().init(cx, cy)
                 halo_stops = [
-                    _color_stop(0.0, 0.788, 0.663, 1.000, (0.32 if self._dark else 0.26) * halo_in),
-                    _color_stop(0.45, 0.663, 0.612, 0.816, (0.14 if self._dark else 0.12) * halo_in),
+                    _color_stop(0.0, 0.894, 0.827, 1.000, halo_strength * (1.0 if self._dark else 0.85)),
+                    _color_stop(0.38, 0.788, 0.663, 1.000, halo_strength * 0.52),
+                    _color_stop(0.72, 0.663, 0.612, 0.816, halo_strength * 0.18),
                     _color_stop(1.0, 0.663, 0.612, 0.816, 0.0),
                 ]
                 snapshot.append_radial_gradient(
                     bounds,
                     halo_center,
-                    125.0 * halo_breathe,
-                    115.0 * halo_breathe,
+                    155.0 * breathe,
+                    140.0 * breathe,
                     0.0,
                     1.0,
                     halo_stops,
                 )
 
-            # In dark mode, gently fade in the frosted rounded plate matching Welcome's emblem
-            # so the Deep Purple (#403858) half stays high-contrast throughout the reveal.
-            plate_alpha = _smoothstep((t - 0.58) / 0.45)
+            # In dark mode, fade in the frosted rounded emblem plate matching Welcome
+            # so untouched Deep Purple (#403858) retains crisp contrast.
+            plate_alpha = _smootherstep((t - 5.15) / 1.05)
             if self._dark and plate_alpha > 0.005:
-                plate_rect = Graphene.Rect().init(
-                    cx - logo_box_size * 0.5,
-                    cy - logo_box_size * 0.5,
-                    logo_box_size,
-                    logo_box_size,
-                )
+                plate_scale = _lerp(0.92, 1.0, _smootherstep((t - 5.15) / 1.5))
+                ps = logo_box_size * plate_scale
+                plate_rect = Graphene.Rect().init(cx - ps * 0.5, cy - ps * 0.5, ps, ps)
                 plate_rr = Gsk.RoundedRect()
                 plate_rr.init_from_rect(plate_rect, 22.0)
                 snapshot.push_rounded_clip(plate_rr)
@@ -841,48 +1103,45 @@ class BrandIntroWidget(Gtk.Widget):
                 )
                 snapshot.pop()
 
-            logo_x = cx - inner_logo * 0.5
-            logo_y = cy - inner_logo * 0.5
-
-            if t < 1.42 and self._left_tex is not None and self._right_tex is not None:
-                # Phase 2 (0.6–1.4s): Progressive reveal of BOTH official Hidden Path halves
-                p_left = _smoothstep((t - 0.60) / 0.52)
+            if t < 7.05 and self._left_tex is not None and self._right_tex is not None:
+                # Act III (5.0–7.0s): Progressive morph/reveal of BOTH untouched official SVG halves
+                p_left = _smootherstep((t - 5.15) / 1.25)
                 if p_left > 0.005:
-                    dy_l = (1.0 - p_left) * 8.0
-                    clip_h = inner_logo * (0.15 + 0.85 * p_left)
-                    clip_l = Graphene.Rect().init(
-                        logo_x,
-                        logo_y + (inner_logo - clip_h) + dy_l,
-                        inner_logo,
-                        clip_h + 2.0,
-                    )
-                    rect_l = Graphene.Rect().init(logo_x, logo_y + dy_l, inner_logo, inner_logo)
+                    scale_l = _lerp(0.88, 1.0, p_left)
+                    sz_l = inner_logo * scale_l
+                    dx_l = (1.0 - p_left) * -14.0
+                    dy_l = (1.0 - p_left) * 10.0
+                    lx = cx - sz_l * 0.5 + dx_l
+                    ly = cy - sz_l * 0.5 + dy_l
+                    clip_h = sz_l * (0.12 + 0.88 * p_left)
+                    clip_l = Graphene.Rect().init(lx, ly + (sz_l - clip_h), sz_l, clip_h + 2.0)
+                    rect_l = Graphene.Rect().init(lx, ly, sz_l, sz_l)
                     snapshot.push_opacity(p_left)
                     snapshot.push_clip(clip_l)
                     snapshot.append_texture(self._left_tex, rect_l)
                     snapshot.pop()
                     snapshot.pop()
 
-                p_right = _smoothstep((t - 0.84) / 0.54)
+                p_right = _smootherstep((t - 5.55) / 1.28)
                 if p_right > 0.005:
-                    dy_r = (1.0 - p_right) * 8.0
-                    clip_h_r = inner_logo * (0.15 + 0.85 * p_right)
-                    clip_r = Graphene.Rect().init(
-                        logo_x,
-                        logo_y + (inner_logo - clip_h_r) + dy_r,
-                        inner_logo,
-                        clip_h_r + 2.0,
-                    )
-                    rect_r = Graphene.Rect().init(logo_x, logo_y + dy_r, inner_logo, inner_logo)
+                    scale_r = _lerp(0.88, 1.0, p_right)
+                    sz_r = inner_logo * scale_r
+                    dx_r = (1.0 - p_right) * 14.0
+                    dy_r = (1.0 - p_right) * -8.0
+                    rx = cx - sz_r * 0.5 + dx_r
+                    ry = cy - sz_r * 0.5 + dy_r
+                    clip_h_r = sz_r * (0.12 + 0.88 * p_right)
+                    clip_r = Graphene.Rect().init(rx, ry, sz_r, clip_h_r + 2.0)
+                    rect_r = Graphene.Rect().init(rx, ry, sz_r, sz_r)
                     snapshot.push_opacity(p_right)
                     snapshot.push_clip(clip_r)
                     snapshot.append_texture(self._right_tex, rect_r)
                     snapshot.pop()
                     snapshot.pop()
             else:
-                # Phase 3 (1.4–2.2s): Complete official colored logo at 100% fidelity
-                complete_scale = 1.0 + 0.015 * math.sin(_clamp01((t - 1.4) / 0.6) * math.pi)
-                sz = inner_logo * complete_scale
+                # Act IV (7.0–9.0s): Complete untouched official colored Hidden Path logo at 100% fidelity
+                settle = 1.0 + 0.012 * math.sin(_clamp01((t - 7.0) / 1.1) * math.pi)
+                sz = inner_logo * settle
                 rect_full = Graphene.Rect().init(cx - sz * 0.5, cy - sz * 0.5, sz, sz)
                 snapshot.append_texture(self._full_tex, rect_full)
 
@@ -953,12 +1212,24 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
         self._stack.set_transition_duration(0 if self._reduced_motion else 220)
         self.set_child(self._stack)
 
+        self._intro_tagline = Gtk.Label(label="Pure Focus.")
+        self._intro_tagline.add_css_class("zoar-intro-tagline")
+        self._intro_tagline.set_halign(Gtk.Align.CENTER)
+        self._intro_tagline.set_valign(Gtk.Align.CENTER)
+        self._intro_tagline.set_margin_top(104)
+        self._intro_tagline.set_opacity(0.0)
+        self._intro_tagline.set_can_target(False)
+
         self._intro = BrandIntroWidget(
             self._logo_svg,
             dark=self._dark,
             on_finished=lambda: self.show_stage("welcome"),
+            on_progress=self._on_intro_progress,
         )
-        self._stack.add_named(self._intro, "intro")
+        intro_overlay = Gtk.Overlay()
+        intro_overlay.set_child(self._intro)
+        intro_overlay.add_overlay(self._intro_tagline)
+        self._stack.add_named(intro_overlay, "intro")
 
         # Keyboard skip during cinematic intro (Space / Return / Escape)
         key_ctrl = Gtk.EventControllerKey.new()
@@ -974,6 +1245,15 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
             self.show_stage("welcome")
         else:
             self.show_stage("intro")
+
+    def _on_intro_progress(self, t: float):
+        """Synchronize the 'Pure Focus.' typography reveal during Act IV (7.0–9.0s)."""
+        fade_in = _smootherstep((t - 7.10) / 0.95)
+        fade_out = 1.0 - _smootherstep((t - 8.55) / 0.45)
+        alpha = fade_in * max(0.0, fade_out)
+        self._intro_tagline.set_opacity(alpha)
+        lift = int(round((1.0 - fade_in) * 10.0))
+        self._intro_tagline.set_margin_top(104 + lift)
 
     def _on_key_pressed(self, _ctrl, keyval, _keycode, _state) -> bool:
         if self._stack.get_visible_child_name() == "intro" and keyval in (
@@ -999,7 +1279,7 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
         self._intro.stop()
         self._dots_box.set_opacity(1.0)
         self._stack.set_transition_duration(
-            0 if self._reduced_motion else (320 if was_intro else 180)
+            0 if self._reduced_motion else (380 if was_intro else 180)
         )
         order = ["welcome", "options", "installing", "complete"]
         idx = order.index(name)
@@ -1608,11 +1888,11 @@ class ZoarSetupApp(Gtk.Application):
             self._schedule_intro_recording(out_dir)
 
     def _schedule_intro_recording(self, out_dir: pathlib.Path):
-        """Capture deterministic 30fps live GTK4/GSK4 frames of the 2.2s intro -> Welcome."""
+        """Capture deterministic 30fps live GTK4/GSK4 frames of the 9.0s brand story -> Welcome."""
         win = self._win
         fps = 30
-        intro_frames = int(round(BrandIntroWidget.DURATION_S * fps))  # 66 frames
-        welcome_frames = 24  # 0.8s hold on Welcome after transition
+        intro_frames = int(round(BrandIntroWidget.DURATION_S * fps))  # 270 frames
+        welcome_frames = 30  # 1.0s hold on Welcome after transition
         total = intro_frames + welcome_frames
         win.show_stage("intro")
         win._intro.stop()
@@ -1626,7 +1906,7 @@ class ZoarSetupApp(Gtk.Application):
             elif idx == intro_frames:
                 win.show_stage("welcome")
             GLib.timeout_add(
-                45,
+                28 if idx < intro_frames else 35,
                 lambda i=idx: (
                     win.snapshot_to_png(out_dir / f"frame-{i:04d}.png"),
                     capture_frame(i + 1),
@@ -1638,20 +1918,24 @@ class ZoarSetupApp(Gtk.Application):
         GLib.timeout_add(350, lambda: capture_frame(0))
 
     def _schedule_stage_captures(self, out_dir: pathlib.Path):
-        """Render and capture live GTK4 Wayland snapshots of the cinematic intro + 4 Zoar Setup stages."""
+        """Render and capture live GTK4 Wayland snapshots of the 4 intro acts + 4 Zoar Setup stages."""
         win = self._win
         steps = [
             (
-                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(0.32)),
-                "00a-intro-0300ms-light.png",
-            ),
-            (
                 lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(1.05)),
-                "00b-intro-1050ms-reveal.png",
+                "00a-intro-act1-noise.png",
             ),
             (
-                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(1.80)),
-                "00c-intro-1800ms-complete.png",
+                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(3.55)),
+                "00b-intro-act2-energy-paths.png",
+            ),
+            (
+                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(6.05)),
+                "00c-intro-act3-logo-morph.png",
+            ),
+            (
+                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(8.00)),
+                "00d-intro-act4-pure-focus.png",
             ),
             (lambda: win.show_stage("welcome"), "01-setup-welcome.png"),
             (lambda: win.show_stage("options"), "02-setup-options.png"),
