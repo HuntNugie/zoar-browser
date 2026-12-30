@@ -620,6 +620,58 @@ add_task(async function test_flex_island_viewport_centering_and_import_button_hi
       "Tab Atlas button never overlaps PanelUI button at 500px"
     );
 
+    // 4. Search Engine Selector fills full internal Flex Island height with matched left curve
+    win.resizeTo(1280, 760);
+    await TestUtils.waitForCondition(() => win.innerWidth >= 1100);
+    const newTab = BrowserTestUtils.addTab(win.gBrowser, "about:blank");
+    win.gBrowser.selectedTab = newTab;
+    try {
+      await new Promise(r =>
+        win.requestAnimationFrame(() => win.requestAnimationFrame(r))
+      );
+      const switcher = win.document.querySelector(
+        "#urlbar > .urlbar-input-container > .searchmode-switcher"
+      );
+      if (switcher && !switcher.hasAttribute("offscreen")) {
+        const bg =
+          switcher.shadowRoot?.querySelector(".button-background") || switcher;
+        const shell = win.document
+          .getElementById("zoar-flex-island-surface")
+          .getBoundingClientRect();
+        const bgRect = bg.getBoundingClientRect();
+        Assert.lessOrEqual(
+          Math.abs(bgRect.top - (shell.top + 1)),
+          1.5,
+          "Search Engine Selector top sits flush inside Flex Island border"
+        );
+        Assert.lessOrEqual(
+          Math.abs(shell.bottom - 1 - bgRect.bottom),
+          1.5,
+          "Search Engine Selector bottom sits flush inside Flex Island border"
+        );
+        const bgStyle = win.getComputedStyle(bg);
+        Assert.greaterOrEqual(
+          parseFloat(bgStyle.borderTopLeftRadius),
+          12,
+          "Search Engine Selector left radius matches Flex Island capsule curvature"
+        );
+        const drop = switcher.querySelector(".searchmode-switcher-dropmarker");
+        if (drop) {
+          const dr = drop.getBoundingClientRect();
+          const midDelta = Math.abs(
+            dr.top + dr.height / 2 - (bgRect.top + bgRect.height / 2)
+          );
+          Assert.lessOrEqual(
+            midDelta,
+            2,
+            "Search Engine Selector dropmarker is vertically centered"
+          );
+        }
+      }
+    } finally {
+      BrowserTestUtils.removeTab(newTab);
+    }
+
     // 4. Private window centering at 1280px & zero overflow at 500px
     priv = await BrowserTestUtils.openNewBrowserWindow({ private: true });
     await TestUtils.waitForCondition(

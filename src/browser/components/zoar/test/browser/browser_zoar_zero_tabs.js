@@ -206,6 +206,36 @@ add_task(async function test_native_modes_are_scoped_to_the_affected_window() {
   const second = BrowserTestUtils.addTab(gb, "about:blank");
   await waitForStrip(win, true);
 
+  // Verify TabOpen / TabClose never transiently drop data-zoar-tab-strip-hidden
+  let transientDrops = 0;
+  const dropObs = new win.MutationObserver(() => {
+    if (!isHidden(win)) {
+      transientDrops++;
+    }
+  });
+  dropObs.observe(win.gNavToolbox, {
+    attributes: true,
+    attributeFilter: [HIDDEN],
+  });
+  const ephemeral = BrowserTestUtils.addTab(gb, "about:blank");
+  await TestUtils.waitForCondition(
+    () =>
+      ZoarWindow.getCommands(win).getSnapshot().tabs.length ===
+      gb.openTabs.length
+  );
+  BrowserTestUtils.removeTab(ephemeral);
+  await TestUtils.waitForCondition(
+    () =>
+      ZoarWindow.getCommands(win).getSnapshot().tabs.length ===
+      gb.openTabs.length
+  );
+  dropObs.disconnect();
+  Assert.equal(
+    transientDrops,
+    0,
+    "TabOpen and TabClose never transiently reveal the native tab bar or bookmarks bar"
+  );
+
   const group = gb.addTabGroup([first, second]);
   await waitForStrip(win, false);
   Assert.equal(first.group, group, "Native grouping remains functional");

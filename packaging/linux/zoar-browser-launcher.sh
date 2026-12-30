@@ -44,10 +44,21 @@ if [[ "$HAS_PROFILE_ARG" == "0" && "$IS_INFO_ARG" == "0" ]]; then
 
   # Automatically invalidate stale Firefox startupCache once after an in-place
   # package upgrade so updated Zoar JS modules take effect immediately without
-  # touching any user profile data.
+  # touching any user profile data. Only consume the stamp if no live process
+  # currently holds the profile lock (otherwise remoting hands off to the
+  # existing process and ignores -purgecaches).
   META_FILE="$RUNTIME_DIR/zoar-package-metadata.json"
   STAMP_FILE="$ZOAR_DEFAULT_PROFILE/.zoar-runtime-stamp"
-  if [[ -r "$META_FILE" ]]; then
+  PROFILE_LOCK="$ZOAR_DEFAULT_PROFILE/lock"
+  LOCK_ALIVE="0"
+  if [[ -L "$PROFILE_LOCK" ]]; then
+    LOCK_TARGET="$(readlink "$PROFILE_LOCK" 2>/dev/null || true)"
+    LOCK_PID="${LOCK_TARGET##*:+}"
+    if [[ "$LOCK_PID" =~ ^[0-9]+$ ]] && kill -0 "$LOCK_PID" 2>/dev/null; then
+      LOCK_ALIVE="1"
+    fi
+  fi
+  if [[ -r "$META_FILE" && "$LOCK_ALIVE" == "0" ]]; then
     CURRENT_STAMP="$(grep -E '"(productCommit|buildId)"' "$META_FILE" | tr -d '[:space:]",')"
     PREV_STAMP=""
     if [[ -r "$STAMP_FILE" ]]; then

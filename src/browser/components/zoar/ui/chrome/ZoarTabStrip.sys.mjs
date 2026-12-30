@@ -124,9 +124,32 @@ export class ZoarTabStrip {
       doc.l10n.setAttributes(this.#profiles, "zoar-manage-profiles");
     }
 
+    let scheduled = false;
+    const scheduleUpdate = () => {
+      if (scheduled || signal.aborted) {
+        return;
+      }
+      scheduled = true;
+      // Defer by one microtask so TabRegistry reconciles tab snapshots before
+      // evaluating Zero Tab eligibility (prevents transient tab-bar flashes on
+      // TabOpen/TabClose).
+      Promise.resolve().then(() => {
+        scheduled = false;
+        if (!signal.aborted) {
+          update();
+        }
+      });
+    };
+
     win.addEventListener("resize", update, { signal });
     for (const event of NATIVE_TAB_EVENTS) {
-      win.addEventListener(event, update, { signal });
+      // In normal windows, ZoarCommands notifies ZoarChromeController right
+      // after TabRegistry reconciles TabOpen/TabClose; listening synchronously
+      // here would race ahead of snapshot reconciliation and flash native tabs.
+      if (this.#commands && (event === "TabOpen" || event === "TabClose")) {
+        continue;
+      }
+      win.addEventListener(event, scheduleUpdate, { signal });
     }
     Services.prefs.addObserver(VERTICAL_TABS_PREF, update);
     signal.addEventListener(
@@ -176,16 +199,15 @@ export class ZoarTabStrip {
         button.isConnected &&
         rect.width > 0 &&
         rect.height > 0 &&
-        rect.left >= 0 &&
-        rect.right <= win.innerWidth
+        rect.left >= -1 &&
+        rect.right <= win.innerWidth + 1
       );
     };
+    const navBar = doc.getElementById("nav-bar");
     const atlasAvailable =
       atlasButton.isConnected &&
       (visible(atlasButton) ||
-        doc.getElementById("nav-bar").matches(
-          "[data-zoar-search], [data-zoar-command]"
-        ) ||
+        navBar?.matches("[data-zoar-search], [data-zoar-command]") ||
         atlasButton.getAnimations().some(
           animation => animation.transitionProperty === "max-inline-size"
         ));
