@@ -58,6 +58,7 @@ MOZ_SRC_FILES += [
     "workspaces/WorkspaceRepository.sys.mjs",
     "workspaces/WorkspaceSchema.sys.mjs",
     "ZoarAboutSettings.sys.mjs",
+    "ZoarAboutWelcome.sys.mjs",
     "ZoarFeatureFlags.sys.mjs",
     "ZoarPreferences.sys.mjs",
     "ZoarShortcuts.sys.mjs",

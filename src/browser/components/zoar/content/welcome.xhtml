@@ -1,0 +1,359 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" id="zoar-welcome-doc" lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src chrome:; script-src chrome:; img-src chrome: data:; style-src chrome:; object-src 'none'"
+  />
+  <meta name="color-scheme" content="light dark" />
+  <title>Welcome to Zoar — Pure Focus</title>
+  <link rel="shortcut icon" href="chrome://branding/content/zoar-hidden-path-color.svg" />
+  <link rel="stylesheet" href="chrome://browser/content/zoar/tokens.css" />
+  <link rel="stylesheet" href="chrome://browser/content/zoar/icons.css" />
+  <link rel="stylesheet" href="chrome://browser/content/zoar/welcome.css" />
+  <script type="module" src="chrome://browser/content/zoar/welcome.js"></script>
+</head>
+<body>
+  <div class="zw-aurora-backdrop" aria-hidden="true">
+    <div class="zw-aurora-glow"></div>
+    <div class="zw-aurora-ribbon zw-aurora-ribbon-primary"></div>
+    <div class="zw-aurora-ribbon zw-aurora-ribbon-secondary"></div>
+  </div>
+
+  <div class="zw-shell">
+    <header class="zw-topbar">
+      <div class="zw-brand-mini">
+        <img
+          class="zw-mini-logo"
+          src="chrome://branding/content/zoar-hidden-path-color.svg"
+          alt="Zoar Hidden Path logo"
+          width="24"
+          height="24"
+        />
+        <span class="zw-brand-name">Zoar Browser</span>
+        <span class="zw-brand-sep" aria-hidden="true">·</span>
+        <span class="zw-brand-tagline">Pure Focus</span>
+      </div>
+
+      <nav class="zw-step-nav" aria-label="Onboarding progress">
+        <ol class="zw-dots" id="zoar-welcome-dots" role="tablist">
+          <li>
+            <button
+              type="button"
+              class="zw-dot"
+              data-step-target="0"
+              role="tab"
+              aria-selected="true"
+              aria-controls="zw-step-0"
+              aria-label="Step 1: Pure Focus and Flex Island"
+            ></button>
+          </li>
+          <li>
+            <button
+              type="button"
+              class="zw-dot"
+              data-step-target="1"
+              role="tab"
+              aria-selected="false"
+              aria-controls="zw-step-1"
+              aria-label="Step 2: Tab Atlas, Workspaces, and Radial Switcher"
+            ></button>
+          </li>
+          <li>
+            <button
+              type="button"
+              class="zw-dot"
+              data-step-target="2"
+              role="tab"
+              aria-selected="false"
+              aria-controls="zw-step-2"
+              aria-label="Step 3: Focus Clock and Soft Aurora Wave"
+            ></button>
+          </li>
+          <li>
+            <button
+              type="button"
+              class="zw-dot"
+              data-step-target="3"
+              role="tab"
+              aria-selected="false"
+              aria-controls="zw-step-3"
+              aria-label="Step 4: Local MCP Bridge and Privacy"
+            ></button>
+          </li>
+        </ol>
+      </nav>
+
+      <button type="button" class="zw-skip-btn" id="zoar-welcome-skip">
+        Skip
+      </button>
+    </header>
+
+    <main class="zw-main" id="zoar-welcome-main">
+      <p class="zw-sr-only" id="zoar-welcome-live" aria-live="polite"></p>
+
+      <!-- Step 1: Welcome, Zero Tab Interface & Flex Island -->
+      <section
+        class="zw-step"
+        id="zw-step-0"
+        data-step="0"
+        role="tabpanel"
+        aria-labelledby="zw-step-0-title"
+      >
+        <div class="zw-hero">
+          <img
+            class="zw-hero-logo"
+            src="chrome://branding/content/zoar-hidden-path-color.svg"
+            alt="Zoar Browser official colored Hidden Path emblem"
+            width="68"
+            height="68"
+          />
+          <p class="zw-eyebrow">FIRST LAUNCH · BY HUNTNUGIE</p>
+          <h1 class="zw-title" id="zw-step-0-title">Welcome to Zoar.</h1>
+          <p class="zw-lead">
+            Minimalist. Focus. No Distraction. Navigation When You Need.
+          </p>
+        </div>
+
+        <div class="zw-grid zw-grid-two">
+          <article class="zw-card">
+            <div class="zw-card-head">
+              <span class="zw-icon" data-icon="atlas" aria-hidden="true"></span>
+              <h2 class="zw-card-title">Zero Tab Interface</h2>
+            </div>
+            <p class="zw-card-copy">
+              No permanent strip of cluttered tabs competing for your attention.
+              Every window opens calm and quiet so the page stays at the center.
+            </p>
+          </article>
+
+          <article class="zw-card">
+            <div class="zw-card-head">
+              <span class="zw-icon" data-icon="controls" aria-hidden="true"></span>
+              <h2 class="zw-card-title">Flex Island</h2>
+            </div>
+            <p class="zw-card-copy">
+              A single centered black capsule holds navigation, the native
+              address bar, extensions, Tab Atlas, and your Focus Clock in one
+              balanced surface.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- Step 2: Tab Atlas, Workspaces & Radial Switcher -->
+      <section
+        class="zw-step"
+        id="zw-step-1"
+        data-step="1"
+        role="tabpanel"
+        aria-labelledby="zw-step-1-title"
+        hidden="hidden"
+      >
+        <div class="zw-step-header">
+          <p class="zw-eyebrow">NAVIGATION WHEN YOU NEED</p>
+          <h1 class="zw-title" id="zw-step-1-title">Spatial, calm tab control.</h1>
+          <p class="zw-lead">
+            Summon navigation in a heartbeat, then let it fade away while you read or build.
+          </p>
+        </div>
+
+        <div class="zw-stack">
+          <article class="zw-card zw-card-row">
+            <div class="zw-icon-badge" aria-hidden="true">
+              <span class="zw-icon" data-icon="atlas"></span>
+            </div>
+            <div class="zw-card-body">
+              <div class="zw-card-title-row">
+                <h2 class="zw-card-title">Tab Atlas</h2>
+                <kbd class="zw-kbd">Alt+Shift+A</kbd>
+              </div>
+              <p class="zw-card-copy">
+                Floating Liquid Glass overview for pinned tabs, loose tabs, and
+                nested folders — with persisted spatial layout and lazy tab
+                loading that keeps memory light.
+              </p>
+            </div>
+          </article>
+
+          <article class="zw-card zw-card-row">
+            <div class="zw-icon-badge" aria-hidden="true">
+              <span class="zw-icon" data-icon="workspace"></span>
+            </div>
+            <div class="zw-card-body">
+              <div class="zw-card-title-row">
+                <h2 class="zw-card-title">Workspaces</h2>
+                <span class="zw-pill">Folders &amp; Contexts</span>
+              </div>
+              <p class="zw-card-copy">
+                Keep work, research, and personal browsing cleanly separated
+                inside named workspaces with folders, nested subfolders, and
+                instant switching.
+              </p>
+            </div>
+          </article>
+
+          <article class="zw-card zw-card-row">
+            <div class="zw-icon-badge" aria-hidden="true">
+              <span class="zw-icon" data-icon="radial"></span>
+            </div>
+            <div class="zw-card-body">
+              <div class="zw-card-title-row">
+                <h2 class="zw-card-title">Radial Switcher</h2>
+                <kbd class="zw-kbd">Ctrl+Tab</kbd>
+              </div>
+              <p class="zw-card-copy">
+                Hold Ctrl and tap Tab to glide through recent tabs in a radial
+                ring. Release to confirm or press Escape to cancel without
+                waking unloaded tabs.
+              </p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Step 3: Focus Clock & Soft Aurora Wave -->
+      <section
+        class="zw-step"
+        id="zw-step-2"
+        data-step="2"
+        role="tabpanel"
+        aria-labelledby="zw-step-2-title"
+        hidden="hidden"
+      >
+        <div class="zw-step-header">
+          <p class="zw-eyebrow">BUILT FOR DEEP WORK</p>
+          <h1 class="zw-title" id="zw-step-2-title">Time and motion with restraint.</h1>
+          <p class="zw-lead">
+            Subtle native feedback that helps you stay in rhythm without breaking focus.
+          </p>
+        </div>
+
+        <div class="zw-grid zw-grid-two">
+          <article class="zw-card">
+            <div class="zw-card-head">
+              <span class="zw-icon" data-icon="clock" aria-hidden="true"></span>
+              <h2 class="zw-card-title">Focus Clock</h2>
+            </div>
+            <p class="zw-card-copy">
+              Click the digital clock inside Flex Island for native Alarm,
+              Timer, and Pomodoro sessions with calm local audio cues — no
+              extensions or accounts required.
+            </p>
+          </article>
+
+          <article class="zw-card">
+            <div class="zw-card-head">
+              <span class="zw-icon" data-icon="dock" aria-hidden="true"></span>
+              <h2 class="zw-card-title">Soft Aurora Wave</h2>
+            </div>
+            <p class="zw-card-copy">
+              A gentle lavender luminous ribbon flows behind Flex Island only
+              while the active tab is loading, fades out cleanly when idle, and
+              honors reduced-motion preferences.
+            </p>
+          </article>
+        </div>
+
+        <div class="zw-tip-bar">
+          <span class="zw-icon" data-icon="search" aria-hidden="true"></span>
+          <span>
+            Tip: Press <kbd class="zw-kbd">Ctrl+Shift+Space</kbd> for Command
+            Center, or click the Gear button anytime to open Zoar Focus
+            Settings.
+          </span>
+        </div>
+      </section>
+
+      <!-- Step 4: V1 MCP Capabilities (Disabled by Default) -->
+      <section
+        class="zw-step"
+        id="zw-step-3"
+        data-step="3"
+        role="tabpanel"
+        aria-labelledby="zw-step-3-title"
+        hidden="hidden"
+      >
+        <div class="zw-step-header">
+          <p class="zw-eyebrow">LOCAL AGENT BRIDGE · V1 SCOPE</p>
+          <h1 class="zw-title" id="zw-step-3-title">AI &amp; MCP, strictly opt-in.</h1>
+          <p class="zw-lead">
+            Zoar includes a local Model Context Protocol (MCP) bridge designed
+            around explicit consent and zero surprise background access.
+          </p>
+        </div>
+
+        <article class="zw-card zw-mcp-card">
+          <div class="zw-mcp-status-row">
+            <span class="zw-mcp-status-badge" id="zoar-welcome-mcp-status">
+              Disabled by default
+            </span>
+            <span class="zw-mcp-scope-label">V1 Scope: P0 Read-Only Metadata</span>
+          </div>
+
+          <ul class="zw-mcp-list">
+            <li>
+              <strong>Off out of the box:</strong> No IPC socket, no background
+              listener, and no silent reconnect until you explicitly opt in on
+              an isolated profile.
+            </li>
+            <li>
+              <strong>Read-only V1 tools only:</strong>
+              <code>zoar_status</code>, <code>workspace_list</code>,
+              <code>folder_list</code>, <code>tab_list</code>, and
+              <code>tab_get</code>.
+            </li>
+            <li>
+              <strong>Hard security boundaries:</strong> Zero page-content
+              reading, zero browser mutations, zero Private Browsing access,
+              user-initiated 60-second pairing, and instant Emergency Stop.
+            </li>
+          </ul>
+        </article>
+
+        <p class="zw-footnote">
+          Zoar Browser is built on Mozilla Firefox ESR / Gecko. All profiles
+          remain isolated from Mozilla Firefox.
+        </p>
+      </section>
+    </main>
+
+    <footer class="zw-footer">
+      <div class="zw-footer-left">
+        <button
+          type="button"
+          class="zw-btn zw-btn-ghost"
+          id="zoar-welcome-back"
+          hidden="hidden"
+        >
+          Back
+        </button>
+        <span class="zw-step-counter" id="zoar-welcome-counter">Step 1 of 4</span>
+      </div>
+
+      <div class="zw-footer-right">
+        <button
+          type="button"
+          class="zw-btn zw-btn-secondary"
+          id="zoar-welcome-settings"
+          hidden="hidden"
+        >
+          Open Focus Settings
+        </button>
+        <button
+          type="button"
+          class="zw-btn zw-btn-primary"
+          id="zoar-welcome-next"
+        >
+          Continue
+        </button>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

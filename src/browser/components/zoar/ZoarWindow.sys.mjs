@@ -4,6 +4,10 @@
 
 import { ZoarProfile } from "moz-src:///browser/components/zoar/ZoarStartup.sys.mjs";
 import { ensureZoarAboutSettingsRegistered } from "moz-src:///browser/components/zoar/ZoarAboutSettings.sys.mjs";
+import {
+  ensureZoarAboutWelcomeRegistered,
+  maybeOpenZoarOnboarding,
+} from "moz-src:///browser/components/zoar/ZoarAboutWelcome.sys.mjs";
 import { FirefoxTabAdapter } from "moz-src:///browser/components/zoar/adapters/firefox/FirefoxTabAdapter.sys.mjs";
 import { TabRegistry } from "moz-src:///browser/components/zoar/tabs/TabRegistry.sys.mjs";
 import { ZoarChromeController } from "moz-src:///browser/components/zoar/ui/chrome/ZoarChromeController.sys.mjs";
@@ -68,9 +72,10 @@ export class ZoarWindowLifecycle {
   }
 
   init(window) {
-    // Register about:zoar-settings even when zoar.enabled=false so users can
-    // always reach Zoar Focus Settings & Recovery cleanly.
+    // Register about:zoar-settings and about:zoar-welcome even when
+    // zoar.enabled=false so internal Zoar pages always resolve cleanly.
     ensureZoarAboutSettingsRegistered();
+    ensureZoarAboutWelcomeRegistered();
     // SEC-B4: Safely sweep any dead SIGKILL MCP runtime files once per startup
     // while strictly keeping the bridge default-off.
     if (window?.docShell && !lazy.PrivateBrowsingUtils.isWindowPrivate(window)) {
@@ -178,6 +183,9 @@ export class ZoarWindowLifecycle {
               earlyChrome,
               { isPrivate }
             ).start();
+            if (!isPrivate) {
+              maybeOpenZoarOnboarding(window);
+            }
           } catch (error) {
             earlyChrome?.rollback();
             console.warn("Zoar chrome could not initialize", error);

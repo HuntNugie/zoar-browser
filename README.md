@@ -27,7 +27,7 @@ python3 scripts/bootstrap.py --work-dir ../zoar-work
 # 4. Launch Zoar on an isolated test profile
 ./scripts/run.sh --work-dir ../zoar-work
 
-# 5. Build distributable Linux x86-64 packages (.tar.xz and .deb)
+# 5. Build distributable Linux x86-64 packages (.tar.xz, .deb, and graphical Zoar Setup .run)
 python3 scripts/package.py --work-dir ../zoar-work --out-dir ../zoar-dist
 ```
 
@@ -37,7 +37,7 @@ python3 scripts/package.py --work-dir ../zoar-work --out-dir ../zoar-dist
 - `src/` — Zoar native browser component (`browser/components/zoar/`) and Fluent locale (`browser/locales/en-US/browser/zoar.ftl`).
 - `branding/unofficial/` — Hidden Path primary colored SVG/PNG branding assets (`#403858`, `#A99CD0`), contrast fallbacks, chrome manifest, branding prefs, and brand strings.
 - `patches/` — Deterministic ordered upstream Firefox integration patches (`0001`–`0006` + `series`).
-- `packaging/` — Reproducible Linux `.tar.xz` / `.deb` packaging assets, desktop entry, profile-isolated launcher, policies, and M6-02 Windows/macOS templates.
+- `packaging/` — Reproducible Linux `.tar.xz` / `.deb` / graphical Zoar Setup `.run` packaging assets, desktop entry, profile-isolated launcher, policies, and M6-02 Windows/macOS templates.
 - `mcp-server/` — TypeScript MCP stdio sidecar (P0 read-only metadata, default-off).
 - `config/` — Artifact build `mozconfig` template.
 - `scripts/` — Reproducible `bootstrap.py`, `build.sh`, `package.py`, `run.sh`, `verify-parity.py`, and `extract-patches.py`.

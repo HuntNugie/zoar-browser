@@ -26,3 +26,8 @@ pref("zoar.clock.pomodoro.sound.enabled", true);
 
 // Explicit isolated test profile opt-in for local MCP IPC (MUST stay false by default).
 pref("zoar.mcp.isolatedTestProfile", false);
+
+// First Launch Onboarding (enabled in packaged distributions via zoar.cfg;
+// false in raw dev builds so existing automated test suites open cleanly).
+pref("zoar.onboarding.enabled", false);
+pref("zoar.onboarding.completed", false);

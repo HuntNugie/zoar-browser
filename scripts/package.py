@@ -2,9 +2,10 @@
 """
 Zoar Browser — Reproducible Native Linux Packaging Pipeline (M6-01).
 
-Produces two Linux x86-64 distributable artifacts from a built reconstructed engine:
+Produces three Linux x86-64 distributable artifacts from a built reconstructed engine:
   1. Portable archive: zoar-browser-<version>-linux-x86_64.tar.xz (+ .sha256)
   2. Native Debian/Ubuntu package: zoar-browser_<version>-1_amd64.deb (+ .sha256)
+  3. Graphical Zoar Setup installer: zoar-browser-<version>-linux-x86_64-setup.run (+ .sha256)
 
 Key guarantees:
   - Uses official colored Hidden Path logo (zoar-hidden-path-color.svg, #403858 & #A99CD0)
@@ -353,6 +354,66 @@ def build_packages(work_dir: pathlib.Path, out_dir: pathlib.Path, mozbuild_state
         deb_sha = sha256_file(deb_path)
         (out_dir / f"{deb_name}.sha256").write_text(f"{deb_sha}  {deb_name}\n", encoding="utf-8")
 
+        # ------------------------------------------------------------------
+        # 3. Graphical Zoar Setup Installer (.run)
+        # ------------------------------------------------------------------
+        setup_src = pkg_linux / "setup"
+        setup_bundle_dir = stage / "setup-bundle"
+        setup_bundle_dir.mkdir(parents=True)
+        shutil.copy2(setup_src / "zoar_setup.py", setup_bundle_dir / "zoar_setup.py")
+        shutil.copy2(setup_src / "installer_core.py", setup_bundle_dir / "installer_core.py")
+        os.chmod(setup_bundle_dir / "zoar_setup.py", 0o755)
+        os.chmod(setup_bundle_dir / "installer_core.py", 0o644)
+        shutil.copy2(
+            PRODUCT_ROOT / "branding" / "unofficial" / "content" / "zoar-hidden-path-color.svg",
+            setup_bundle_dir / "zoar-hidden-path-color.svg",
+        )
+        shutil.copy2(PRODUCT_ROOT / "NOTICE", setup_bundle_dir / "NOTICE")
+        shutil.copy2(tar_path, setup_bundle_dir / tar_name)
+
+        setup_inner_tar = stage / "setup-bundle.tar"
+        run(
+            [
+                "tar",
+                "--sort=name",
+                "--owner=0",
+                "--group=0",
+                "--numeric-owner",
+                "-cf",
+                str(setup_inner_tar),
+                "-C",
+                str(setup_bundle_dir),
+                "zoar_setup.py",
+                "installer_core.py",
+                "zoar-hidden-path-color.svg",
+                "NOTICE",
+                tar_name,
+            ]
+        )
+
+        stub_tpl = (setup_src / "setup-stub.sh").read_text(encoding="utf-8")
+        stub_rendered = (
+            stub_tpl.replace("@ZOAR_VERSION@", version)
+            .replace("@PAYLOAD_SHA256@", tar_sha)
+            .replace("@PAYLOAD_FILENAME@", tar_name)
+        )
+        if not stub_rendered.endswith("\n"):
+            stub_rendered += "\n"
+
+        setup_name = f"zoar-browser-{version}-linux-x86_64-setup.run"
+        setup_path = out_dir / setup_name
+        print(f"[package] Building graphical Zoar Setup installer: {setup_path}...")
+        with setup_path.open("wb") as out_f:
+            out_f.write(stub_rendered.encode("utf-8"))
+            with setup_inner_tar.open("rb") as in_f:
+                shutil.copyfileobj(in_f, out_f, length=1024 * 1024)
+        os.chmod(setup_path, 0o755)
+
+        # Self-verify the assembled .run installer immediately
+        run([str(setup_path), "--verify-only"])
+        setup_sha = sha256_file(setup_path)
+        (out_dir / f"{setup_name}.sha256").write_text(f"{setup_sha}  {setup_name}\n", encoding="utf-8")
+
     pkg_manifest = {
         "product": "Zoar Browser",
         "version": version,
@@ -376,6 +437,15 @@ def build_packages(work_dir: pathlib.Path, out_dir: pathlib.Path, mozbuild_state
                 "bytes": deb_path.stat().st_size,
                 "sha256": deb_sha,
                 "installedSizeKiB": installed_kb,
+            },
+            {
+                "format": "graphical-setup-run",
+                "file": setup_name,
+                "path": str(setup_path.resolve()),
+                "bytes": setup_path.stat().st_size,
+                "sha256": setup_sha,
+                "embeddedPayloadSha256": tar_sha,
+                "toolkit": "GTK4 + GSK4 (PyGObject)",
             },
         ],
     }
