@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+# Use a Zoar-specific profile even with the upstream artifact executable.
+runtime_dir="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
+profile="$HOME"
+for directory in Library 'Application Support' 'Zoar Browser' Profiles default; do
+    profile="$profile/$directory"
+    if [ -L "$profile" ]; then
+        echo "Zoar Setup cannot use a symbolic link as its profile directory: $profile" >&2
+        exit 1
+    fi
+    if [ ! -d "$profile" ] && ! mkdir -m 700 "$profile"; then
+        [ -d "$profile" ] && [ ! -L "$profile" ] || exit 1
+    fi
+done
+unset XUL_APP_FILE XRE_PROFILE_PATH XRE_PROFILE_LOCAL_PATH
+export MOZ_APP_REMOTINGNAME=zoar-browser
+export MOZ_APP_LAUNCHER="$runtime_dir/zoar-browser"
+exec "$runtime_dir/firefox" -profile "$profile" -purgecaches

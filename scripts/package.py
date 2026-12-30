@@ -172,6 +172,31 @@ def find_mach_tarball(objdir: pathlib.Path) -> pathlib.Path:
     return candidates[-1]
 
 
+def package_metadata(engine: dict, profile_isolation_dir: str) -> dict:
+    product_commit = "uncommitted"
+    try:
+        product_commit = run(["git", "rev-parse", "HEAD"], cwd=PRODUCT_ROOT, capture=True)
+    except (OSError, subprocess.CalledProcessError):
+        pass
+
+    now_utc = datetime.now(timezone.utc)
+    return {
+        "product": "Zoar Browser",
+        "tagline": "Pure Focus",
+        "version": engine["version"],
+        "engine": "Firefox ESR",
+        "engineVersion": engine["version"],
+        "upstreamCommit": engine["upstreamCommit"],
+        "productCommit": product_commit,
+        "buildId": now_utc.strftime("%Y%m%d%H%M%S"),
+        "primaryLogo": "branding/unofficial/content/zoar-hidden-path-color.svg",
+        "profileIsolationDir": profile_isolation_dir,
+        "mcpDefaultOff": True,
+        "appUpdateEnabled": False,
+        "packagedAtUtc": now_utc.isoformat(),
+    }
+
+
 def build_packages(work_dir: pathlib.Path, out_dir: pathlib.Path, mozbuild_state: pathlib.Path, skip_mach_package: bool):
     manifest = json.loads((PRODUCT_ROOT / "engine" / "manifest.json").read_text(encoding="utf-8"))
     version = manifest["engine"]["version"]
@@ -192,28 +217,10 @@ def build_packages(work_dir: pathlib.Path, out_dir: pathlib.Path, mozbuild_state
     mach_tarball = find_mach_tarball(objdir)
     print(f"[package] Using packaged runtime payload: {mach_tarball}")
 
-    product_commit = "uncommitted"
-    try:
-        product_commit = run(["git", "rev-parse", "HEAD"], cwd=PRODUCT_ROOT, capture=True)
-    except Exception:
-        pass
-
-    now_utc = datetime.now(timezone.utc)
-    metadata = {
-        "product": "Zoar Browser",
-        "tagline": "Pure Focus",
-        "version": version,
-        "engine": "Firefox ESR",
-        "engineVersion": version,
-        "upstreamCommit": manifest["engine"]["upstreamCommit"],
-        "productCommit": product_commit,
-        "buildId": now_utc.strftime("%Y%m%d%H%M%S"),
-        "primaryLogo": "branding/unofficial/content/zoar-hidden-path-color.svg",
-        "profileIsolationDir": "${XDG_DATA_HOME:-$HOME/.local/share}/zoar-browser/profiles/default",
-        "mcpDefaultOff": True,
-        "appUpdateEnabled": False,
-        "packagedAtUtc": now_utc.isoformat(),
-    }
+    metadata = package_metadata(
+        manifest["engine"], "${XDG_DATA_HOME:-$HOME/.local/share}/zoar-browser/profiles/default"
+    )
+    product_commit = metadata["productCommit"]
 
     out_dir.mkdir(parents=True, exist_ok=True)
     pkg_linux = PRODUCT_ROOT / "packaging" / "linux"

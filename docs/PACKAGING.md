@@ -96,3 +96,5 @@ tar -xJf zoar-browser-153.9.0-linux-x86_64.tar.xz
 ## Cross-Platform Packaging Templates
 
 The Windows and macOS templates record the intended application identifiers, profile paths, update policy, and colored Hidden Path logo source. See the [M6-02 validation report](M6-02-VALIDATION.md) for native package status, host requirements, and remaining integration work.
+
+The [GitHub Actions review guide](M6-02-CI.md) describes the proposed Windows-first build, the approval trigger, and the native Windows QA checklist.

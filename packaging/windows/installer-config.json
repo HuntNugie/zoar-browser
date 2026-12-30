@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "status": "prepared-for-m6-02-validation",
+  "status": "prepared-for-ci-and-native-review",
   "validatedOnWindows": false,
   "productName": "Zoar Browser",
   "tagline": "Pure Focus",
@@ -12,11 +12,11 @@
     "deepPurple": "#403858",
     "lavender": "#A99CD0"
   },
-  "installDir": "%ProgramFiles%\\Zoar Browser",
+  "installDir": "%LOCALAPPDATA%\\Programs\\Zoar Browser",
   "isolatedProfileDir": "%APPDATA%\\Zoar Browser\\Profiles\\default",
   "policiesTemplate": "packaging/linux/distribution/policies.json",
   "autoconfigPrefTemplate": "packaging/linux/defaults/pref/autoconfig.js",
   "autoconfigCfgTemplate": "packaging/linux/zoar.cfg",
   "appUpdateEnabled": false,
-  "notes": "Cross-platform Windows NSIS/MSIX packaging configuration prepared in M6-01; full Windows build, icon generation (.ico), signing, and runtime validation are scoped to M6-02."
+  "notes": "Per-user Inno Setup package for Windows x86-64 review. Native Product Owner validation is pending."
 }
