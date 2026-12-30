@@ -4,7 +4,7 @@ Deterministic build-time visual asset generator for Zoar Setup (M6-01 Liquid Aur
 
 Generates lightweight, zero-runtime-dependency visual assets bundled inside the
 Zoar Setup graphical installer:
-  1. 16 seamlessly looping Liquid Aurora fluid frames (Dark & Light themes)
+  1. 1440 seamlessly looping Liquid Aurora fluid samples (Dark & Light themes)
      inspired by folded glossy indigo/purple/lavender fluid with restrained
      rose-pink highlights.
   2. 24 perspective-projected 3D extruded & beveled Hidden Path emblem frames
@@ -18,10 +18,13 @@ GTK4/GSK4 (PyGObject) — no numpy, PIL, OpenGL, or Blender required at runtime.
 
 from __future__ import annotations
 
+import argparse
+import io
 import math
 import pathlib
 import sys
 import xml.etree.ElementTree as ET
+import zipfile
 
 import numpy as np
 from PIL import Image
@@ -35,7 +38,9 @@ PRODUCT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOGO_SVG = PRODUCT_ROOT / "branding" / "unofficial" / "content" / "zoar-hidden-path-color.svg"
 ASSETS_DIR = PRODUCT_ROOT / "packaging" / "linux" / "setup" / "assets"
 
-AURORA_FRAMES = 16
+# Sample the continuous deformation at 60 Hz even during the slower 24 s
+# ambient loop. Bake intermediate shapes, normals and lighting before encoding.
+AURORA_FRAMES = 1440
 AURORA_W = 340
 AURORA_H = 260
 
@@ -92,7 +97,10 @@ def render_liquid_aurora_frame(frame_idx: int, total_frames: int, dark: bool) ->
     multi-stage domain-warped organic liquid folds with layered depth, directional
     glossy reflections, and restrained pink/lavender highlights.
     """
-    theta = (2.0 * math.pi * frame_idx) / float(total_frames)
+    theta = math.tau * (frame_idx % total_frames) / total_frames
+    # The first two harmonics interpolate the motion in domain space across
+    # the entire loop. Evaluate the folds and their reflections at that phase
+    # so intermediate frames actually move the surface and its highlights.
     ct = math.cos(theta)
     st = math.sin(theta)
     ct2 = math.cos(2.0 * theta)
@@ -572,23 +580,34 @@ def render_3d_logo_frame(data: dict, frame_idx: int, total_frames: int) -> Image
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--aurora-only", action="store_true", help="Keep the approved 3D logo frames")
+    args = parser.parse_args()
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    for old in ASSETS_DIR.glob("*"):
-        if old.is_file():
+
+    for theme in ("dark", "light"):
+        print(f"[assets] Generating {AURORA_FRAMES} Liquid Aurora samples for {theme}...")
+        bundle = ASSETS_DIR / f"aurora-{theme}.zip"
+        pending = bundle.with_suffix(".tmp")
+        # JPEG handles image compression. Store samples independently in a
+        # deterministic random-access archive for bounded decoding at runtime.
+        with zipfile.ZipFile(pending, "w") as frames:
+            for i in range(AURORA_FRAMES):
+                with io.BytesIO() as jpg:
+                    render_liquid_aurora_frame(i, AURORA_FRAMES, dark=theme == "dark").save(
+                        jpg, format="JPEG", quality=92, optimize=True
+                    )
+                    frames.writestr(zipfile.ZipInfo(f"{i:04d}.jpg"), jpg.getvalue())
+        pending.replace(bundle)
+        for old in ASSETS_DIR.glob(f"aurora-{theme}-*.jpg"):
             old.unlink()
 
-    print(f"[assets] Generating {AURORA_FRAMES} Dark & Light Liquid Aurora seamless frames...")
-    for i in range(AURORA_FRAMES):
-        img_d = render_liquid_aurora_frame(i, AURORA_FRAMES, dark=True)
-        img_d.save(ASSETS_DIR / f"aurora-dark-{i:02d}.jpg", format="JPEG", quality=92, optimize=True)
-        img_l = render_liquid_aurora_frame(i, AURORA_FRAMES, dark=False)
-        img_l.save(ASSETS_DIR / f"aurora-light-{i:02d}.jpg", format="JPEG", quality=92, optimize=True)
-
-    print(f"[assets] Generating {LOGO3D_FRAMES} 3D extruded Hidden Path emblem frames from official SVG...")
-    logo_data = _build_3d_logo_data(LOGO3D_SS)
-    for i in range(LOGO3D_FRAMES):
-        img_3d = render_3d_logo_frame(logo_data, i, LOGO3D_FRAMES)
-        img_3d.save(ASSETS_DIR / f"logo3d-{i:02d}.png", format="PNG", optimize=True)
+    if not args.aurora_only:
+        print(f"[assets] Generating {LOGO3D_FRAMES} 3D extruded Hidden Path emblem frames from official SVG...")
+        logo_data = _build_3d_logo_data(LOGO3D_SS)
+        for i in range(LOGO3D_FRAMES):
+            img_3d = render_3d_logo_frame(logo_data, i, LOGO3D_FRAMES)
+            img_3d.save(ASSETS_DIR / f"logo3d-{i:02d}.png", format="PNG", optimize=True)
 
     total_bytes = sum(p.stat().st_size for p in ASSETS_DIR.iterdir() if p.is_file())
     print(f"[assets] Complete! {len(list(ASSETS_DIR.iterdir()))} files, {total_bytes / 1024.0:.1f} KiB total in {ASSETS_DIR}")

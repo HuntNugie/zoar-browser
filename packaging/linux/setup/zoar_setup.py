@@ -27,6 +27,7 @@ import sys
 import threading
 import time
 import xml.etree.ElementTree as ET
+import zipfile
 from typing import Callable, Optional
 
 # Refusal guard before loading any GUI toolkit as root.
@@ -554,28 +555,28 @@ class SoftAuroraWaveWidget(Gtk.Widget):
         super().__init__()
         self._reduced_motion = reduced_motion
         self._dark = dark
-        self._active = False
         self._phase = 0.0
+        self._last_frame_us: Optional[int] = None
         self._tick_id: Optional[int] = None
         self.set_size_request(-1, 86)
         self.set_hexpand(True)
 
     def set_active(self, active: bool):
-        self._active = active
         if active and not self._reduced_motion:
             if self._tick_id is None:
-                self._tick_id = GLib.timeout_add(33, self._on_tick)
+                self._last_frame_us = None
+                self._tick_id = self.add_tick_callback(self._on_tick)
         else:
             if self._tick_id is not None:
-                GLib.source_remove(self._tick_id)
+                self.remove_tick_callback(self._tick_id)
                 self._tick_id = None
             self.queue_draw()
 
-    def _on_tick(self) -> bool:
-        if not self._active:
-            self._tick_id = None
-            return False
-        self._phase += 0.045
+    def _on_tick(self, _widget: Gtk.Widget, clock: Gdk.FrameClock) -> bool:
+        now = clock.get_frame_time()
+        if self._last_frame_us is not None:
+            self._phase += (now - self._last_frame_us) * (0.045 / 33_000)
+        self._last_frame_us = now
         self.queue_draw()
         return True
 
@@ -795,21 +796,75 @@ def find_running_zoar_pids(install_dir: Optional[pathlib.Path] = None) -> list[i
     return pids
 
 
-class LiquidAuroraBackdropWidget(Gtk.Widget):
-    """
-    Persistent full-window Liquid Aurora fluid canvas shared seamlessly across
-    the 15-second cinematic intro and all 4 Zoar Setup stages (Welcome, Options,
-    Installing, Complete).
+class AuroraFrameCache:
+    """Decode one theme ahead of playback, retaining at most 11 samples plus the poster."""
 
-    Architecture (lightweight, zero extra runtime deps):
-      - Loads pre-rendered periodic domain-warped Liquid Aurora frames from
-        assets/aurora-{dark|light}-00..15.jpg via native Gdk.Texture.new_from_file.
-      - Crossfades consecutive frames with hardware Gsk.ScalingFilter.TRILINEAR
-        and subtle organic breathing zoom + soft reflective light sheen.
-      - Smoothly adapts between cinematic vibrancy (Intro) and calm restrained
-        readability scrim (Installer stages).
-      - Honors reduced motion by displaying a calm static frame with zero timers.
-    """
+    def __init__(self, path: pathlib.Path):
+        self._archive = zipfile.ZipFile(path)
+        self.count = len(self._archive.infolist())
+        self.poster = self._decode(0)
+        self._condition = threading.Condition()
+        self._wanted: tuple[int, ...] = ()
+        self._frames: dict[int, Optional[Gdk.Texture]] = {}
+        self._closed = False
+        self._worker: Optional[threading.Thread] = None
+
+    def _decode(self, index: int) -> Optional[Gdk.Texture]:
+        try:
+            data = self._archive.read(f"{index:04d}.jpg")
+            return Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+        except (GLib.Error, OSError, KeyError, zipfile.BadZipFile):
+            return None
+
+    def prefetch(self, index: int):
+        if self._wanted and self._wanted[0] == index:
+            return
+        # Prioritize the current pair. Keep two trailing samples so the
+        # previous snapshot can still share its textures with the renderer.
+        wanted = tuple((index + offset) % self.count for offset in range(9))
+        keep = wanted + ((index - 1) % self.count, (index - 2) % self.count)
+        with self._condition:
+            self._wanted = wanted
+            self._frames = {i: self._frames[i] for i in keep if i in self._frames}
+            if 0 in wanted:
+                self._frames[0] = self.poster
+            if self._worker is None:
+                self._worker = threading.Thread(target=self._prefetch_loop, daemon=True)
+                self._worker.start()
+            self._condition.notify()
+
+    def _prefetch_loop(self):
+        while True:
+            with self._condition:
+                index = next((i for i in self._wanted if i not in self._frames), None)
+                if self._closed:
+                    return
+                if index is None:
+                    self._condition.wait()
+                    continue
+            texture = self._decode(index)
+            with self._condition:
+                if index in self._wanted:
+                    self._frames[index] = texture
+
+    def get_pair(self, index: int, scrub: bool = False):
+        following = (index + 1) % self.count
+        if scrub:
+            return self._decode(index), self._decode(following)
+        with self._condition:
+            return self._frames.get(index), self._frames.get(following)
+
+    def close(self):
+        with self._condition:
+            self._closed = True
+            self._condition.notify()
+        if self._worker is not None:
+            self._worker.join()
+        self._archive.close()
+
+
+class LiquidAuroraBackdropWidget(Gtk.Widget):
+    """One frame-clock-driven fluid surface behind the intro and all installer stages."""
 
     LOOP_SECONDS_INTRO = 11.5
     LOOP_SECONDS_AMBIENT = 24.0
@@ -818,30 +873,45 @@ class LiquidAuroraBackdropWidget(Gtk.Widget):
         super().__init__()
         self._dark = dark
         self._reduced_motion = reduced_motion
-        self._textures: list[Gdk.Texture] = []
-        prefix = "aurora-dark-" if dark else "aurora-light-"
-        if assets_dir.is_dir():
-            for p in sorted(assets_dir.glob(f"{prefix}*.jpg")):
-                try:
-                    self._textures.append(Gdk.Texture.new_from_file(Gio.File.new_for_path(str(p))))
-                except Exception:
-                    pass
-
-        self._phase = 0.0  # Continuous loop coordinate in [0, N)
+        theme = "dark" if dark else "light"
+        self._asset_path = assets_dir / f"aurora-{theme}.zip"
+        self._frames: Optional[AuroraFrameCache] = None
+        self._last_sample: tuple[Optional[Gdk.Texture], Optional[Gdk.Texture], float] = (
+            None, None, 0.0
+        )
+        self._cycles = 0.0
         self._calm = 1.0 if reduced_motion else 0.0
         self._target_calm = self._calm
         self._capture_override: Optional[float] = None
-        self._last_mono = time.monotonic()
+        self._last_frame_us: Optional[int] = None
         self._tick_id: Optional[int] = None
         self.set_hexpand(True)
         self.set_vexpand(True)
         self.set_can_target(False)
 
+    def do_root(self):
+        Gtk.Widget.do_root(self)
+        try:
+            self._frames = AuroraFrameCache(self._asset_path)
+        except (OSError, zipfile.BadZipFile):
+            pass
+        if self._frames and self._frames.poster is not None:
+            self._last_sample = (self._frames.poster, None, 0.0)
         if not self._reduced_motion:
-            self._tick_id = GLib.timeout_add(33, self._on_tick)
+            if self._frames and self._frames.count > 1:
+                self._frames.prefetch(self._sample_index(self._cycles)[0])
+            self._tick_id = self.add_tick_callback(self._on_tick)
 
-    def set_ambient_calm(self, calm: bool, instant: bool = False):
-        self._target_calm = 1.0 if calm else 0.0
+    def do_unroot(self):
+        self.stop()
+        if self._frames:
+            self._frames.close()
+            self._frames = None
+        self._last_sample = (None, None, 0.0)
+        Gtk.Widget.do_unroot(self)
+
+    def set_calm(self, calm: float, instant: bool = False):
+        self._target_calm = calm
         if instant or self._reduced_motion:
             self._calm = self._target_calm
         self.queue_draw()
@@ -856,24 +926,35 @@ class LiquidAuroraBackdropWidget(Gtk.Widget):
 
     def stop(self):
         if self._tick_id is not None:
-            GLib.source_remove(self._tick_id)
+            self.remove_tick_callback(self._tick_id)
             self._tick_id = None
+        self._last_frame_us = None
 
-    def _on_tick(self) -> bool:
-        now = time.monotonic()
-        dt = min(0.1, max(0.0, now - self._last_mono))
-        self._last_mono = now
+    def _sample_index(self, cycles: float) -> tuple[int, float]:
+        position = (cycles % 1.0) * self._frames.count
+        index = int(position)
+        return index % self._frames.count, position - index
+
+    def _on_tick(self, _widget: Gtk.Widget, clock: Gdk.FrameClock) -> bool:
+        now = clock.get_frame_time()
+        dt = 0.0 if self._last_frame_us is None else (now - self._last_frame_us) / 1_000_000
+        self._last_frame_us = now
         if self._capture_override is None:
-            # Smoothly ease calm veil between Intro (0.0) and installer stages (1.0)
-            if abs(self._target_calm - self._calm) > 0.002:
-                step = dt / 0.65
-                if self._target_calm > self._calm:
-                    self._calm = min(self._target_calm, self._calm + step)
-                else:
-                    self._calm = max(self._target_calm, self._calm - step)
-            n = max(1, len(self._textures))
-            loop_s = _lerp(self.LOOP_SECONDS_INTRO, self.LOOP_SECONDS_AMBIENT, self._calm)
-            self._phase = (self._phase + (dt / loop_s) * n) % n
+            # Integrate changing speed over real elapsed time, including a
+            # missed refresh. Stage changes only adjust the rate and scrim.
+            old_period = _lerp(self.LOOP_SECONDS_INTRO, self.LOOP_SECONDS_AMBIENT, self._calm)
+            delta_calm = self._target_calm - self._calm
+            ramp_time = min(dt, abs(delta_calm) * 0.65)
+            self._calm += math.copysign(ramp_time / 0.65, delta_calm)
+            period = _lerp(self.LOOP_SECONDS_INTRO, self.LOOP_SECONDS_AMBIENT, self._calm)
+            delta_period = period - old_period
+            if abs(delta_period) > 1e-8:
+                self._cycles += ramp_time * math.log1p(delta_period / old_period) / delta_period
+            else:
+                self._cycles += ramp_time / old_period
+            self._cycles += (dt - ramp_time) / period
+            if self._frames and self._frames.count > 1:
+                self._frames.prefetch(self._sample_index(self._cycles)[0])
             self.queue_draw()
         return True
 
@@ -884,24 +965,21 @@ class LiquidAuroraBackdropWidget(Gtk.Widget):
             return
 
         bounds = Graphene.Rect().init(0.0, 0.0, width, height)
-        n = len(self._textures)
-        if self._capture_override is not None:
-            t_sec = self._capture_override
-            phase = ((t_sec / self.LOOP_SECONDS_INTRO) * max(1, n)) % max(1, n)
-        elif self._reduced_motion:
-            t_sec = 0.0
-            phase = 0.0
-        else:
-            t_sec = (self._phase / max(1, n)) * self.LOOP_SECONDS_INTRO
-            phase = self._phase
+        cycles = self._cycles
+        if self._capture_override is not None and not self._reduced_motion:
+            cycles = self._capture_override / self.LOOP_SECONDS_INTRO
+        # Only wrap the sample index. Keep the independent drift and sheen
+        # continuous across the last-to-first texture boundary.
+        t_sec = cycles * self.LOOP_SECONDS_INTRO
+        texture, following, blend = self._last_sample
+        if self._frames and self._frames.count > 1 and not self._reduced_motion:
+            index, fraction = self._sample_index(cycles)
+            current, next_texture = self._frames.get_pair(index, self._capture_override is not None)
+            if current is not None and next_texture is not None:
+                texture, following, blend = current, next_texture, fraction
+                self._last_sample = (texture, following, blend)
 
-        if n >= 2:
-            idx0 = int(math.floor(phase)) % n
-            idx1 = (idx0 + 1) % n
-            frac = phase - math.floor(phase)
-            # Smooth cubic crossfade between seamless periodic fluid frames
-            blend = frac * frac * (3.0 - 2.0 * frac)
-
+        if texture is not None:
             # Subtle organic breathing zoom & micro-drift (zero edge clipping)
             zoom = 1.05 + 0.025 * math.sin(t_sec * 0.42) * (1.0 - 0.55 * self._calm)
             dx = math.sin(t_sec * 0.31) * 10.0 * (1.0 - 0.6 * self._calm)
@@ -915,20 +993,16 @@ class LiquidAuroraBackdropWidget(Gtk.Widget):
                 rh,
             )
             snapshot.push_clip(bounds)
-            snapshot.append_scaled_texture(
-                self._textures[idx0], Gsk.ScalingFilter.TRILINEAR, tex_rect
-            )
-            if blend > 0.004:
+            # Only interpolate the fractional refresh offset between dense,
+            # motion-coherent samples. Linear weights keep velocity at joins.
+            if following is not None and blend >= 255 / 256:
+                texture, blend = following, 0.0
+            snapshot.append_scaled_texture(texture, Gsk.ScalingFilter.LINEAR, tex_rect)
+            if following is not None and blend > 1 / 256:
                 snapshot.push_opacity(blend)
-                snapshot.append_scaled_texture(
-                    self._textures[idx1], Gsk.ScalingFilter.TRILINEAR, tex_rect
-                )
+                snapshot.append_scaled_texture(following, Gsk.ScalingFilter.LINEAR, tex_rect)
                 snapshot.pop()
             snapshot.pop()
-        elif n == 1:
-            snapshot.append_scaled_texture(
-                self._textures[0], Gsk.ScalingFilter.TRILINEAR, bounds
-            )
         else:
             # Graceful fallback if assets directory is unavailable
             top_pt = Graphene.Point().init(0.0, 0.0)
@@ -1024,7 +1098,7 @@ class BrandIntroWidget(Gtk.Widget):
                     pass
 
         self._elapsed = 0.0
-        self._start_mono: Optional[float] = None
+        self._start_frame_us: Optional[int] = None
         self._tick_id: Optional[int] = None
         self._finished = False
         self.set_hexpand(True)
@@ -1039,10 +1113,10 @@ class BrandIntroWidget(Gtk.Widget):
         self.stop()
         self._finished = False
         self._elapsed = 0.0
-        self._start_mono = time.monotonic()
+        self._start_frame_us = None
         if self._on_progress:
             self._on_progress(0.0)
-        self._tick_id = GLib.timeout_add(16, self._on_tick)
+        self._tick_id = self.add_tick_callback(self._on_tick)
         self.queue_draw()
 
     def set_time_for_capture(self, seconds: float):
@@ -1055,7 +1129,7 @@ class BrandIntroWidget(Gtk.Widget):
 
     def stop(self):
         if self._tick_id is not None:
-            GLib.source_remove(self._tick_id)
+            self.remove_tick_callback(self._tick_id)
             self._tick_id = None
 
     def finish_now(self):
@@ -1065,11 +1139,11 @@ class BrandIntroWidget(Gtk.Widget):
         self.stop()
         self._on_finished()
 
-    def _on_tick(self) -> bool:
-        if self._start_mono is None or self._finished:
-            self._tick_id = None
-            return False
-        self._elapsed = time.monotonic() - self._start_mono
+    def _on_tick(self, _widget: Gtk.Widget, clock: Gdk.FrameClock) -> bool:
+        now = clock.get_frame_time()
+        if self._start_frame_us is None:
+            self._start_frame_us = now
+        self._elapsed = min(self.DURATION_S, (now - self._start_frame_us) / 1_000_000)
         if self._on_progress:
             self._on_progress(self._elapsed)
         self.queue_draw()
@@ -1399,8 +1473,8 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
         handoff_calm = _smootherstep((t - 13.85) / 1.15)
         if self._backdrop._capture_override is not None:
             self._backdrop.set_capture_time(t, calm=handoff_calm)
-        elif handoff_calm > 0.01:
-            self._backdrop._calm = max(self._backdrop._calm, handoff_calm)
+        elif handoff_calm > 0.0:
+            self._backdrop.set_calm(handoff_calm, instant=True)
 
     def _on_key_pressed(self, _ctrl, keyval, _keycode, _state) -> bool:
         if self._stack.get_visible_child_name() == "intro" and keyval in (
@@ -1417,7 +1491,7 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
         if name == "intro":
             self._dots_box.set_opacity(0.0)
             self._aurora.set_active(False)
-            self._backdrop.set_ambient_calm(False, instant=True)
+            self._backdrop.set_calm(0.0, instant=True)
             self._stack.set_transition_duration(0)
             self._stack.set_visible_child_name("intro")
             self._intro.start()
@@ -1426,7 +1500,7 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
         was_intro = self._stack.get_visible_child_name() == "intro"
         self._intro.stop()
         self._dots_box.set_opacity(1.0)
-        self._backdrop.set_ambient_calm(True, instant=not was_intro)
+        self._backdrop.set_calm(1.0, instant=not was_intro)
         self._stack.set_transition_duration(
             0 if self._reduced_motion else (420 if was_intro else 180)
         )
