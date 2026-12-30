@@ -24,7 +24,8 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Optional
+import xml.etree.ElementTree as ET
+from typing import Callable, Optional
 
 # Refusal guard before loading any GUI toolkit as root.
 if os.geteuid() == 0:
@@ -42,8 +43,9 @@ gi.require_version("Gsk", "4.0")
 gi.require_version("Gio", "2.0")
 gi.require_version("GLib", "2.0")
 gi.require_version("Graphene", "1.0")
+gi.require_version("GdkPixbuf", "2.0")
 
-from gi.repository import Gdk, Gio, GLib, Graphene, Gsk, Gtk
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Graphene, Gsk, Gtk
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -588,6 +590,303 @@ class SoftAuroraWaveWidget(Gtk.Widget):
         snapshot.pop()
 
 
+def _clamp01(v: float) -> float:
+    return 0.0 if v < 0.0 else (1.0 if v > 1.0 else v)
+
+
+def _smoothstep(v: float) -> float:
+    t = _clamp01(v)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _svg_bytes_to_texture(svg_bytes: bytes, size_px: int) -> Optional[Gdk.Texture]:
+    try:
+        loader = GdkPixbuf.PixbufLoader.new_with_type("svg")
+        loader.set_size(size_px, size_px)
+        loader.write(svg_bytes)
+        loader.close()
+        pb = loader.get_pixbuf()
+        if pb is None:
+            return None
+        fmt = Gdk.MemoryFormat.R8G8B8A8 if pb.get_has_alpha() else Gdk.MemoryFormat.R8G8B8
+        return Gdk.MemoryTexture.new(
+            pb.get_width(),
+            pb.get_height(),
+            fmt,
+            GLib.Bytes.new(pb.get_pixels()),
+            pb.get_rowstride(),
+        )
+    except Exception:
+        return None
+
+
+def _load_hidden_path_textures(
+    svg_path: pathlib.Path, size_px: int = 256
+) -> tuple[Optional[Gdk.Texture], Optional[Gdk.Texture], Optional[Gdk.Texture]]:
+    """
+    Loads the exact official zoar-hidden-path-color.svg without modifying its geometry:
+      - part 1: untouched Deep Purple (#403858) <path>
+      - part 2: untouched Lavender (#A99CD0) <path>
+      - full: complete untouched official SVG
+    """
+    raw = svg_path.read_bytes()
+    full_tex = _svg_bytes_to_texture(raw, size_px)
+    left_tex = None
+    right_tex = None
+    try:
+        ns = "http://www.w3.org/2000/svg"
+        ET.register_namespace("", ns)
+        root = ET.fromstring(raw)
+        view_box = root.attrib.get("viewBox", "0 0 360 360")
+        paths = [el for el in root if el.tag.endswith("path")]
+        if len(paths) >= 2:
+            def wrap_single(path_el: ET.Element) -> bytes:
+                doc = ET.Element(
+                    f"{{{ns}}}svg",
+                    {"width": "360", "height": "360", "viewBox": view_box},
+                )
+                doc.append(ET.fromstring(ET.tostring(path_el)))
+                return ET.tostring(doc, encoding="utf-8")
+
+            left_tex = _svg_bytes_to_texture(wrap_single(paths[0]), size_px)
+            right_tex = _svg_bytes_to_texture(wrap_single(paths[1]), size_px)
+    except Exception:
+        pass
+    return left_tex or full_tex, right_tex or full_tex, full_tex
+
+
+class BrandIntroWidget(Gtk.Widget):
+    """
+    Minimalist 2.2s cinematic brand reveal rendered purely with native GTK4/GSK4:
+      - 0.0–0.6s: Calm theme-matched backdrop with flowing lavender light.
+      - 0.6–1.4s: Progressive reveal of both untouched parts of the official Hidden Path SVG
+                  (#403858 Deep Purple + #A99CD0 Lavender).
+      - 1.4–2.2s: Complete colored logo with subtle radial lavender glow, then smooth
+                  crossfade into the Welcome to Zoar screen.
+    """
+
+    DURATION_S = 2.2
+
+    def __init__(
+        self,
+        svg_path: pathlib.Path,
+        dark: bool,
+        on_finished: Callable[[], None],
+    ):
+        super().__init__()
+        self._dark = dark
+        self._on_finished = on_finished
+        self._left_tex, self._right_tex, self._full_tex = _load_hidden_path_textures(svg_path, 256)
+        self._elapsed = 0.0
+        self._start_mono: Optional[float] = None
+        self._tick_id: Optional[int] = None
+        self._finished = False
+        self.set_hexpand(True)
+        self.set_vexpand(True)
+
+        # Allow instant skip via click without forcing users to wait
+        click = Gtk.GestureClick.new()
+        click.connect("released", lambda *_: self.finish_now())
+        self.add_controller(click)
+
+    def start(self):
+        self.stop()
+        self._finished = False
+        self._elapsed = 0.0
+        self._start_mono = time.monotonic()
+        self._tick_id = GLib.timeout_add(16, self._on_tick)
+        self.queue_draw()
+
+    def set_time_for_capture(self, seconds: float):
+        """Deterministic scrubber for live GTK4 QA captures & frame recording."""
+        self.stop()
+        self._elapsed = max(0.0, min(self.DURATION_S, seconds))
+        self.queue_draw()
+
+    def stop(self):
+        if self._tick_id is not None:
+            GLib.source_remove(self._tick_id)
+            self._tick_id = None
+
+    def finish_now(self):
+        if self._finished:
+            return
+        self._finished = True
+        self.stop()
+        self._on_finished()
+
+    def _on_tick(self) -> bool:
+        if self._start_mono is None or self._finished:
+            self._tick_id = None
+            return False
+        self._elapsed = time.monotonic() - self._start_mono
+        self.queue_draw()
+        if self._elapsed >= self.DURATION_S:
+            self._tick_id = None
+            self.finish_now()
+            return False
+        return True
+
+    def do_snapshot(self, snapshot: Gtk.Snapshot):
+        width = float(self.get_width())
+        height = float(self.get_height())
+        if width <= 2.0 or height <= 2.0:
+            return
+
+        t = self._elapsed
+        bounds = Graphene.Rect().init(0.0, 0.0, width, height)
+        cx = width * 0.5
+        cy = height * 0.44
+
+        # Base backdrop matching Zoar Setup window palette
+        if self._dark:
+            snapshot.append_color(_rgba(0.078, 0.067, 0.114, 1.0), bounds)  # #14111D
+        else:
+            snapshot.append_color(_rgba(0.980, 0.976, 0.996, 1.0), bounds)  # #FAF9FE
+
+        # ------------------------------------------------------------------
+        # 0.0–0.6s (and softly tapering through 1.4s): Flowing lavender light
+        # ------------------------------------------------------------------
+        light_in = _smoothstep(t / 0.25)
+        light_out = 1.0 - _smoothstep((t - 0.85) / 0.65)
+        light_alpha = light_in * max(0.0, light_out)
+
+        if light_alpha > 0.005:
+            sweep_u = _smoothstep(min(1.0, t / 0.72))
+            glow_x = width * (0.12 + 0.38 * sweep_u)
+            glow_center = Graphene.Point().init(glow_x, cy)
+            glow_stops = [
+                _color_stop(0.0, 0.788, 0.663, 1.000, (0.34 if self._dark else 0.30) * light_alpha),
+                _color_stop(0.45, 0.663, 0.612, 0.816, (0.16 if self._dark else 0.14) * light_alpha),
+                _color_stop(1.0, 0.663, 0.612, 0.816, 0.0),
+            ]
+            snapshot.append_radial_gradient(
+                bounds, glow_center, width * 0.48, height * 0.30, 0.0, 1.0, glow_stops
+            )
+
+            # Two calm organic lavender light ribbons gliding across the center
+            phase = t * 2.4
+            ribbon_specs = [
+                (16.0, 1.25, 0.0, (0.698, 0.541, 0.910, (0.48 if self._dark else 0.42) * light_alpha), 2.2),
+                (11.0, 1.75, 1.9, (0.894, 0.827, 1.000, (0.40 if self._dark else 0.34) * light_alpha), 1.5),
+            ]
+            steps = 56
+            for amp, freq, offset, col, stroke_w in ribbon_specs:
+                builder = Gsk.PathBuilder.new()
+                x_span = width * (0.18 + 0.82 * _smoothstep(t / 0.58))
+                x_start = (width - x_span) * 0.5
+                for i in range(steps + 1):
+                    u = i / steps
+                    x = x_start + u * x_span
+                    env = math.sin(u * math.pi)
+                    y = (
+                        cy
+                        + env
+                        * amp
+                        * (
+                            0.65 * math.sin(u * math.pi * 2.0 * freq - phase + offset)
+                            + 0.35 * math.cos(u * math.pi * 3.1 * freq + phase * 0.6 + offset)
+                        )
+                    )
+                    if i == 0:
+                        builder.move_to(x, y)
+                    else:
+                        builder.line_to(x, y)
+                path = builder.to_path()
+                snapshot.append_stroke(path, Gsk.Stroke.new(stroke_w), _rgba(*col))
+
+        # ------------------------------------------------------------------
+        # 0.6–2.2s: Hidden Path logo geometry reveal & subtle ambient halo
+        # ------------------------------------------------------------------
+        if t >= 0.55 and self._full_tex is not None:
+            logo_box_size = 96.0
+            inner_logo = 72.0 if self._dark else 88.0
+
+            # Subtle lavender halo growing gently in Phase 2 -> peaking in Phase 3 (1.4–2.2s)
+            halo_in = _smoothstep((t - 1.15) / 0.55)
+            halo_breathe = 1.0 + 0.06 * math.sin(max(0.0, t - 1.4) * 3.4)
+            if halo_in > 0.005:
+                halo_center = Graphene.Point().init(cx, cy)
+                halo_stops = [
+                    _color_stop(0.0, 0.788, 0.663, 1.000, (0.32 if self._dark else 0.26) * halo_in),
+                    _color_stop(0.45, 0.663, 0.612, 0.816, (0.14 if self._dark else 0.12) * halo_in),
+                    _color_stop(1.0, 0.663, 0.612, 0.816, 0.0),
+                ]
+                snapshot.append_radial_gradient(
+                    bounds,
+                    halo_center,
+                    125.0 * halo_breathe,
+                    115.0 * halo_breathe,
+                    0.0,
+                    1.0,
+                    halo_stops,
+                )
+
+            # In dark mode, gently fade in the frosted rounded plate matching Welcome's emblem
+            # so the Deep Purple (#403858) half stays high-contrast throughout the reveal.
+            plate_alpha = _smoothstep((t - 0.58) / 0.45)
+            if self._dark and plate_alpha > 0.005:
+                plate_rect = Graphene.Rect().init(
+                    cx - logo_box_size * 0.5,
+                    cy - logo_box_size * 0.5,
+                    logo_box_size,
+                    logo_box_size,
+                )
+                plate_rr = Gsk.RoundedRect()
+                plate_rr.init_from_rect(plate_rect, 22.0)
+                snapshot.push_rounded_clip(plate_rr)
+                snapshot.append_color(
+                    _rgba(0.965, 0.953, 1.000, 0.96 * plate_alpha),
+                    plate_rect,
+                )
+                snapshot.pop()
+
+            logo_x = cx - inner_logo * 0.5
+            logo_y = cy - inner_logo * 0.5
+
+            if t < 1.42 and self._left_tex is not None and self._right_tex is not None:
+                # Phase 2 (0.6–1.4s): Progressive reveal of BOTH official Hidden Path halves
+                p_left = _smoothstep((t - 0.60) / 0.52)
+                if p_left > 0.005:
+                    dy_l = (1.0 - p_left) * 8.0
+                    clip_h = inner_logo * (0.15 + 0.85 * p_left)
+                    clip_l = Graphene.Rect().init(
+                        logo_x,
+                        logo_y + (inner_logo - clip_h) + dy_l,
+                        inner_logo,
+                        clip_h + 2.0,
+                    )
+                    rect_l = Graphene.Rect().init(logo_x, logo_y + dy_l, inner_logo, inner_logo)
+                    snapshot.push_opacity(p_left)
+                    snapshot.push_clip(clip_l)
+                    snapshot.append_texture(self._left_tex, rect_l)
+                    snapshot.pop()
+                    snapshot.pop()
+
+                p_right = _smoothstep((t - 0.84) / 0.54)
+                if p_right > 0.005:
+                    dy_r = (1.0 - p_right) * 8.0
+                    clip_h_r = inner_logo * (0.15 + 0.85 * p_right)
+                    clip_r = Graphene.Rect().init(
+                        logo_x,
+                        logo_y + (inner_logo - clip_h_r) + dy_r,
+                        inner_logo,
+                        clip_h_r + 2.0,
+                    )
+                    rect_r = Graphene.Rect().init(logo_x, logo_y + dy_r, inner_logo, inner_logo)
+                    snapshot.push_opacity(p_right)
+                    snapshot.push_clip(clip_r)
+                    snapshot.append_texture(self._right_tex, rect_r)
+                    snapshot.pop()
+                    snapshot.pop()
+            else:
+                # Phase 3 (1.4–2.2s): Complete official colored logo at 100% fidelity
+                complete_scale = 1.0 + 0.015 * math.sin(_clamp01((t - 1.4) / 0.6) * math.pi)
+                sz = inner_logo * complete_scale
+                rect_full = Graphene.Rect().init(cx - sz * 0.5, cy - sz * 0.5, sz, sz)
+                snapshot.append_texture(self._full_tex, rect_full)
+
+
 class ZoarSetupWindow(Gtk.ApplicationWindow):
     def __init__(
         self,
@@ -644,24 +943,64 @@ class ZoarSetupWindow(Gtk.ApplicationWindow):
         header.set_title_widget(self._dots_box)
         self.set_titlebar(header)
 
-        # Stack holding the 4 stages
+        # Stack holding the cinematic intro + 4 installer stages
         self._stack = Gtk.Stack()
         self._stack.set_transition_type(
             Gtk.StackTransitionType.NONE
             if self._reduced_motion
             else Gtk.StackTransitionType.CROSSFADE
         )
-        self._stack.set_transition_duration(0 if self._reduced_motion else 180)
+        self._stack.set_transition_duration(0 if self._reduced_motion else 220)
         self.set_child(self._stack)
+
+        self._intro = BrandIntroWidget(
+            self._logo_svg,
+            dark=self._dark,
+            on_finished=lambda: self.show_stage("welcome"),
+        )
+        self._stack.add_named(self._intro, "intro")
+
+        # Keyboard skip during cinematic intro (Space / Return / Escape)
+        key_ctrl = Gtk.EventControllerKey.new()
+        key_ctrl.connect("key-pressed", self._on_key_pressed)
+        self.add_controller(key_ctrl)
 
         self._build_welcome_page()
         self._build_options_page()
         self._build_installing_page()
         self._build_complete_page()
 
-        self.show_stage("welcome")
+        if self._reduced_motion:
+            self.show_stage("welcome")
+        else:
+            self.show_stage("intro")
+
+    def _on_key_pressed(self, _ctrl, keyval, _keycode, _state) -> bool:
+        if self._stack.get_visible_child_name() == "intro" and keyval in (
+            Gdk.KEY_space,
+            Gdk.KEY_Return,
+            Gdk.KEY_KP_Enter,
+            Gdk.KEY_Escape,
+        ):
+            self._intro.finish_now()
+            return True
+        return False
 
     def show_stage(self, name: str):
+        if name == "intro":
+            self._dots_box.set_opacity(0.0)
+            self._aurora.set_active(False)
+            self._stack.set_transition_duration(0)
+            self._stack.set_visible_child_name("intro")
+            self._intro.start()
+            return
+
+        was_intro = self._stack.get_visible_child_name() == "intro"
+        self._intro.stop()
+        self._dots_box.set_opacity(1.0)
+        self._stack.set_transition_duration(
+            0 if self._reduced_motion else (320 if was_intro else 180)
+        )
         order = ["welcome", "options", "installing", "complete"]
         idx = order.index(name)
         for i, dot in enumerate(self._dots):
@@ -1263,15 +1602,60 @@ class ZoarSetupApp(Gtk.Application):
             out_dir = pathlib.Path(self._args.capture_stages_dir)
             out_dir.mkdir(parents=True, exist_ok=True)
             self._schedule_stage_captures(out_dir)
+        elif self._args.record_intro_dir:
+            out_dir = pathlib.Path(self._args.record_intro_dir)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            self._schedule_intro_recording(out_dir)
+
+    def _schedule_intro_recording(self, out_dir: pathlib.Path):
+        """Capture deterministic 30fps live GTK4/GSK4 frames of the 2.2s intro -> Welcome."""
+        win = self._win
+        fps = 30
+        intro_frames = int(round(BrandIntroWidget.DURATION_S * fps))  # 66 frames
+        welcome_frames = 24  # 0.8s hold on Welcome after transition
+        total = intro_frames + welcome_frames
+        win.show_stage("intro")
+        win._intro.stop()
+
+        def capture_frame(idx: int):
+            if idx >= total:
+                GLib.timeout_add(120, lambda: (win.close(), False)[1])
+                return False
+            if idx < intro_frames:
+                win._intro.set_time_for_capture(idx / float(fps))
+            elif idx == intro_frames:
+                win.show_stage("welcome")
+            GLib.timeout_add(
+                45,
+                lambda i=idx: (
+                    win.snapshot_to_png(out_dir / f"frame-{i:04d}.png"),
+                    capture_frame(i + 1),
+                    False,
+                )[2],
+            )
+            return False
+
+        GLib.timeout_add(350, lambda: capture_frame(0))
 
     def _schedule_stage_captures(self, out_dir: pathlib.Path):
-        """Render and capture live GTK4 Wayland snapshots of all 4 Zoar Setup stages."""
+        """Render and capture live GTK4 Wayland snapshots of the cinematic intro + 4 Zoar Setup stages."""
         win = self._win
         steps = [
-            (450, lambda: win.show_stage("welcome"), "01-setup-welcome.png"),
-            (950, lambda: win.show_stage("options"), "02-setup-options.png"),
             (
-                1450,
+                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(0.32)),
+                "00a-intro-0300ms-light.png",
+            ),
+            (
+                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(1.05)),
+                "00b-intro-1050ms-reveal.png",
+            ),
+            (
+                lambda: (win.show_stage("intro"), win._intro.set_time_for_capture(1.80)),
+                "00c-intro-1800ms-complete.png",
+            ),
+            (lambda: win.show_stage("welcome"), "01-setup-welcome.png"),
+            (lambda: win.show_stage("options"), "02-setup-options.png"),
+            (
                 lambda: (
                     win.show_stage("installing"),
                     win._update_progress_ui(
@@ -1283,7 +1667,6 @@ class ZoarSetupApp(Gtk.Application):
                 "03-setup-installing-aurora.png",
             ),
             (
-                2050,
                 lambda: (
                     win._complete_summary.set_text(
                         f"Zoar Browser {win._version} was installed to {win._initial_install_dir}.\n"
@@ -1300,10 +1683,10 @@ class ZoarSetupApp(Gtk.Application):
             if idx >= len(steps):
                 GLib.timeout_add(250, lambda: (win.close(), False)[1])
                 return False
-            _, prep, fname = steps[idx]
+            prep, fname = steps[idx]
             prep()
             GLib.timeout_add(
-                350,
+                360,
                 lambda f=fname, nxt=idx + 1: (
                     win.snapshot_to_png(out_dir / f),
                     run_step(nxt),
@@ -1327,6 +1710,7 @@ def main() -> int:
     parser.add_argument("--user-bin", default="", help="User bin directory override")
     parser.add_argument("--desktop-dir", default="", help="Desktop directory override")
     parser.add_argument("--capture-stages-dir", default="", help="Capture live GTK4 stage PNGs and exit")
+    parser.add_argument("--record-intro-dir", default="", help="Capture 30fps live GTK4 intro animation frames and exit")
     args = parser.parse_args()
 
     app = ZoarSetupApp(args)
