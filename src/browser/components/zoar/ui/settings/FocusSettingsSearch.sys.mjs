@@ -275,7 +275,7 @@ export const FOCUS_SETTINGS_ITEMS = Object.freeze([
     titleId: "zoar-mcp-bridge-pair-label",
     descId: "zoar-mcp-bridge-pair-desc",
     fallbackTitle: "Agent pairing",
-    fallbackDesc: "Opens a 60-second single-use pairing window in this window only.",
+    fallbackDesc: "Wait for one local client and approve it in this window.",
     keywords: "ai agents pair connect authorization permission metadata scope",
   }),
   Object.freeze({

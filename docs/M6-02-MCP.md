@@ -2,7 +2,7 @@
 
 ## Simplified Connection Flow (`Connect → Approve → Connected`)
 
-Zoar Browser keeps the MCP bridge **disabled by default** at startup and limits V1 to the five P0 read-only metadata tools (`zoar_status`, `workspace_list`, `folder_list`, `tab_list`, `tab_get`).
+Zoar Browser keeps the MCP bridge **off by default**. A client can discover all 16 tools after setup. The scopes you approve determine which tools it can use.
 
 ### One-Time Client Setup (No Manual JSON Editing or Ticket Copying)
 
@@ -18,13 +18,14 @@ Zoar Browser keeps the MCP bridge **disabled by default** at startup and limits 
 
 ### Connecting & Reconnecting Without Sidecar Restarts
 
-1. Click **Connect** in **Settings → AI & Agents** (enables the local session bridge if off and opens a bounded 60-second single-use pairing window bound to that window, managing the single-use `pairing-challenge.json` internally).
-2. Trigger a tool call in your MCP client (e.g. `zoar_status` or `workspace_list`).
+1. In **Settings → AI & Agents**, click **Connect**. Keep that settings page open while Zoar waits for the client. **Cancel** ends the wait.
+2. In the client, ask it to **check Zoar Browser’s connection status**. This calls `zoar_status` and opens an approval dialog in Zoar.
 3. Approve the request in Zoar's unified trusted-chrome dialog:
    - **Connect & Allow:** Connects the agent and grants only the selected short-lived read-only workspace/folder/tab metadata scopes in one step.
    - **Connect only:** Connects with zero metadata access (can be granted or revoked later per agent).
    - **Cancel** (default focus, Escape, outside click): Fails closed immediately.
-4. After disconnect, revocation, Emergency Stop, or browser restart, an already-running MCP sidecar fails closed with **zero silent background retries** and can pair again cleanly the next time you click **Connect** — no client config edits and no sidecar restarts required.
+4. If the client reports that approval is pending, finish approving in Zoar and ask it to check the connection again. The same running client continues the connection.
+5. After disconnect, revocation, Emergency Stop, or browser restart, an already-running MCP sidecar fails closed with **zero silent background retries** and can pair again cleanly the next time you click **Connect** — no client config edits and no sidecar restarts required.
 
 ## Local-First, Remote-Ready Architecture
 
@@ -48,10 +49,10 @@ Remote/public Streamable HTTP is **intentionally disabled in V1** (zero HTTP soc
 Run the live packaged Linux G5 + simplified-connection suite against the extracted portable package:
 
 ```bash
-xvfb-run -a python3 tests/mcp_production_linux.py /path/to/zoar-browser/zoar-browser /path/to/test-logs
+xvfb-run -a python3 tests/mcp_production_linux.py /path/to/zoar-browser/zoar-browser /path/to/test-logs --unhurried
 ```
 
-It verifies non-destructive Antigravity auto-configuration, zero secrets in JSON, untrusted click rejection, unified `Connect → Approve → Connected`, invalid ticket rejection, multi-agent scope isolation, repeated pairing on an already-running external sidecar without restart, Private Browsing gating, Emergency Stop, and zero credential/ticket leakage in diagnostics.
+This automated suite uses external test clients. With `--unhurried`, it waits more than a minute both before the first tool call and before approval. It also verifies missing and different client runtime environment values, non-destructive Antigravity configuration generation, zero secrets in JSON, untrusted click rejection, unified `Connect → Approve → Connected`, invalid ticket rejection, multi-agent scope isolation, repeated pairing on an already-running external sidecar without restart, Private Browsing gating, Emergency Stop, and zero credential/ticket leakage in diagnostics.
 
 ## Windows Native Named-Pipe Implementation & Feature Gate
 

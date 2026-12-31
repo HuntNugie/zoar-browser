@@ -13,6 +13,7 @@
  * - NEVER silently falls back to mock fixture data on failure.
  */
 
+import { setTimeout as delay } from "node:timers/promises";
 import { ZoarMcpError } from "../errors/codes.js";
 import {
   loadInternalPairingChallenge,
@@ -103,6 +104,8 @@ function descriptorKey(desc: IpcEndpointDescriptor): string {
   return `win32:${desc.instanceId}:${desc.pipeName}:${desc.pipePid}:${desc.pipeCreatedHigh}:${desc.pipeCreatedLow}`;
 }
 
+const INLINE_PAIRING_WAIT_MS = 2_500;
+
 export class IpcZoarGateway implements ZoarGateway {
   readonly #options: IpcGatewayOptions;
   readonly #clientLabel: string;
@@ -113,6 +116,7 @@ export class IpcZoarGateway implements ZoarGateway {
   #clientDescriptorKey: string | null = null;
   #attemptedAutoPairForInstance = new Set<string>();
   #consumedChallengeIds = new Set<string>();
+  #pendingPairing: { client: ZoarIpcClient; result: Promise<boolean> } | null = null;
   #closed = false;
 
   constructor(options: IpcGatewayOptions) {
@@ -191,6 +195,32 @@ export class IpcZoarGateway implements ZoarGateway {
     return challenge;
   }
 
+  async #waitForPairing(result: Promise<boolean>, signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted) {
+      throw new ZoarMcpError("CANCELLED", "Tool request cancelled.", true);
+    }
+    const wait = new AbortController();
+    const cancelWait = () => wait.abort();
+    signal.addEventListener("abort", cancelWait, { once: true });
+    try {
+      return await Promise.race([
+        result,
+        delay(INLINE_PAIRING_WAIT_MS, undefined, { signal: wait.signal }).then(
+          () => {
+            throw new ZoarMcpError(
+              "APPROVAL_REQUIRED",
+              "Connection is waiting for approval in Zoar. Approve it there, then check Zoar connection status.",
+              true
+            );
+          }
+        ),
+      ]);
+    } finally {
+      signal.removeEventListener("abort", cancelWait);
+      wait.abort();
+    }
+  }
+
   async #tryAutoPairIfAllowed(
     client: ZoarIpcClient,
     signal: AbortSignal,
@@ -198,6 +228,9 @@ export class IpcZoarGateway implements ZoarGateway {
   ): Promise<boolean> {
     if (!this.#autoPairOnce || client.isPaired) {
       return false;
+    }
+    if (this.#pendingPairing?.client === client) {
+      return this.#waitForPairing(this.#pendingPairing.result, signal);
     }
 
     // 1. Explicit pairingTicket always takes precedence over internal challenge
@@ -228,13 +261,22 @@ export class IpcZoarGateway implements ZoarGateway {
           this.#consumedChallengeIds.delete(oldest);
         }
       }
-      await client.pair({
+      // Keep one local pairing request alive independently of the external
+      // tool deadline. Closing the sidecar, bridge, or dialog still settles it.
+      const result = client.pair({
         clientLabel: this.#clientLabel,
         clientVersion: this.#clientVersion,
         pairingTicket: challenge.pairingTicket,
-        signal,
-      });
-      return true;
+        signal: new AbortController().signal,
+      }).then(() => true);
+      this.#pendingPairing = { client, result };
+      const clear = () => {
+        if (this.#pendingPairing?.result === result) {
+          this.#pendingPairing = null;
+        }
+      };
+      void result.then(clear, clear);
+      return this.#waitForPairing(result, signal);
     }
 
     // 3. Legacy isolated-test-profile single attempt per instance.

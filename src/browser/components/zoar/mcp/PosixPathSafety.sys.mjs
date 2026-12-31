@@ -10,8 +10,8 @@
  * - Uses Linux x86-64 glibc lstat(2) + getuid(2) via ctypes.sys.mjs so symlinks
  *   are NEVER followed and owner UID + restrictive mode bits are verified.
  * - Never auto-chmods or auto-chowns pre-existing foreign files/directories.
- * - Confines managed runtime socket paths strictly inside verified $XDG_RUNTIME_DIR
- *   or sticky /tmp under a managed `zm-*` leaf directory containing `ipc.sock`.
+ * - Confines managed sockets to verified per-user runtime directories or sticky
+ *   /tmp, inside a private `zm-*` leaf directory containing `ipc.sock`.
  * - Residual limitation documented explicitly: user-space lstat + open/unlink
  *   always retains a narrow POSIX TOCTOU window against a malicious same-UID process.
  */
@@ -414,41 +414,44 @@ export function verifyNoSymlinkAncestors(leafPath, stopAtDir = "/") {
 /**
  * Returns verified candidate runtime roots where Zoar may allocate a private
  * 0o700 `zm-*` socket directory:
- *  1) $XDG_RUNTIME_DIR (must be real dir, non-symlink, owned by current UID, mode & 0o077 === 0)
- *  2) /tmp (must be real dir, non-symlink, sticky bit set or owned by current UID)
+ * New sockets use only roots derived independently of the launch environment.
+ * The optional XDG root permits validation and cleanup of older sockets.
  */
-export function getSafeRuntimeRoots() {
+export function getSafeRuntimeRoots({ includeLegacyXdg = true } = {}) {
   if (!initPosixLibc().supported) {
     return [];
   }
-  const env = Cc["@mozilla.org/process/environment;1"].getService(
-    Ci.nsIEnvironment
-  );
+  const curUid = getCurrentUid();
   const roots = [];
-  const xdgRuntime = env.exists("XDG_RUNTIME_DIR")
-    ? env.get("XDG_RUNTIME_DIR")
-    : "";
-  if (xdgRuntime) {
-    const normXdg = canonicalizePosixPath(xdgRuntime);
-    if (normXdg) {
-      const check = verifyOwnedNonSymlink(normXdg, {
+  const addPrivateRoot = root => {
+    const canonical = canonicalizePosixPath(root);
+    if (
+      canonical &&
+      verifyOwnedNonSymlink(canonical, {
         expectedType: "dir",
         requireRestrictiveMode: true,
-      });
-      if (check.ok && verifyNoSymlinkAncestors(normXdg, "/").ok) {
-        roots.push(normXdg);
-      }
+      }).ok &&
+      verifyNoSymlinkAncestors(canonical, "/").ok &&
+      !roots.includes(canonical)
+    ) {
+      roots.push(canonical);
     }
+  };
+  if (curUid !== null) {
+    addPrivateRoot(`/run/user/${curUid}`);
   }
   const tmpStat = posixLstat("/tmp");
-  const curUid = getCurrentUid();
   if (
     tmpStat.exists &&
     !tmpStat.isSymlink &&
     tmpStat.isDir &&
-    (tmpStat.isSticky || (curUid !== null && tmpStat.uid === curUid))
+    (tmpStat.isSticky ||
+      (curUid !== null && tmpStat.uid === curUid && !(tmpStat.perms & 0o022)))
   ) {
     roots.push("/tmp");
+  }
+  if (includeLegacyXdg) {
+    addPrivateRoot(Services.env.get("XDG_RUNTIME_DIR"));
   }
   return roots;
 }

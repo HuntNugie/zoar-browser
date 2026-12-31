@@ -432,7 +432,6 @@ zoar-mcp-bridge-enable-label = Enable local MCP Bridge (session only)
 zoar-mcp-bridge-enable-desc = Starts a local connection in this browser session. Each agent needs your approval to connect and a separate grant to read selected metadata.
 zoar-mcp-bridge-status-disabled = Disabled — no local IPC listener active.
 zoar-mcp-bridge-status-listening = Listening locally (pairing window closed).
-zoar-mcp-bridge-status-pairing-open = Pairing window open (60s) — waiting for one local client.
 zoar-mcp-bridge-status-pending = Awaiting pairing confirmation in browser chrome.
 zoar-mcp-bridge-status-connected = Connected ({ $count ->
     [one] 1 agent
@@ -452,7 +451,7 @@ zoar-mcp-bridge-ineligible-profile = The local MCP Bridge requires a supported Z
 zoar-mcp-bridge-windows-pending = Windows local MCP Bridge is currently disabled pending native Windows security validation.
 zoar-mcp-bridge-unsupported-platform = The local MCP Bridge is unavailable on this platform.
 zoar-mcp-bridge-pair-label = Connect an agent
-zoar-mcp-bridge-pair-desc = Opens a 60-second single-use pairing window in this window only. Pairing credentials are managed internally — no ticket copying or client restarts needed.
+zoar-mcp-bridge-pair-desc = Wait for one local client. Zoar asks for your approval before granting access.
 zoar-mcp-bridge-pair-btn = Connect
 zoar-mcp-bridge-copy-config = Copy generic stdio config
 zoar-mcp-bridge-config-copied = Static MCP configuration copied (no secrets included). Add it once to your local stdio MCP client, then click Connect.
@@ -550,7 +549,7 @@ zoar-agents-cap-web-search = Web Search
 zoar-agents-cap-tabs-manage = Research Tabs
 zoar-agents-cap-page-read = Page Read
 zoar-agents-cap-page-screenshot = Screenshots
-zoar-agents-pair-countdown = Pairing window open ({ $seconds }s remaining) — waiting for one local client.
+zoar-agents-pair-waiting = Waiting for a local client. Ask your client to check Zoar Browser’s connection status.
 zoar-agents-status-stopped = Stopped by Emergency Stop — bridge disabled, no automatic reconnect.
 
 zoar-agents-activity-heading = Local Activity Log

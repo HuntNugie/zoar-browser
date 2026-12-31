@@ -1163,6 +1163,16 @@ export class FocusSettingsController {
               : "zoar-mcp-bridge-ineligible-profile";
           this.#showNotice(this.#refs.agentsNotice, errL10n, "error");
         } else {
+          const closeOwnedRequest = () => {
+            if (ZoarMcpGateway.pairingService.getWindowState().generation === res.generation) {
+              ZoarMcpGateway.closePairingWindow("CANCELLED", "Connection settings closed.");
+            }
+          };
+          if (signal.aborted) {
+            closeOwnedRequest();
+          } else {
+            signal.addEventListener("abort", closeOwnedRequest, { once: true });
+          }
           this.#hideNotice(this.#refs.agentsNotice);
         }
         this.#syncCurrentView();
@@ -1343,9 +1353,7 @@ export class FocusSettingsController {
       }
       const st = ZoarMcpGateway.getUiState(this.#topChromeWindow());
       if (
-        st.pairingWindow?.open ||
         st.connectedAgents.length > 0 ||
-        st.pendingPairings.length > 0 ||
         st.pendingPermissions.length > 0
       ) {
         this.#syncAiAgentsView();
@@ -2536,14 +2544,9 @@ export class FocusSettingsController {
         "zoar-mcp-bridge-status-pending"
       );
     } else if (mcpState.pairingWindow?.open) {
-      const seconds = Math.max(
-        0,
-        Math.ceil((mcpState.pairingWindow.remainingMs || 0) / 1000)
-      );
       doc.l10n.setAttributes(
         this.#refs.mcpEnableNote,
-        "zoar-agents-pair-countdown",
-        { seconds }
+        "zoar-agents-pair-waiting"
       );
     } else if (mcpState.connectedAgents.length > 0) {
       const hasResearchGrant = mcpState.connectedAgents.some(a =>

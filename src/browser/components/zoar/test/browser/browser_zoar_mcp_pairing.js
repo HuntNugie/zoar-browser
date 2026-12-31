@@ -165,7 +165,7 @@ add_task(async function test_sec_b1_b2_b5_hardened_pairing_and_zero_wakeups() {
     "Zero modal popup on unsolicited request"
   );
 
-  // 5. User clicks "Pair an agent" -> bounded 60s window opens -> Escape cancels & closes window
+  // 5. User clicks "Pair an agent" -> waiting state opens -> Escape closes the window
   doc2.getElementById("zoar-focus-mcp-pair-btn").click();
   await TestUtils.waitForCondition(
     () => ZoarMcpGateway.getUiState().pairingWindow.open === true,

@@ -113,10 +113,10 @@ async function ensureOwnedEndpointDir(profileDir) {
 
 /**
  * Atomically creates a fresh 0o700 `zm-*` runtime directory inside a verified
- * safe runtime root ($XDG_RUNTIME_DIR or sticky /tmp) with sun_path <= 96 bytes.
+ * shared runtime root (/run/user/<uid> or sticky /tmp) with sun_path <= 96 bytes.
  */
 async function createManagedRuntimeDir(shortId) {
-  const roots = getSafeRuntimeRoots();
+  const roots = getSafeRuntimeRoots({ includeLegacyXdg: false });
   for (const rootDir of roots) {
     const sampleSock = PathUtils.join(
       rootDir,

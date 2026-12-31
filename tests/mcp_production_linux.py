@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 PRODUCT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PRODUCT / "src/browser/components/zoar/test/benchmarks"))
@@ -27,8 +28,12 @@ const { ZoarMcpGateway: gateway } = ChromeUtils.importESModule(
 
 
 class Client:
-    def __init__(self, config, label, stack, log):
+    def __init__(self, config, label, stack, log, *, runtime_dir=None):
         env = {**os.environ, **config.get("env", {}), "ZOAR_MCP_CLIENT_LABEL": label}
+        if runtime_dir == "":
+            env.pop("XDG_RUNTIME_DIR", None)
+        elif runtime_dir is not None:
+            env["XDG_RUNTIME_DIR"] = str(runtime_dir)
         self.process = stack.enter_context(subprocess.Popen(
             [config["command"], *config["args"]], env=env, text=True,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
@@ -107,7 +112,7 @@ def state(browser):
     """)
 
 
-def run(launcher, output):
+def run(launcher, output, *, unhurried=False, without_browser_runtime=False):
     port = port_number()
     with tempfile.TemporaryDirectory(prefix="zoar-g5-") as scratch, contextlib.ExitStack() as stack:
         root = Path(scratch)
@@ -129,8 +134,11 @@ def run(launcher, output):
             directory = root / name.lower()
             directory.mkdir(mode=0o700)
             env[f"XDG_{name}_HOME" if name != "RUNTIME" else "XDG_RUNTIME_DIR"] = str(directory)
-        # Both the browser and external clients must resolve the same runtime root.
-        os.environ["XDG_RUNTIME_DIR"] = env["XDG_RUNTIME_DIR"]
+        client_runtime = root / "client-runtime"
+        client_runtime.mkdir(mode=0o700)
+        browser_runtime = env.get("XDG_RUNTIME_DIR")
+        if without_browser_runtime:
+            env.pop("XDG_RUNTIME_DIR", None)
         profile = root / "data/zoar-browser/profiles/default"
         profile.mkdir(mode=0o700, parents=True)
         # Configure only the disposable harness's loopback port. The profile has
@@ -143,8 +151,7 @@ def run(launcher, output):
             env=env, stdout=browser_log, stderr=subprocess.STDOUT,
         ))
         stack.callback(lambda: process.terminate() if process.poll() is None else None)
-        browser = Marionette(port, process)
-        browser.socket.settimeout(25)
+        browser = Marionette(port, process, socket_timeout=25)
         stack.callback(browser.close)
         info = wait_for(lambda: state(browser), "Zoar profile state")
         profile_modes = {p.name: oct(p.stat().st_mode & 0o777) for p in (profile, profile.parent, profile.parent.parent) if p.exists()}
@@ -182,7 +189,7 @@ def run(launcher, output):
         """, toggle), "Settings restores the unchecked toggle after untrusted input")
 
         # 3. Start ONE long-lived external stdio client BEFORE enabling/connecting (proves zero restarts!).
-        agent_a = Client(static_config, "Antigravity Agent A", stack, client_log)
+        agent_a = Client(static_config, "Antigravity Agent A", stack, client_log, runtime_dir="")
         agent_a.tool("zoar_status")
         assert agent_a.read()["isError"] and not state(browser)["enabled"]
 
@@ -190,10 +197,19 @@ def run(launcher, output):
         assert click(browser, "#zoar-focus-mcp-pair-btn")
         wait_for(lambda: state(browser)["enabled"] and state(browser)["open"] and endpoint.exists() and challenge.exists(), "one-click Connect opens bridge + pairing window")
         challenge_ticket = json.loads(challenge.read_text(encoding="utf-8"))["pairingTicket"]
+        socket_root = Path(json.loads(endpoint.read_text())["socketPath"]).parent.parent
+        assert socket_root in (Path(f"/run/user/{os.getuid()}"), Path("/tmp"))
+        assert socket_root != Path(browser_runtime)
+        if unhurried:
+            time.sleep(65)
+            assert state(browser)["open"] and state(browser)["pending"] == 0
+            assert json.loads(challenge.read_text())["pairingTicket"] != challenge_ticket
+            print("PASS waiting for a client beyond 60 seconds with rotated challenges", flush=True)
 
         # Invalid explicit ticket must be rejected with ZERO dialog.
         bad_client = Client(
-            {**static_config, "env": {**static_config["env"], "ZOAR_MCP_PAIRING_TICKET": "0" * 32}},
+            {**static_config, "env": {**static_config["env"],
+             "ZOAR_MCP_PAIRING_TICKET": challenge_ticket if unhurried else "0" * 32}},
             "G5 wrong ticket",
             stack,
             client_log,
@@ -206,8 +222,17 @@ def run(launcher, output):
         agent_a.tool("workspace_list")
         wait_for(lambda: state(browser)["pending"] == 1, "unified trusted approval dialog")
         assert not challenge.exists(), "Internal challenge must be consumed immediately on pair.request"
+        if unhurried:
+            waiting = json.loads(agent_a.read()["content"][0]["text"])
+            assert waiting["error"]["code"] == "APPROVAL_REQUIRED"
+            time.sleep(65)
+            assert state(browser)["pending"] == 1 and not state(browser)["agents"]
         assert click(browser, "#zoar-mcp-pairing-research-toggle", chrome=True)
         assert click(browser, "#zoar-mcp-pairing-connect-allow", chrome=True)
+        if unhurried:
+            wait_for(lambda: bool(state(browser)["agents"]), "approval after the previous deadline")
+            agent_a.tool("workspace_list")
+            print("PASS approval after 60 seconds on the original running sidecar", flush=True)
         ws_res = agent_a.read()
         assert not ws_res.get("isError"), ws_res
         ws_payload = json.loads(ws_res["content"][0]["text"])
@@ -236,14 +261,14 @@ def run(launcher, output):
         # 5. Second concurrent client (Agent B) uses Connect only -> denied metadata until granted.
         assert click(browser, "#zoar-focus-mcp-pair-btn")
         wait_for(lambda: state(browser)["open"] and challenge.exists(), "second pairing window")
-        agent_b = Client(static_config, "G5 Agent B", stack, client_log)
+        agent_b = Client(static_config, "G5 Agent B", stack, client_log, runtime_dir=client_runtime)
         agent_b.tool("zoar_status")
         wait_for(lambda: state(browser)["pending"] == 1, "second agent dialog")
         assert click(browser, "#zoar-mcp-pairing-connect", chrome=True)
         assert not agent_b.read().get("isError")
         agent_b.tool("workspace_list")
         assert agent_b.read()["isError"], "Connection-only Agent B must be denied workspace_list"
-        print("PASS multi-agent scope isolation (Agent A metadata_active, Agent B connection_only)", flush=True)
+        print("PASS multi-agent scope isolation with XDG_RUNTIME_DIR missing for A and different for B", flush=True)
 
         if shutil.which("import"):
             subprocess.run(["import", "-window", "root", str(output / "connected-agents.png")], check=True)
@@ -285,6 +310,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--unhurried", action="store_true")
+    parser.add_argument("--without-browser-runtime", action="store_true")
     options = parser.parse_args()
     options.output.mkdir(parents=True, exist_ok=True)
-    run(options.launcher.resolve(), options.output)
+    run(options.launcher.resolve(), options.output, unhurried=options.unhurried,
+        without_browser_runtime=options.without_browser_runtime)

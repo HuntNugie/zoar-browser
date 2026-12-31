@@ -12,7 +12,7 @@
  * - SEC-B1: Fail-closed profile eligibility enforced in parent process (latched
  *   Zoar master switch active, non-private context, explicitly provisioned
  *   isolated test profile with bound 0o600 marker, non-default profile).
- * - SEC-B2 / SEC-B5: User-initiated bounded 60s pairing window (default CLOSED),
+ * - SEC-B2 / SEC-B5: User-initiated pairing window (default CLOSED),
  *   strict MAX_PENDING_PAIRINGS = 1, bound strictly to the originating non-private
  *   browser window and pairing generation (zero unsolicited dialogs, zero 2nd-dialog
  *   DOM overwrite, zero fallback to background windows when a private window is active).
@@ -49,12 +49,14 @@ import {
   configureMcpClient,
   detectInstalledMcpClients,
   removeMcpClientConfiguration,
+  repairManagedMcpClientConfigs,
 } from "moz-src:///browser/components/zoar/mcp/McpClientSetup.sys.mjs";
 import {
   evaluateMcpProfileEligibility,
   installedSidecarPath,
 } from "moz-src:///browser/components/zoar/mcp/ProfileEligibility.sys.mjs";
-import { isWindowsPlatform } from "moz-src:///browser/components/zoar/mcp/WindowsPathSafety.sys.mjs";
+import { isWindowsPlatform, verifyWindowsNonSymlinkPath } from "moz-src:///browser/components/zoar/mcp/WindowsPathSafety.sys.mjs";
+import { verifyNoSymlinkAncestors, verifyOwnedNonSymlink } from "moz-src:///browser/components/zoar/mcp/PosixPathSafety.sys.mjs";
 import {
   ALL_METADATA_CAPABILITIES,
   METADATA_IPC_OPS,
@@ -76,6 +78,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 
 const REQUEST_PROCESSING_TIMEOUT_MS = 5_000;
+const PAIRING_CHALLENGE_TTL_MS = 30_000;
+const PAIRING_CHALLENGE_ROTATION_MS = 15_000;
 const RESEARCH_REQUEST_PROCESSING_TIMEOUT_MS = 20_000;
 const SHUTDOWN_TOPICS = ["profile-before-change", "xpcom-shutdown"];
 
@@ -173,7 +177,8 @@ export class ZoarMcpGatewayController {
   #enabled = false;
   #starting = false;
   #productionSession = false;
-  #pairingTicket = null;
+  #pairingTickets = [];
+  #pairingChallengeTimer = null;
   #pairingChallengePath = null;
   #pendingUnifiedSelection = new Map();
   #productionAgents = new Map();
@@ -199,8 +204,6 @@ export class ZoarMcpGatewayController {
     prefs = Services.prefs,
     eligibilityEvaluator = evaluateMcpProfileEligibility,
     credentialTtlMs = undefined,
-    pairingTtlMs = undefined,
-    pairingWindowTtlMs = undefined,
     metadataGrantTtlMs = undefined,
     metadataMinTtlMs = undefined,
     metadataPromptTtlMs = undefined,
@@ -227,8 +230,6 @@ export class ZoarMcpGatewayController {
     });
     this.#pairingService = new PairingService({
       credentialService: this.#credentialService,
-      ttlMs: pairingTtlMs,
-      windowTtlMs: pairingWindowTtlMs,
       onStateChange: () => {
         if (!this.#pairingService.getWindowState().open) {
           this.#detachPairingWindowWatchers();
@@ -393,8 +394,6 @@ export class ZoarMcpGatewayController {
           pairingId: p.pairingId,
           generation: p.generation,
           claimedLabel: p.claimedLabel,
-          expiresAt: p.expiresAt,
-          remainingMs: Math.max(0, p.expiresAt - now),
         })
       )
     );
@@ -424,12 +423,7 @@ export class ZoarMcpGatewayController {
         pendingCount: pendingPairings.length + pendingPermissions.length,
         activeConnectionCount: this.#connectionRegistry.activeCount,
       }),
-      pairingWindow: pairingWindow?.open
-        ? Object.freeze({
-            ...pairingWindow,
-            remainingMs: Math.max(0, (pairingWindow.expiresAt || 0) - now),
-          })
-        : pairingWindow,
+      pairingWindow,
       connectedAgents,
       pendingPermissions,
       pendingPairings,
@@ -495,34 +489,46 @@ export class ZoarMcpGatewayController {
     }
   }
 
+  #isSafeChallengeDirectory(endpointDir) {
+    return isWindowsPlatform()
+      ? verifyWindowsNonSymlinkPath(endpointDir, { expectedType: "dir" }).ok
+      : verifyNoSymlinkAncestors(endpointDir).ok &&
+          verifyOwnedNonSymlink(endpointDir, {
+            expectedType: "dir",
+            requireRestrictiveMode: true,
+          }).ok;
+  }
+
   #writePairingChallengeSync({ challengeId, pairingTicket, expiresAt }) {
-    this.#removePairingChallengeSync();
     const endpointPath = this.#transport?.getDescriptor()?.endpointPath;
     if (!endpointPath) {
-      return;
+      return false;
     }
+    let tmpFile;
     try {
       const endpointDir = PathUtils.parent(endpointPath);
+      if (!this.#isSafeChallengeDirectory(endpointDir)) {
+        return false;
+      }
       const dirFile = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
       dirFile.initWithPath(endpointDir);
       if (!dirFile.exists() || dirFile.isSymlink() || !dirFile.isDirectory()) {
-        return;
+        return false;
       }
       const targetPath = PathUtils.join(endpointDir, "pairing-challenge.json");
       const targetFile = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
       targetFile.initWithPath(targetPath);
-      if (targetFile.exists() && targetFile.isSymlink()) {
-        return;
+      if (targetFile.exists() && (targetFile.isSymlink() || !targetFile.isFile())) {
+        return false;
       }
       const tmpName = `challenge.tmp.${randomHex(6)}`;
-      const tmpFile = dirFile.clone();
+      tmpFile = dirFile.clone();
       tmpFile.append(tmpName);
       const fos = Cc["@mozilla.org/network/file-output-stream;1"].createInstance(
         Ci.nsIFileOutputStream
       );
-      const mode = isWindowsPlatform() ? 0o600 : 0o600;
       // PR_WRONLY (0x02) | PR_CREATE_FILE (0x08) | PR_EXCL (0x80)
-      fos.init(tmpFile, 0x02 | 0x08 | 0x80, mode, 0);
+      fos.init(tmpFile, 0x02 | 0x08 | 0x80, 0o600, 0);
       const payload =
         JSON.stringify(
           {
@@ -544,15 +550,63 @@ export class ZoarMcpGatewayController {
       bos.close();
       fos.close();
       if (targetFile.exists() && targetFile.isSymlink()) {
-        tmpFile.remove(false);
-        return;
+        return false;
       }
-      tmpFile.moveTo(dirFile, "pairing-challenge.json");
+      tmpFile.renameTo(dirFile, "pairing-challenge.json");
+      tmpFile = null;
       this.#pairingChallengePath = targetPath;
+      return true;
     } catch {
-      // Never leak errors or prevent fallback; clean up partial state.
-      this.#removePairingChallengeSync();
+      return false;
+    } finally {
+      try {
+        tmpFile?.remove(false);
+      } catch {
+        // Best effort cleanup of an unpublished temporary file.
+      }
     }
+  }
+
+  #rotatePairingChallenge() {
+    if (!this.#pairingService.getWindowState().open) {
+      return false;
+    }
+    const now = ChromeUtils.now();
+    const nowWall = Date.now();
+    this.#pairingTickets = this.#pairingTickets.filter(ticket =>
+      ticket.deadline > now && ticket.expiresAt > nowWall
+    );
+    const pairingTicket = randomHex(16);
+    const expiresAt = nowWall + PAIRING_CHALLENGE_TTL_MS;
+    const written = this.#writePairingChallengeSync({
+      challengeId: `ch-${randomHex(8)}`,
+      pairingTicket,
+      expiresAt,
+    });
+    if (written) {
+      this.#pairingTickets = this.#pairingTickets.slice(-1);
+      this.#pairingTickets.push({
+        digest: sha256Bytes(pairingTicket),
+        deadline: now + PAIRING_CHALLENGE_TTL_MS,
+        expiresAt,
+      });
+    }
+    this.#pairingChallengeTimer = setTimeout(() => {
+      this.#pairingChallengeTimer = null;
+      if (this.#pairingService.getWindowState().open && !this.#pairingService.listPending().length) {
+        this.#rotatePairingChallenge();
+      }
+    }, PAIRING_CHALLENGE_ROTATION_MS);
+    return written;
+  }
+
+  #clearPairingChallenges() {
+    if (this.#pairingChallengeTimer !== null) {
+      clearTimeout(this.#pairingChallengeTimer);
+      this.#pairingChallengeTimer = null;
+    }
+    this.#pairingTickets = [];
+    this.#removePairingChallengeSync();
   }
 
   #removePairingChallengeSync() {
@@ -565,7 +619,7 @@ export class ZoarMcpGatewayController {
           )
         : null);
     this.#pairingChallengePath = null;
-    if (!candidate) {
+    if (!candidate || !this.#isSafeChallengeDirectory(PathUtils.parent(candidate))) {
       return;
     }
     try {
@@ -580,8 +634,7 @@ export class ZoarMcpGatewayController {
   }
 
   #detachPairingWindowWatchers() {
-    this.#pairingTicket = null;
-    this.#removePairingChallengeSync();
+    this.#clearPairingChallenges();
     if (this.#pairingOriginCleanup) {
       const cleanup = this.#pairingOriginCleanup;
       this.#pairingOriginCleanup = null;
@@ -595,10 +648,10 @@ export class ZoarMcpGatewayController {
   }
 
   /**
-   * SEC-B2 / SEC-B5: Explicitly opens a bounded 60-second pairing window
+   * SEC-B2 / SEC-B5: Explicitly opens a pairing window
    * initiated by the user inside a trusted non-private browser window.
    */
-  openPairingWindow(originWindow = null, { durationMs = undefined, userConsent = false } = {}) {
+  openPairingWindow(originWindow = null, { userConsent = false } = {}) {
     if (this.#shuttingDown || !this.#enabled) {
       return {
         ok: false,
@@ -709,19 +762,12 @@ export class ZoarMcpGatewayController {
       };
     }
 
-    const opened = this.#pairingService.openPairingWindow({
-      durationMs,
-      contextId,
-    });
+    const opened = this.#pairingService.openPairingWindow({ contextId });
     if (opened.ok) {
-      const ticket = randomHex(16);
-      this.#pairingTicket = ticket;
-      const challengeId = `ch-${randomHex(8)}`;
-      this.#writePairingChallengeSync({
-        challengeId,
-        pairingTicket: ticket,
-        expiresAt: opened.expiresAt,
-      });
+      if (!this.#rotatePairingChallenge() && this.#productionSession) {
+        this.closePairingWindow("PERMISSION_DENIED", "Pairing challenge could not be written safely.");
+        return { ok: false, code: "PERMISSION_DENIED", message: "Pairing challenge could not be written safely." };
+      }
       this.#recordAudit({
         action: "pairing.window_opened",
         outcome: "allowed",
@@ -824,10 +870,10 @@ export class ZoarMcpGatewayController {
 
   /**
    * Simplified Connect -> Approve -> Connected entry point: enables the local
-   * session bridge if needed and immediately opens a bounded 60s pairing window
+   * session bridge if needed and immediately opens a pairing window
    * with an internal single-use pairing challenge.
    */
-  async startConnectFlow(originWindow = null, { userConsent = false, durationMs = undefined } = {}) {
+  async startConnectFlow(originWindow = null, { userConsent = false } = {}) {
     if (!this.#enabled || !this.#transport?.running) {
       const enabledRes = await this.enable({
         window: originWindow,
@@ -837,7 +883,18 @@ export class ZoarMcpGatewayController {
         return enabledRes;
       }
     }
-    return this.openPairingWindow(originWindow, { durationMs, userConsent });
+    const opened = this.openPairingWindow(originWindow, { userConsent });
+    if (opened.ok && userConsent && this.#productionSession) {
+      const sidecarPath = this.checkEligibility(originWindow).sidecarPath || installedSidecarPath();
+      const endpointPath = this.#transport?.getDescriptor()?.endpointPath;
+      if (sidecarPath && endpointPath) {
+        void repairManagedMcpClientConfigs({ sidecarPath, endpointPath }).then(
+          () => this.#emitChange(),
+          () => {}
+        );
+      }
+    }
+    return opened;
   }
 
   closePairingWindow(
@@ -1637,13 +1694,15 @@ export class ZoarMcpGatewayController {
   async #handlePairingRequest(conn, req, signal, eligibility) {
     const ticketRequired = this.#productionSession || Boolean(req.pairingTicket);
     if (ticketRequired) {
+      const digest = req.pairingTicket && sha256Bytes(req.pairingTicket);
+      const now = ChromeUtils.now();
+      const nowWall = Date.now();
       if (
-        !this.#pairingTicket ||
-        !req.pairingTicket ||
+        !digest ||
         (this.#productionSession && this.#productionAgents.has(conn.connectionId)) ||
-        !constantTimeEqual(
-          sha256Bytes(this.#pairingTicket),
-          sha256Bytes(req.pairingTicket)
+        !this.#pairingTickets.some(ticket =>
+          ticket.deadline > now && ticket.expiresAt > nowWall &&
+            constantTimeEqual(ticket.digest, digest)
         )
       ) {
         this.#sendError(
@@ -1701,8 +1760,8 @@ export class ZoarMcpGatewayController {
 
     const { pairing, decisionPromise } = created;
     // Consume the single-use internal pairing challenge immediately on receipt.
-    this.#pairingTicket = null;
-    this.#removePairingChallengeSync();
+    this.#clearPairingChallenges();
+    this.#connectionRegistry.setAwaitingPairingDecision(conn.connectionId, true);
 
     const dialogPairing = Object.freeze({
       ...pairing,
@@ -1874,6 +1933,7 @@ export class ZoarMcpGatewayController {
         },
       });
     } finally {
+      this.#connectionRegistry.setAwaitingPairingDecision(conn.connectionId, false);
       signal.removeEventListener("abort", onAbort);
     }
   }

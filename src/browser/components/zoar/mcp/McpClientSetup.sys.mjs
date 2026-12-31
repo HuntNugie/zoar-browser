@@ -20,6 +20,7 @@
  */
 
 import { isWindowsPlatform } from "moz-src:///browser/components/zoar/mcp/WindowsPathSafety.sys.mjs";
+import { verifyOwnedNonSymlink } from "moz-src:///browser/components/zoar/mcp/PosixPathSafety.sys.mjs";
 
 const MAX_CONFIG_BYTES = 1_048_576; // 1 MiB safety cap
 
@@ -107,7 +108,8 @@ function pathExistsFile(pathStr) {
 }
 
 /**
- * Builds the canonical static, secret-free MCP server entry for Zoar Browser.
+ * Builds the static, secret-free MCP server entry. The endpoint descriptor
+ * resolves the socket at runtime, independently of the client's XDG settings.
  */
 export function buildStaticZoarServerEntry({ sidecarPath, endpointPath }) {
   if (!sidecarPath || typeof sidecarPath !== "string") {
@@ -361,7 +363,7 @@ export function buildCodexCliCommand({ sidecarPath, endpointPath }) {
  */
 export async function configureMcpClient(
   clientId,
-  { sidecarPath, endpointPath, envOverrides = null } = {}
+  { sidecarPath, endpointPath, envOverrides = null, repairOnly = false } = {}
 ) {
   const envPaths = {
     ...getDefaultEnvPaths(Services.appinfo?.OS || ""),
@@ -412,7 +414,32 @@ export async function configureMcpClient(
     !Array.isArray(nextData.mcpServers)
       ? { ...nextData.mcpServers }
       : {};
-  existingServers.zoar = entry;
+  if (repairOnly) {
+    const existing = existingServers.zoar;
+    const env = existing?.env;
+    if (
+      !readRes.exists || !endpointPath ||
+      existing?.command !== entry.command ||
+      !Array.isArray(existing.args) || existing.args.length !== 1 ||
+      existing.args[0] !== sidecarPath ||
+      env?.ZOAR_MCP_MODE !== "ipc" ||
+      (env.ZOAR_MCP_ENDPOINT && env.ZOAR_MCP_ENDPOINT !== endpointPath) ||
+      entriesMatch(existing, entry)
+    ) {
+      return { ok: true, changed: false };
+    }
+    if (!isWindowsPlatform(envPaths.os)) {
+      const owner = verifyOwnedNonSymlink(configPath, { expectedType: "file" });
+      if (!owner.ok || owner.stat.perms & 0o022) {
+        return { ok: false, code: "UNSAFE_CONFIG" };
+      }
+    }
+    const repairedEnv = { ...env, ...entry.env };
+    delete repairedEnv.ZOAR_MCP_PAIRING_TICKET;
+    existingServers.zoar = { ...existing, env: repairedEnv };
+  } else {
+    existingServers.zoar = entry;
+  }
   nextData.mcpServers = existingServers;
 
   const isWin = isWindowsPlatform(envPaths.os);
@@ -436,13 +463,21 @@ export async function configureMcpClient(
     if (!isWin) {
       await IOUtils.setPermissions(tmpPath, 0o600);
     }
-    if (isSymlinkPath(configPath)) {
+    if (hasSymlinkInChain(parentDir) || isSymlinkPath(configPath)) {
       throw new Error("symlink_detected");
+    }
+    if (repairOnly) {
+      const latest = await readClientJsonSafe(configPath);
+      if (!latest.ok || !latest.exists ||
+          JSON.stringify(latest.data) !== JSON.stringify(readRes.data)) {
+        throw new Error("configuration_changed");
+      }
     }
     await IOUtils.move(tmpPath, configPath);
     tmpPath = null;
     return {
       ok: true,
+      changed: true,
       clientId: spec.id,
       clientName: spec.name,
       configPath,
@@ -462,6 +497,15 @@ export async function configureMcpClient(
       code: "WRITE_FAILED",
       message: "Could not save the client configuration file safely.",
     };
+  }
+}
+
+/** Repair only recognizable Zoar entries after a user initiates Connect. */
+export async function repairManagedMcpClientConfigs({ sidecarPath, endpointPath }) {
+  for (const spec of getClientCatalog(getDefaultEnvPaths(Services.appinfo?.OS || ""))) {
+    if (spec.autoConfigureSupported && pathExistsFile(spec.configPath)) {
+      await configureMcpClient(spec.id, { sidecarPath, endpointPath, repairOnly: true });
+    }
   }
 }
 

@@ -12,7 +12,7 @@
  *   of foreign files or reads Firefox profile databases/prefs.
  * - On POSIX: validates owner UID (matching process.getuid()), restrictive mode
  *   bits (mode & 0o077 === 0), exact file type, non-symlink leaf + ancestors,
- *   and strict path confinement under $XDG_RUNTIME_DIR or /tmp (`zm-*` / `ipc.sock`).
+ *   and strict path confinement under a verified per-user runtime root or /tmp.
  * - On Windows: rejects UNC/device paths, traversal, symlinks/reparse points,
  *   and validates strict `\\.\pipe\zoar-mcp-<32hex>` format + server PID/Filetime.
  * - Rejects unexpected/secret fields in endpoint.json.
@@ -174,40 +174,39 @@ function assertNoSymlinkAncestors(targetPath: string): void {
 }
 
 function getAllowedRuntimeRoots(): string[] {
-  const roots: string[] = [];
-  const xdg = process.env.XDG_RUNTIME_DIR?.trim();
-  if (xdg && xdg.startsWith("/")) {
-    const normXdg = path.posix.normalize(xdg);
+  const roots = new Set<string>();
+  const uid = currentUid();
+  for (const root of [
+    uid === null ? undefined : `/run/user/${uid}`,
+    process.env.XDG_RUNTIME_DIR,
+  ]) {
+    if (!root?.startsWith("/") || root.includes("\0") ||
+        root.split("/").some(part => part === ".." || part === ".")) {
+      continue;
+    }
+    const normalized = path.posix.normalize(root).replace(/\/$/, "") || "/";
     try {
-      const st = fs.lstatSync(normXdg);
-      const uid = currentUid();
-      if (
-        !st.isSymbolicLink() &&
-        st.isDirectory() &&
-        (uid === null || st.uid === uid) &&
-        (process.platform === "win32" || (st.mode & 0o077) === 0)
-      ) {
-        roots.push(normXdg);
-      }
+      assertNoSymlinkAncestors(normalized);
+      assertOwnedNonSymlink(normalized, "dir", true, "BRIDGE_DISABLED");
+      roots.add(normalized);
     } catch {
-      // Ignore unavailable XDG_RUNTIME_DIR.
+      // Ignore unavailable or unsafe runtime roots.
     }
   }
   try {
     const tmpStat = fs.lstatSync("/tmp");
-    const uid = currentUid();
     const isSticky = (tmpStat.mode & 0o1000) !== 0;
     if (
       !tmpStat.isSymbolicLink() &&
       tmpStat.isDirectory() &&
-      (isSticky || (uid !== null && tmpStat.uid === uid))
+      (isSticky || (uid !== null && tmpStat.uid === uid && !(tmpStat.mode & 0o022)))
     ) {
-      roots.push("/tmp");
+      roots.add("/tmp");
     }
   } catch {
     // Ignore if /tmp unavailable.
   }
-  return roots;
+  return [...roots];
 }
 
 /**

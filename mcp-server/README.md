@@ -71,8 +71,8 @@ When `ZOAR_MCP_ENDPOINT` is omitted in `ipc` mode, the sidecar resolves Zoar's d
 ### Zero-Restart Repeated Pairing
 
 - While no pairing window is open, the sidecar fails closed with `NOT_PAIRED` or `BRIDGE_DISABLED` and never triggers unsolicited popups or background retry loops.
-- When the user clicks **Connect** in Zoar Settings, Zoar opens a 60-second pairing window and writes an internal single-use owner-only `pairing-challenge.json` (deleted immediately on consumption, cancel, timeout, disable, or Emergency Stop).
-- On the next explicit MCP tool call, an already-running sidecar picks up the fresh challenge, opens Zoar's unified approval dialog (**Connect & Allow** / **Connect only** / **Cancel**), and connects without restarting the sidecar or editing JSON.
+- When the user clicks **Connect** in Zoar Settings, Zoar waits for one client and rotates short-lived, owner-only challenges in `pairing-challenge.json`. It deletes the challenge when used or when you cancel or stop the bridge.
+- On the next explicit MCP tool call, an already-running sidecar picks up the fresh challenge, opens Zoar's unified approval dialog (**Connect & Allow** / **Connect only** / **Cancel**), and keeps the local request pending until you decide. If the tool returns an approval-pending message, check connection status again after approving.
 
 ## Tool Behavior: Mock Mode vs IPC Mode
 

@@ -138,7 +138,7 @@ def state(browser):
     """)
 
 
-def run(launcher: Path, output: Path):
+def run(launcher: Path, output: Path, *, unhurried=False):
     port = port_number()
     with tempfile.TemporaryDirectory(prefix="zoar-win-g5-") as scratch, contextlib.ExitStack() as stack:
         root = Path(scratch)
@@ -202,8 +202,7 @@ def run(launcher: Path, output: Path):
             stderr=subprocess.STDOUT,
         ))
         stack.callback(lambda: process.terminate() if process.poll() is None else None)
-        browser = Marionette(port, process)
-        browser.socket.settimeout(25)
+        browser = Marionette(port, process, socket_timeout=25)
         stack.callback(browser.close)
 
         initial = wait_for(lambda: state(browser), "QA Windows profile state")
@@ -268,6 +267,12 @@ def run(launcher: Path, output: Path):
         # Invalid explicit ticket must be rejected with ZERO dialog even when window is open.
         assert click(browser, "#zoar-focus-mcp-pair-btn")
         wait_for(lambda: state(browser)["open"], "pairing window open")
+        if unhurried:
+            challenge = profile / "zoar-mcp" / "pairing-challenge.json"
+            previous_id = json.loads(challenge.read_text(encoding="utf-8"))["challengeId"]
+            time.sleep(65)
+            assert state(browser)["open"] and state(browser)["pending"] == 0
+            assert json.loads(challenge.read_text(encoding="utf-8"))["challengeId"] != previous_id
         bad_client = WindowsStdioMcpClient(
             {**static_cfg, "env": {**static_cfg["env"], "ZOAR_MCP_PAIRING_TICKET": "0" * 32}},
             "Win G5 Wrong Ticket",
@@ -281,8 +286,17 @@ def run(launcher: Path, output: Path):
         # Connect -> Approve (Research mode + Connect & Allow in ONE dialog) -> Connected!
         client_a.tool("zoar_status")
         wait_for(lambda: state(browser)["pending"] == 1, "unified trusted approval dialog")
+        if unhurried:
+            waiting = json.loads(client_a.read()["content"][0]["text"])
+            assert waiting["error"]["code"] == "APPROVAL_REQUIRED"
+            time.sleep(65)
+            assert state(browser)["pending"] == 1 and not state(browser)["agents"]
         assert click(browser, "#zoar-mcp-pairing-research-toggle", chrome=True)
         assert click(browser, "#zoar-mcp-pairing-connect-allow", chrome=True)
+        if unhurried:
+            wait_for(lambda: bool(state(browser)["agents"]), "approval after the previous deadline")
+            client_a.tool("zoar_status")
+            print("PASS Windows approval after 60 seconds on the original running sidecar", flush=True)
         status_res = client_a.read()
         assert not status_res.get("isError"), status_res
         status_payload = json.loads(status_res["content"][0]["text"])
@@ -354,6 +368,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--unhurried", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    run(args.launcher.resolve(), args.output)
+    run(args.launcher.resolve(), args.output, unhurried=args.unhurried)

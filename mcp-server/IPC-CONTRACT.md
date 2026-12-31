@@ -49,7 +49,7 @@
 
 To eliminate manual pairing-ticket copying and repeated sidecar restarts:
 - Client configurations (`mcpServers.zoar`) are **static and secret-free**.
-- Only while a user-initiated 60-second pairing window is open does Zoar atomically write `<profile>/zoar-mcp/pairing-challenge.json` (`0o600` on POSIX, non-symlink verified):
+- While an explicit Connect request is waiting for a client, Zoar atomically rotates `<profile>/zoar-mcp/pairing-challenge.json` (`0o600` on POSIX, non-symlink verified):
   ```json
   {
     "version": 1,
@@ -59,7 +59,8 @@ To eliminate manual pairing-ticket copying and repeated sidecar restarts:
     "expiresAt": 1797340060000
   }
   ```
-- Deleted synchronously upon first `pair.request` consumption, pairing window close/timeout, window close, Private Browsing foreground, bridge disable, Emergency Stop, browser shutdown, and startup crash-recovery sweep.
+- Each ticket is valid for 30 seconds. Zoar rotates it every 15 seconds, retaining unexpired tickets briefly so a request already in transit can arrive. Accepting any ticket consumes all tickets for that Connect request.
+- Deleted synchronously upon first `pair.request` consumption, pairing window cancellation, window close, Private Browsing foreground, bridge disable, Emergency Stop, browser shutdown, and startup crash-recovery sweep.
 - If an explicit `ZOAR_MCP_PAIRING_TICKET` is supplied, it always takes precedence over `pairing-challenge.json` so invalid explicit credentials are never masked.
 
 ## 3. Wire Framing (Pre-Allocation Bounded)
@@ -74,7 +75,7 @@ Every frame uses a 4-byte unsigned big-endian length prefix followed by UTF-8 JS
 
 ## 4. Operations (Strict P0 Allowlist)
 
-- `pair.request`: Bounded by closed-by-default 60s user-initiated pairing window, `MAX_PENDING_PAIRINGS = 1`, rate limit (`10/min`), non-private window binding, and constant-time SHA-256 ticket verification on production profiles. Unified trusted-chrome dialog supports **Connect & Allow** (connection + user-selected short-lived read-only metadata grant in one step), **Connect only** (zero metadata access), or **Cancel** (default focus, fail closed).
+- `pair.request`: Requires a closed-by-default user-initiated pairing window, `MAX_PENDING_PAIRINGS = 1`, rate limit (`10/min`), non-private window binding, and constant-time SHA-256 ticket verification on production profiles. Unified trusted-chrome dialog supports **Connect & Allow** (connection + user-selected short-lived read-only metadata grant in one step), **Connect only** (zero metadata access), or **Cancel** (default focus, fail closed). The pending local request survives the MCP tool response and ends on approval, cancellation, disconnect, or bridge shutdown.
 - `connection.status`, `connection.ping`, `connection.disconnect`: Require valid ephemeral 256-bit credential, matching `instanceId`, valid `revocationEpoch`, clock skew within `±60 s`, and unique `(nonce, id)` replay protection.
 - `permission.request`: Opens trusted-chrome **"Allow browser context."** dialog (`1–15 min` TTL, default `5 min`, `MAX_PENDING_PERMISSION_REQUESTS = 1`, `5/min` rate limit).
 - `metadata.workspace_list`, `metadata.folder_list`, `metadata.tab_list`, `metadata.tab_get`: Enforced by parent-process `ExecutionPolicy.sys.mjs` + `ZoarPermissionGateway.sys.mjs` with anti-drift origin/workspace pinning, opaque scoped cursors, conservative origin-only URL sanitization, zero passive pending-tab loads, uniform non-oracle denials (`PERMISSION_DENIED` / `NOT_FOUND`), and pre-release revalidation.

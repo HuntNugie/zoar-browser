@@ -31,7 +31,7 @@ import {
 
 const DEFAULT_IPC_TIMEOUT_MS = 5_000;
 const DEFAULT_RESEARCH_TIMEOUT_MS = 22_000;
-const DEFAULT_PAIRING_TIMEOUT_MS = 65_000;
+const DEFAULT_PERMISSION_TIMEOUT_MS = 65_000;
 
 const KNOWN_ERROR_SET = new Set<string>(ZOAR_ERROR_CODES);
 
@@ -89,7 +89,7 @@ export interface MetadataPermissionGrantResult {
 interface PendingRpc {
   readonly resolve: (value: Record<string, unknown>) => void;
   readonly reject: (err: Error) => void;
-  readonly timer: NodeJS.Timeout;
+  readonly timer: NodeJS.Timeout | undefined;
   readonly cleanupAbort: () => void;
 }
 
@@ -252,7 +252,7 @@ export class ZoarIpcClient {
 
   async sendRawRequest(
     payload: Record<string, unknown>,
-    options: { readonly signal: AbortSignal; readonly timeoutMs?: number }
+    options: { readonly signal: AbortSignal; readonly timeoutMs?: number | null }
   ): Promise<Record<string, unknown>> {
     const conn = await this.#ensureConnected(options.signal);
     const id =
@@ -260,7 +260,7 @@ export class ZoarIpcClient {
         ? payload.id
         : `req-${crypto.randomBytes(8).toString("hex")}`;
     const frame = encodeIpcFrame({ ...payload, v: IPC_PROTOCOL_VERSION, id });
-    const timeoutMs = options.timeoutMs ?? DEFAULT_IPC_TIMEOUT_MS;
+    const timeoutMs = options.timeoutMs === undefined ? DEFAULT_IPC_TIMEOUT_MS : options.timeoutMs;
 
     return await new Promise<Record<string, unknown>>((resolve, reject) => {
       if (options.signal.aborted) {
@@ -273,12 +273,13 @@ export class ZoarIpcClient {
         if (entry) {
           this.#pending.delete(id);
           clearTimeout(entry.timer);
+          entry.cleanupAbort();
           reject(new ZoarMcpError("CANCELLED", "IPC request cancelled.", true));
         }
       };
       options.signal.addEventListener("abort", onAbort, { once: true });
 
-      const timer = setTimeout(() => {
+      const timer = timeoutMs === null ? undefined : setTimeout(() => {
         const entry = this.#pending.get(id);
         if (entry) {
           this.#pending.delete(id);
@@ -367,10 +368,18 @@ export class ZoarIpcClient {
       req.pairingTicket = options.pairingTicket;
     }
 
-    const resp = await this.sendRawRequest(req, {
-      signal: options.signal,
-      timeoutMs: options.timeoutMs ?? DEFAULT_PAIRING_TIMEOUT_MS,
-    });
+    let resp;
+    try {
+      resp = await this.sendRawRequest(req, {
+        signal: options.signal,
+        timeoutMs: options.timeoutMs ?? null,
+      });
+    } catch (err) {
+      if (options.signal.aborted || (err instanceof ZoarMcpError && err.code === "TIMEOUT")) {
+        this.#dropConnection(new ZoarMcpError("CANCELLED", "Pairing was cancelled."));
+      }
+      throw err;
+    }
     const result = this.#unwrapResponse(resp);
 
     if (
@@ -469,7 +478,7 @@ export class ZoarIpcClient {
       },
       {
         signal: options.signal,
-        timeoutMs: options.timeoutMs ?? DEFAULT_PAIRING_TIMEOUT_MS,
+        timeoutMs: options.timeoutMs ?? DEFAULT_PERMISSION_TIMEOUT_MS,
       }
     );
     const result = this.#unwrapResponse(resp, { clearGrantOnAuthFailure: false });

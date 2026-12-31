@@ -289,11 +289,11 @@ add_task(async function test_sec_b2_user_initiated_pairing_window_and_single_pen
     instanceId: "inst-pair",
     profileHash: "prof-pair",
   });
+  let now = 1_000;
   const pairing = new PairingService({
     credentialService: creds,
-    ttlMs: 5000,
-    windowTtlMs: 60_000,
     maxAttemptsPerWindow: 6,
+    now: () => now,
   });
 
   // 1. Pairing window is CLOSED by default -> unsolicited request denied silently
@@ -306,7 +306,7 @@ add_task(async function test_sec_b2_user_initiated_pairing_window_and_single_pen
   Assert.equal(unsolicited.code, "PERMISSION_DENIED");
 
   // 2. Open user-initiated window -> 1st request succeeds, 2nd concurrent request gets BUSY
-  const w1 = pairing.openPairingWindow({ durationMs: 60_000, contextId: "win-1" });
+  const w1 = pairing.openPairingWindow({ contextId: "win-1" });
   Assert.equal(w1.ok, true);
   Assert.equal(pairing.getWindowState().open, true);
 
@@ -335,12 +335,17 @@ add_task(async function test_sec_b2_user_initiated_pairing_window_and_single_pen
   Assert.equal(pairing.getWindowState().open, false, "Window closed after settlement");
 
   // 4. Fresh window -> approve -> immediately closes window & rejects replay
-  const w2 = pairing.openPairingWindow({ durationMs: 60_000, contextId: "win-1" });
+  const w2 = pairing.openPairingWindow({ contextId: "win-1" });
+  now += 120_001;
+  Assert.ok(pairing.getWindowState().open, "Waiting for a client has no deadline");
   const reqApprove = pairing.createPairingRequest({
     clientLabel: "Approved Client",
     connectionId: "c3",
   });
   Assert.equal(reqApprove.ok, true);
+  now += 120_001;
+  Assert.equal(pairing.listPending().length, 1, "Waiting for approval has no deadline");
+  Assert.equal(creds.listActiveGrants().length, 0, "Waiting grants no access");
   const appRes = pairing.approve(reqApprove.pairing.pairingId, {
     expectedGeneration: w2.generation,
   });

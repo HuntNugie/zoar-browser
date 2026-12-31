@@ -641,6 +641,7 @@ test("M6-02: already-running sidecar supports repeated pairing via internal chal
   let activeTicket: string | null = null;
   let pairCount = 0;
   let activeAgentId: string | null = null;
+  let approval: Promise<void> | null = null;
   const activeSockets = new Set<net.Socket>();
 
   const srv = net.createServer(sock => {
@@ -666,7 +667,7 @@ test("M6-02: already-running sidecar supports repeated pairing via internal chal
           fs.rmSync(challengeFile, { force: true });
           pairCount += 1;
           activeAgentId = `agent-repeat-${pairCount}`;
-          sock.write(
+          const sendApproval = () => sock.write(
             encodeIpcFrame({
               v: IPC_PROTOCOL_VERSION,
               id: msg.id,
@@ -685,6 +686,11 @@ test("M6-02: already-running sidecar supports repeated pairing via internal chal
               },
             })
           );
+          if (approval) {
+            void approval.then(sendApproval);
+          } else {
+            sendApproval();
+          }
         } else if (msg.op === "connection.status") {
           const auth = msg.auth as Record<string, unknown> | undefined;
           if (!activeAgentId || auth?.agentId !== activeAgentId) {
@@ -790,8 +796,17 @@ test("M6-02: already-running sidecar supports repeated pairing via internal chal
       (err: unknown) => err instanceof ZoarMcpError && err.code === "NOT_PAIRED"
     );
 
-    // Round 1: User opens pairing window -> direct listWorkspaces triggers pairing + succeeds!
+    // The tool returns promptly while the same local request awaits approval.
+    const decision: { allow?: () => void } = {};
+    approval = new Promise<void>(resolve => { decision.allow = resolve; });
     writeChallenge("ch-round-1", "11".repeat(16));
+    await assert.rejects(
+      gw.listWorkspaces({}, { requestId: "m602-waiting", signal: new AbortController().signal }),
+      (err: unknown) => err instanceof ZoarMcpError && err.code === "APPROVAL_REQUIRED"
+    );
+    assert.equal(pairCount, 1);
+    decision.allow?.();
+    approval = null;
     const ws1 = await gw.listWorkspaces(
       {},
       { requestId: "m602-r1", signal: new AbortController().signal }

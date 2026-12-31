@@ -108,6 +108,31 @@ add_task(async function test_antigravity_detection_non_destructive_merge_and_rem
   Assert.equal(after[0].status, "configured");
   Assert.equal(after[0].hasZoarEntry, true);
 
+  if (Services.appinfo.OS === "Linux") {
+    const legacy = merged.mcpServers.zoar;
+    delete legacy.env.ZOAR_MCP_ENDPOINT;
+    legacy.env.ZOAR_MCP_PAIRING_TICKET = "obsolete-test-ticket";
+    legacy.env.HARMLESS_CUSTOM_SETTING = "preserve-me";
+    await IOUtils.writeJSON(agyCfg, merged);
+    const repaired = await configureMcpClient("antigravity", {
+      sidecarPath, endpointPath, envOverrides, repairOnly: true,
+    });
+    Assert.ok(repaired.changed, "Repair updates a recognizable legacy Zoar entry");
+    const repairedConfig = await IOUtils.readJSON(agyCfg);
+    Assert.equal(repairedConfig.mcpServers.zoar.env.ZOAR_MCP_ENDPOINT, endpointPath);
+    Assert.equal(repairedConfig.mcpServers.zoar.env.HARMLESS_CUSTOM_SETTING, "preserve-me");
+    Assert.ok(!("ZOAR_MCP_PAIRING_TICKET" in repairedConfig.mcpServers.zoar.env));
+    Assert.deepEqual(repairedConfig.mcpServers.figma, existing.mcpServers.figma);
+
+    repairedConfig.mcpServers.zoar.env.ZOAR_MCP_ENDPOINT = "/other/profile/zoar-mcp/endpoint.json";
+    await IOUtils.writeJSON(agyCfg, repairedConfig);
+    const untouched = await configureMcpClient("antigravity", {
+      sidecarPath, endpointPath, envOverrides, repairOnly: true,
+    });
+    Assert.equal(untouched.changed, false, "Repair cannot replace an explicitly different profile");
+    Assert.deepEqual(await IOUtils.readJSON(agyCfg), repairedConfig);
+  }
+
   // 4. Removal removes ONLY mcpServers.zoar and preserves figma + theme.
   const rmRes = await removeMcpClientConfiguration("antigravity", {
     envOverrides,
