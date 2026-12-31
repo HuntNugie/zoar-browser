@@ -65,42 +65,41 @@ public static class ZoarWindowsInspector {
         public uint pid;
     }
 
-    [StructLayout(LayoutKind.Explicit)]
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
     private struct PROPVARIANT {
         [FieldOffset(0)] public ushort vt;
         [FieldOffset(8)] public IntPtr ptrVal;
     }
 
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    private class ShellLink {}
+
     [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IPropertyStore {
-        int GetCount(out uint count);
-        int GetAt(uint index, out PROPERTYKEY key);
-        int GetValue(ref PROPERTYKEY key, out PROPVARIANT value);
-        int SetValue(ref PROPERTYKEY key, ref PROPVARIANT value);
-        int Commit();
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int GetAt(uint index, out PROPERTYKEY key);
+        [PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT value);
+        [PreserveSig] int SetValue(ref PROPERTYKEY key, ref PROPVARIANT value);
+        [PreserveSig] int Commit();
     }
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern int SHGetPropertyStoreFromParsingName(
-        string path, IntPtr bindCtx, uint flags, ref Guid riid, out IPropertyStore store);
     [DllImport("ole32.dll")]
     private static extern int PropVariantClear(ref PROPVARIANT pvar);
 
     public static string GetShortcutAppUserModelId(string shortcutPath) {
-        Guid iid = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
-        IPropertyStore store;
-        int hr = SHGetPropertyStoreFromParsingName(shortcutPath, IntPtr.Zero, 0, ref iid, out store);
-        if (hr != 0 || store == null) {
-            throw new InvalidOperationException("SHGetPropertyStoreFromParsingName failed: 0x" + hr.ToString("X"));
-        }
+        var link = new ShellLink();
         try {
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Load(shortcutPath, 0);
+            var store = (IPropertyStore)link;
             var key = new PROPERTYKEY {
                 fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"),
                 pid = 5
             };
             PROPVARIANT pv;
-            hr = store.GetValue(ref key, out pv);
-            if (hr != 0) return "";
+            int hr = store.GetValue(ref key, out pv);
+            if (hr != 0) {
+                throw new InvalidOperationException("IPropertyStore.GetValue failed: 0x" + hr.ToString("X"));
+            }
             try {
                 if (pv.vt == 31 && pv.ptrVal != IntPtr.Zero) {
                     return Marshal.PtrToStringUni(pv.ptrVal) ?? "";
@@ -110,7 +109,7 @@ public static class ZoarWindowsInspector {
                 PropVariantClear(ref pv);
             }
         } finally {
-            Marshal.ReleaseComObject(store);
+            Marshal.ReleaseComObject(link);
         }
     }
 
