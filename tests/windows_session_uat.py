@@ -210,10 +210,13 @@ def run(qa, old, candidate, scratch, output, server):
         raise RuntimeError("Use a disposable Windows account with no existing Zoar installation or profiles")
     runtime = app / "runtime"
     binary = runtime / "firefox.exe"
-    # The installer uses the runner's APPDATA and LOCALAPPDATA. Marionette
-    # browsers below each use a disposable explicit fixture profile.
+    # Mirror the installed launcher's environment and cache invalidation.
+    # Add Marionette on the runtime process solely to inspect the fixture.
     os.environ["MOZ_APP_LAUNCHER"] = str(app / "zoar-browser.exe")
     os.environ["MOZ_APP_REMOTINGNAME"] = "zoar-browser"
+    os.environ["MOZ_PURGE_CACHES"] = "1"
+    for name in ("XUL_APP_FILE", "XRE_PROFILE_PATH", "XRE_PROFILE_LOCAL_PATH"):
+        os.environ.pop(name, None)
     display = os.environ.get("ZOAR_UAT_DISPLAY", "headless")
     if display == "headless":
         os.environ["MOZ_HEADLESS"] = "1"
