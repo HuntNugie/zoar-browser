@@ -2,6 +2,7 @@
 """Package a Zoar Mach artifact build on Windows or macOS for QA."""
 
 import argparse
+import ctypes
 import json
 import os
 import pathlib
@@ -29,18 +30,230 @@ SETUP_ASSETS = PRODUCT_ROOT / "packaging/linux/setup/assets"
 
 
 def write_windows_icon(path: pathlib.Path) -> None:
-    # Preserve the approved artwork at each size. Modern Windows supports PNG
-    # resources inside ICO, including the 256 pixel frame.
-    sizes = (16, 24, 32, 48, 64, 128, 256)
-    images = [(BRANDING / f"default{size}.png").read_bytes() for size in sizes]
-    header = struct.pack("<HHH", 0, 1, len(sizes))
-    directory = bytearray()
-    offset = len(header) + 16 * len(sizes)
-    for size, png in zip(sizes, images):
-        dimension = size % 256
-        directory.extend(struct.pack("<BBBBHHII", dimension, dimension, 0, 0, 1, 32, len(png), offset))
-        offset += len(png)
-    path.write_bytes(header + directory + b"".join(images))
+    # Copy the pre-verified multi-size Zoar Hidden Path ICO (32-bit BGRA DIB for
+    # 16..128 px and PNG for 256 px) so executable resources, chrome window
+    # icons, shortcuts, and Zoar Setup share identical byte-exact artwork.
+    shutil.copyfile(BRANDING / "firefox.ico", path)
+
+
+def parse_windows_ico(ico_bytes: bytes) -> list[tuple[bytes, bytes]]:
+    if len(ico_bytes) < 6:
+        raise ValueError("Invalid ICO header")
+    reserved, icon_type, count = struct.unpack_from("<HHH", ico_bytes, 0)
+    if reserved != 0 or icon_type != 1 or count < 1:
+        raise ValueError(f"Unsupported ICO header: reserved={reserved}, type={icon_type}, count={count}")
+    frames: list[tuple[bytes, bytes]] = []
+    for index in range(count):
+        entry_offset = 6 + index * 16
+        entry_prefix = ico_bytes[entry_offset : entry_offset + 12]
+        size, data_offset = struct.unpack_from("<II", ico_bytes, entry_offset + 8)
+        payload = ico_bytes[data_offset : data_offset + size]
+        if len(payload) != size:
+            raise ValueError(f"Truncated ICO frame {index}")
+        frames.append((entry_prefix, payload))
+    return frames
+
+
+def patch_windows_pe_icons(exe_path: pathlib.Path, ico_path: pathlib.Path) -> None:
+    """Replace inherited Firefox Win32 PE icon resources in an artifact runtime."""
+    # Verify unsigned PE before modifying resources (artifact builds are unsigned).
+    with exe_path.open("rb") as binary:
+        dos = binary.read(64)
+        pe_offset = struct.unpack_from("<I", dos, 60)[0]
+        binary.seek(pe_offset + 24)
+        opt_magic = struct.unpack("<H", binary.read(2))[0]
+        # DataDirectory[4] is the Authenticode Security directory.
+        sec_offset = pe_offset + 24 + (112 if opt_magic == 0x20B else 96) + 4 * 8
+        binary.seek(sec_offset)
+        sec_rva, sec_size = struct.unpack("<II", binary.read(8))
+        if sec_rva != 0 or sec_size != 0:
+            raise ValueError(f"Refusing to patch Authenticode-signed binary: {exe_path}")
+
+    frames = parse_windows_ico(ico_path.read_bytes())
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    LOAD_LIBRARY_AS_DATAFILE = 0x00000002
+    LOAD_LIBRARY_AS_IMAGE_RESOURCE = 0x00000020
+    RT_ICON = ctypes.c_void_p(3)
+    RT_GROUP_ICON = ctypes.c_void_p(14)
+    PRESERVED_GROUPS = {6}  # IDI_DOCUMENT_PDF is a neutral PDF icon.
+    REQUIRED_GROUPS = (1, 2, 3, 4, 5, 32512)  # IDI_APPICON..IDI_PBMODE + IDI_APPLICATION
+
+    kernel32.LoadLibraryExW.restype = ctypes.c_void_p
+    kernel32.LoadLibraryExW.argtypes = [ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_uint32]
+    kernel32.FreeLibrary.restype = ctypes.c_int
+    kernel32.FreeLibrary.argtypes = [ctypes.c_void_p]
+    kernel32.FindResourceExW.restype = ctypes.c_void_p
+    kernel32.FindResourceExW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint16]
+    kernel32.LoadResource.restype = ctypes.c_void_p
+    kernel32.LoadResource.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    kernel32.LockResource.restype = ctypes.c_void_p
+    kernel32.LockResource.argtypes = [ctypes.c_void_p]
+    kernel32.SizeofResource.restype = ctypes.c_uint32
+    kernel32.SizeofResource.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    kernel32.BeginUpdateResourceW.restype = ctypes.c_void_p
+    kernel32.BeginUpdateResourceW.argtypes = [ctypes.c_wchar_p, ctypes.c_int]
+    kernel32.UpdateResourceW.restype = ctypes.c_int
+    kernel32.UpdateResourceW.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint16, ctypes.c_void_p, ctypes.c_uint32,
+    ]
+    kernel32.EndUpdateResourceW.restype = ctypes.c_int
+    kernel32.EndUpdateResourceW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+
+    ENUMRESNAMEPROC = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+    ENUMRESLANGPROC = ctypes.WINFUNCTYPE(
+        ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint16, ctypes.c_void_p
+    )
+    kernel32.EnumResourceNamesW.restype = ctypes.c_int
+    kernel32.EnumResourceNamesW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ENUMRESNAMEPROC, ctypes.c_void_p]
+    kernel32.EnumResourceLanguagesW.restype = ctypes.c_int
+    kernel32.EnumResourceLanguagesW.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ENUMRESLANGPROC, ctypes.c_void_p
+    ]
+
+    def decode_res_id(raw_name: int):
+        return raw_name if (raw_name >> 16) == 0 else ctypes.wstring_at(raw_name)
+
+    def to_res_arg(res_id):
+        if isinstance(res_id, int):
+            return ctypes.c_void_p(res_id), None
+        buf = ctypes.create_unicode_buffer(res_id)
+        return ctypes.cast(buf, ctypes.c_void_p), buf
+
+    def read_res_bytes(module: int, rtype: ctypes.c_void_p, res_id, lang: int) -> bytes:
+        res_ptr, _keepalive = to_res_arg(res_id)
+        hres = kernel32.FindResourceExW(module, rtype, res_ptr, lang)
+        if not hres:
+            raise ctypes.WinError(ctypes.get_last_error())
+        size = kernel32.SizeofResource(module, hres)
+        hmem = kernel32.LoadResource(module, hres)
+        ptr = kernel32.LockResource(hmem)
+        return ctypes.string_at(ptr, size)
+
+    existing_groups: list[tuple[int | str, int]] = []
+    existing_icons: list[tuple[int | str, int]] = []
+    preserved_icon_ids: set[int] = set()
+
+    module = kernel32.LoadLibraryExW(str(exe_path), None, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE)
+    if not module:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        def collect(rtype: ctypes.c_void_p, dest: list[tuple[int | str, int]]) -> None:
+            names: list[int | str] = []
+
+            @ENUMRESNAMEPROC
+            def on_name(_mod, _typ, name, _param):
+                names.append(decode_res_id(name))
+                return 1
+
+            kernel32.EnumResourceNamesW(module, rtype, on_name, None)
+            for name in names:
+                @ENUMRESLANGPROC
+                def on_lang(_mod, _typ, _name, lang, _param):
+                    dest.append((name, int(lang)))
+                    return 1
+
+                res_ptr, _keepalive = to_res_arg(name)
+                kernel32.EnumResourceLanguagesW(module, rtype, res_ptr, on_lang, None)
+
+        collect(RT_GROUP_ICON, existing_groups)
+        collect(RT_ICON, existing_icons)
+
+        for name, lang in existing_groups:
+            if name in PRESERVED_GROUPS:
+                blob = read_res_bytes(module, RT_GROUP_ICON, name, lang)
+                if len(blob) >= 6:
+                    _, _, cnt = struct.unpack_from("<HHH", blob, 0)
+                    for i in range(cnt):
+                        if 6 + (i + 1) * 14 <= len(blob):
+                            icon_id = struct.unpack_from("<H", blob, 6 + i * 14 + 12)[0]
+                            preserved_icon_ids.add(icon_id)
+    finally:
+        kernel32.FreeLibrary(module)
+
+    target_langs = sorted({lang for name, lang in existing_groups if name not in PRESERVED_GROUPS}) or [1033]
+    primary_lang = target_langs[0]
+    first_icon_id = max(preserved_icon_ids, default=0) + 1
+
+    group_entries = bytearray(struct.pack("<HHH", 0, 1, len(frames)))
+    for idx, (entry_prefix, _payload) in enumerate(frames):
+        group_entries.extend(entry_prefix + struct.pack("<H", first_icon_id + idx))
+    group_blob = bytes(group_entries)
+
+    target_groups: list[tuple[int | str, int]] = []
+    seen_group_keys: set[tuple[int | str, int]] = set()
+    for name, lang in existing_groups:
+        if name in PRESERVED_GROUPS:
+            continue
+        key = (name, lang)
+        if key not in seen_group_keys:
+            seen_group_keys.add(key)
+            target_groups.append(key)
+    for req_id in REQUIRED_GROUPS:
+        if not any(name == req_id for name, _ in target_groups):
+            target_groups.append((req_id, primary_lang))
+
+    update_handle = kernel32.BeginUpdateResourceW(str(exe_path), False)
+    if not update_handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    committed = False
+    try:
+        for name, lang in existing_icons:
+            if isinstance(name, int) and name in preserved_icon_ids:
+                continue
+            res_ptr, _keepalive = to_res_arg(name)
+            if not kernel32.UpdateResourceW(update_handle, RT_ICON, res_ptr, lang, None, 0):
+                raise ctypes.WinError(ctypes.get_last_error())
+        for name, lang in existing_groups:
+            if name in PRESERVED_GROUPS:
+                continue
+            res_ptr, _keepalive = to_res_arg(name)
+            if not kernel32.UpdateResourceW(update_handle, RT_GROUP_ICON, res_ptr, lang, None, 0):
+                raise ctypes.WinError(ctypes.get_last_error())
+
+        icon_langs = sorted({lang for _, lang in target_groups})
+        for lang in icon_langs:
+            for idx, (_entry_prefix, payload) in enumerate(frames):
+                buf = ctypes.create_string_buffer(payload, len(payload))
+                if not kernel32.UpdateResourceW(
+                    update_handle, RT_ICON, ctypes.c_void_p(first_icon_id + idx), lang, buf, len(payload)
+                ):
+                    raise ctypes.WinError(ctypes.get_last_error())
+
+        gbuf = ctypes.create_string_buffer(group_blob, len(group_blob))
+        for name, lang in target_groups:
+            res_ptr, _keepalive = to_res_arg(name)
+            if not kernel32.UpdateResourceW(
+                update_handle, RT_GROUP_ICON, res_ptr, lang, gbuf, len(group_blob)
+            ):
+                raise ctypes.WinError(ctypes.get_last_error())
+
+        if not kernel32.EndUpdateResourceW(update_handle, False):
+            raise ctypes.WinError(ctypes.get_last_error())
+        committed = True
+    finally:
+        if not committed:
+            kernel32.EndUpdateResourceW(update_handle, True)
+
+    # Verify the patched executable immediately so no Firefox icon can survive.
+    verify_mod = kernel32.LoadLibraryExW(str(exe_path), None, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE)
+    if not verify_mod:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        for req_id in (1, 5, 32512):
+            matching_langs = [lang for name, lang in target_groups if name == req_id]
+            if not matching_langs:
+                raise ValueError(f"Missing required icon group {req_id} in {exe_path}")
+            lang = matching_langs[0]
+            actual_group = read_res_bytes(verify_mod, RT_GROUP_ICON, req_id, lang)
+            if actual_group != group_blob:
+                raise ValueError(f"Icon group {req_id} mismatch in {exe_path}")
+            for idx, (_prefix, expected_payload) in enumerate(frames):
+                actual_frame = read_res_bytes(verify_mod, RT_ICON, first_icon_id + idx, lang)
+                if actual_frame != expected_payload:
+                    raise ValueError(f"Icon frame {first_icon_id + idx} mismatch in {exe_path}")
+    finally:
+        kernel32.FreeLibrary(verify_mod)
 
 
 def write_mac_icon(path: pathlib.Path) -> None:
@@ -144,13 +357,52 @@ def package_windows(objdir: pathlib.Path, stage: pathlib.Path, out_dir: pathlib.
     shutil.copyfile(source / "launcher.go", launcher_dir / "main.go")
     icon = launcher_dir / "zoar.ico"
     write_windows_icon(icon)
+
+    # Replace inherited Firefox PE icon resources in the prebuilt artifact
+    # firefox.exe and install chrome window icons + standalone zoar-browser.ico.
+    patch_windows_pe_icons(runtime / "firefox.exe", icon)
+    shutil.copyfile(icon, payload / "zoar-browser.ico")
+    chrome_icons_dir = runtime / "browser" / "chrome" / "icons" / "default"
+    chrome_icons_dir.mkdir(parents=True, exist_ok=True)
+    for icon_name in ("main-window.ico", "default.ico", "privatebrowsing.ico"):
+        shutil.copyfile(icon, chrome_icons_dir / icon_name)
+
     poster = stage / "aurora.png"
     source_poster = stage / "aurora.jpg"
     with zipfile.ZipFile(SETUP_ASSETS / "aurora-dark.zip") as aurora:
         source_poster.write_bytes(aurora.read("0000.jpg"))
     run([os.environ.get("ZOAR_MAGICK", "magick"), str(source_poster), "-resize", "328x628^",
          "-gravity", "center", "-extent", "328x628", str(poster)])
-    (launcher_dir / "launcher.rc").write_text('1 ICON "zoar.ico"\n', encoding="ascii")
+    ver_parts = [int(part) for part in engine["version"].split(".")] + [0]
+    ver_comma = ",".join(str(part) for part in ver_parts)
+    (launcher_dir / "launcher.rc").write_text(
+        '1 ICON "zoar.ico"\n'
+        "1 VERSIONINFO\n"
+        f"FILEVERSION {ver_comma}\n"
+        f"PRODUCTVERSION {ver_comma}\n"
+        "FILEOS 0x40004\n"
+        "FILETYPE 0x1\n"
+        "BEGIN\n"
+        '  BLOCK "StringFileInfo"\n'
+        "  BEGIN\n"
+        '    BLOCK "040904B0"\n'
+        "    BEGIN\n"
+        '      VALUE "CompanyName", "Zoar Browser Project"\n'
+        '      VALUE "FileDescription", "Zoar Browser"\n'
+        f'      VALUE "FileVersion", "{engine["version"]}"\n'
+        '      VALUE "InternalName", "zoar-browser"\n'
+        '      VALUE "OriginalFilename", "zoar-browser.exe"\n'
+        '      VALUE "ProductName", "Zoar Browser"\n'
+        f'      VALUE "ProductVersion", "{engine["version"]}"\n'
+        "    END\n"
+        "  END\n"
+        '  BLOCK "VarFileInfo"\n'
+        "  BEGIN\n"
+        '    VALUE "Translation", 0x0409, 1200\n'
+        "  END\n"
+        "END\n",
+        encoding="ascii",
+    )
     run([os.environ.get("ZOAR_WINDRES", "windres"), "-F", "pe-x86-64", "launcher.rc", "launcher.syso"], cwd=launcher_dir)
     go_env = {**os.environ, "GO111MODULE": "off", "GOOS": "windows", "GOARCH": "amd64", "CGO_ENABLED": "0"}
     launcher = payload / config["executableName"]

@@ -80,8 +80,8 @@
       },
       {
         "file": "0007-native-settings-branding.patch",
-        "sha256": "98d62e65f3674128d283ae923a831d5ab95d1df522d2d6eb2fcafaa706a94a27",
-        "description": "Use the official colored Zoar mark in native Settings"
+        "sha256": "d1bb52e934bba00c5eab830d13e0abac551d119e09eff9fbe27ec6b2b1414628",
+        "description": "Use official Zoar logo and Deep Purple/Lavender illustrations in native Settings and Trust Panel"
       }
     ]
   }

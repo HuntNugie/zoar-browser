@@ -14,14 +14,16 @@ import (
 const (
 	browserMutex = `Local\ZoarBrowserRunning`
 	setupMutex   = `Local\ZoarBrowserSetup`
+	appUserModel = "ZoarBrowser.PureFocus"
 )
 
 var (
-	kernel32          = syscall.NewLazyDLL("kernel32.dll")
-	createMutex       = kernel32.NewProc("CreateMutexW")
-	openMutex         = kernel32.NewProc("OpenMutexW")
-	getFileAttributes = kernel32.NewProc("GetFileAttributesW")
-	messageBox        = syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW")
+	kernel32               = syscall.NewLazyDLL("kernel32.dll")
+	createMutex            = kernel32.NewProc("CreateMutexW")
+	openMutex              = kernel32.NewProc("OpenMutexW")
+	getFileAttributes      = kernel32.NewProc("GetFileAttributesW")
+	messageBox             = syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW")
+	setProcessExplicitAUMID = syscall.NewLazyDLL("shell32.dll").NewProc("SetCurrentProcessExplicitAppUserModelID")
 )
 
 func main() {
@@ -38,6 +40,7 @@ func utf16(text string) *uint16 {
 }
 
 func launch() error {
+	setProcessExplicitAUMID.Call(uintptr(unsafe.Pointer(utf16(appUserModel))))
 	// Hold a reference until the browser exits. Setup checks this mutex;
 	// checking Setup's mutex here also covers simultaneous launches.
 	browser, _, err := createMutex.Call(0, 0, uintptr(unsafe.Pointer(utf16(browserMutex))))

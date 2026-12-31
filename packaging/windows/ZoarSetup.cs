@@ -30,17 +30,19 @@ namespace ZoarSetup
             if (arguments.Length != 0)
             {
                 bool silent = false;
+                bool desktopIcon = false;
                 foreach (string argument in arguments)
                 {
                     switch (argument.ToUpperInvariant())
                     {
                         case "/VERYSILENT": case "/SILENT": silent = true; break;
+                        case "/TASKS=DESKTOPICON": desktopIcon = true; break;
                         case "/SUPPRESSMSGBOXES": case "/NORESTART": break;
                         default: return 2;
                     }
                 }
                 if (!silent) return 2;
-                try { return Run(false, IntPtr.Zero, null); }
+                try { return Run(desktopIcon, IntPtr.Zero, null); }
                 catch (Exception) { return 1; }
             }
             var app = new Application();
