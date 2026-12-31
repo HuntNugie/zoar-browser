@@ -319,6 +319,31 @@ def prepare_windows_runtime(runtime: pathlib.Path) -> None:
             raise ValueError(f"Unexpected agent or service in the Zoar Windows runtime: {filename}")
 
 
+def build_windows_mcp_companion(stage: pathlib.Path, runtime: pathlib.Path, source: pathlib.Path) -> None:
+    """Build and bundle the hardened Windows named-pipe helper and Node MCP sidecar."""
+    go_exe = os.environ.get("ZOAR_GO", "go")
+    pipe_src = source / "mcp-pipe"
+    pipe_out = runtime / "zoar-mcp-pipe.exe"
+    go_env = {**os.environ, "GOOS": "windows", "GOARCH": "amd64", "CGO_ENABLED": "0"}
+    run([go_exe, "build", "-trimpath", "-buildvcs=false", "-o", str(pipe_out), "./cmd/zoar-mcp-pipe"],
+        cwd=pipe_src, env=go_env)
+    if windows_machine(pipe_out) != 0x8664:
+        raise ValueError("zoar-mcp-pipe.exe is not an x86-64 executable")
+
+    npm_cmd = shutil.which("npm.cmd") or shutil.which("npm") or "npm"
+    mcp_src = PRODUCT_ROOT / "mcp-server"
+    workspace = stage / "mcp-build-win"
+    shutil.copytree(mcp_src, workspace, ignore=shutil.ignore_patterns("node_modules", "dist"))
+    run([npm_cmd, "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=workspace)
+    run([npm_cmd, "run", "build"], cwd=workspace)
+    run([npm_cmd, "prune", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=workspace)
+    dest = runtime / "zoar-mcp-sidecar"
+    shutil.copytree(workspace / "dist" / "src", dest / "dist" / "src")
+    shutil.copytree(workspace / "node_modules", dest / "node_modules", ignore=shutil.ignore_patterns(".bin"))
+    for name in ("package.json", "package-lock.json", "README.md", "IPC-CONTRACT.md"):
+        shutil.copy2(workspace / name, dest / name)
+
+
 def package_windows(objdir: pathlib.Path, stage: pathlib.Path, out_dir: pathlib.Path, engine: dict):
     source = PRODUCT_ROOT / "packaging/windows"
     config = json.loads((source / "installer-config.json").read_text(encoding="utf-8"))
@@ -348,6 +373,7 @@ def package_windows(objdir: pathlib.Path, stage: pathlib.Path, out_dir: pathlib.
     payload = stage / "payload"
     payload.mkdir()
     runtime = runtime.rename(payload / "runtime")
+    build_windows_mcp_companion(stage, runtime, source)
     metadata = package_metadata(engine, config["isolatedProfileDir"])
     inject_runtime_overlays(runtime, metadata)
     copy_docs(payload / "licenses")

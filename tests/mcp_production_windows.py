@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""Native Windows G5 security & simplified-connection validation for packaged Zoar Browser."""
+
+import argparse
+import contextlib
+import json
+import os
+from pathlib import Path
+import queue
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+PRODUCT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PRODUCT / "src/browser/components/zoar/test/benchmarks"))
+from lazy_restore import Marionette, common, port_number, wait_for
+
+GATEWAY = common + """
+const { ZoarMcpGateway: gateway } = ChromeUtils.importESModule(
+  'moz-src:///browser/components/zoar/mcp/ZoarMcpGateway.sys.mjs');
+"""
+
+
+class WindowsStdioMcpClient:
+    def __init__(self, config, label, stack, log):
+        env = {**os.environ, **config.get("env", {}), "ZOAR_MCP_CLIENT_LABEL": label}
+        self.process = stack.enter_context(subprocess.Popen(
+            [config["command"], *config["args"]],
+            env=env,
+            text=True,
+            encoding="utf-8",
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=log,
+        ))
+        stack.callback(self.close)
+        self._lines = queue.Queue()
+        self._reader = threading.Thread(target=self._pump, daemon=True)
+        self._reader.start()
+        self.serial = 0
+        self.send("initialize", {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": {"name": label, "version": "1.0.0"},
+        })
+        init_res = self.read()
+        assert init_res["serverInfo"]["name"]
+        self.send("notifications/initialized", {}, notify=True)
+
+    def _pump(self):
+        try:
+            for line in self.process.stdout:
+                self._lines.put(line)
+        except Exception:
+            pass
+        finally:
+            self._lines.put(None)
+
+    def send(self, method, params, notify=False):
+        self.serial += 1
+        request = {"jsonrpc": "2.0", "method": method, "params": params}
+        if not notify:
+            request["id"] = self.serial
+        self.process.stdin.write(json.dumps(request) + "\n")
+        self.process.stdin.flush()
+
+    def read(self, timeout=20):
+        line = self._lines.get(timeout=timeout)
+        if line is None:
+            raise RuntimeError("Sidecar stdout closed unexpectedly")
+        reply = json.loads(line)
+        assert reply["id"] == self.serial, reply
+        return reply["result"]
+
+    def tool(self, name, arguments=None):
+        self.send("tools/call", {"name": name, "arguments": arguments or {}})
+
+    def close(self):
+        if self.process.poll() is None:
+            try:
+                self.process.stdin.close()
+            except Exception:
+                pass
+            try:
+                self.process.wait(5)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+
+
+def click(browser, selector, *, chrome=False):
+    target = "win.document" if chrome else "win.gBrowser.selectedBrowser.contentDocument"
+    return browser.script(common + f"""
+      const node = {target}?.querySelector(arguments[0]);
+      if (!node || node.disabled || !node.getClientRects().length) return false;
+      win.focus();
+      node.scrollIntoView({{ block: 'nearest' }});
+      const r = node.getBoundingClientRect();
+      const view = node.ownerDocument.defaultView;
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      const input = {{ identifier: view.windowUtils.DEFAULT_MOUSE_POINTER_ID, button: 0,
+        clickCount: 1, inputSource: view.MouseEvent.MOZ_SOURCE_MOUSE }};
+      view.synthesizeMouseEvent('mousedown', x, y, input, {{}});
+      view.synthesizeMouseEvent('mouseup', x, y, input, {{}});
+      return true;
+    """, selector)
+
+
+def control(browser, selector):
+    return browser.script(common + """
+      const node = win.gBrowser.selectedBrowser.contentDocument?.querySelector(arguments[0]);
+      return Boolean(node && !node.disabled && node.getClientRects().length);
+    """, selector)
+
+
+def state(browser):
+    return browser.script(GATEWAY + """
+      const s = gateway.getUiState(win);
+      return {
+        eligible: s.eligibility.eligible,
+        kind: s.eligibility.profileKind,
+        reason: s.eligibility.reason,
+        enabled: s.enabled,
+        transport: s.transport,
+        open: s.pairingWindow?.open,
+        agents: s.connectedAgents.map(a => [a.claimedLabel, a.status]),
+        pending: s.pendingPairings.length,
+        winPref: Services.prefs.getBoolPref('zoar.mcp.windows.enabled', false),
+        devPref: Services.prefs.getBoolPref('zoar.mcp.isolatedTestProfile', false),
+      };
+    """)
+
+
+def run(launcher: Path, output: Path):
+    port = port_number()
+    with tempfile.TemporaryDirectory(prefix="zoar-win-g5-") as scratch, contextlib.ExitStack() as stack:
+        root = Path(scratch)
+        appdata = root / "AppData" / "Roaming"
+        localappdata = root / "AppData" / "Local"
+        userprofile = root / "UserProfile"
+        for d in (appdata, localappdata, userprofile):
+            d.mkdir(parents=True, exist_ok=True)
+        profile = appdata / "Zoar Browser" / "Profiles" / "default"
+        profile.mkdir(parents=True, exist_ok=True)
+        # Step 1: Verify Windows MCP is disabled by default before harness opt-in.
+        (profile / "user.js").write_text(f'user_pref("marionette.port", {port});\n', encoding="utf-8")
+
+        env = {
+            **os.environ,
+            "APPDATA": str(appdata),
+            "LOCALAPPDATA": str(localappdata),
+            "USERPROFILE": str(userprofile),
+            "MOZ_HEADLESS": "1",
+        }
+        browser_log = stack.enter_context((output / "windows-g5-browser.log").open("w", encoding="utf-8"))
+        client_log = stack.enter_context((output / "windows-g5-client.log").open("w", encoding="utf-8"))
+
+        process = stack.enter_context(subprocess.Popen(
+            [str(launcher), "--new-instance", "--marionette", "--remote-allow-system-access"],
+            env=env,
+            stdout=browser_log,
+            stderr=subprocess.STDOUT,
+        ))
+        stack.callback(lambda: process.terminate() if process.poll() is None else None)
+        browser = Marionette(port, process)
+        browser.socket.settimeout(25)
+        stack.callback(browser.close)
+
+        initial = wait_for(lambda: state(browser), "default Windows profile state")
+        assert initial["winPref"] is False, initial
+        assert initial["eligible"] is False, initial
+        assert initial["reason"] == "windows_mcp_disabled_pending_validation", initial
+        assert initial["enabled"] is False, initial
+        endpoint = profile / "zoar-mcp" / "endpoint.json"
+        assert not endpoint.exists()
+        print("PASS Windows MCP fails closed by default pending native validation", flush=True)
+
+        # Step 2: Enable native Windows validation gate for the live G5 security harness.
+        browser.script("Services.prefs.setBoolPref('zoar.mcp.windows.enabled', true); return true;")
+        info = wait_for(lambda: state(browser), "enabled Windows G5 profile state")
+        assert info["eligible"] and info["kind"] == "production", info
+        assert info["enabled"] is False and not endpoint.exists()
+
+        browser.script(common + "win.openTrustedLinkIn('about:zoar-settings#ai-agents', 'current');")
+        toggle = "#zoar-focus-mcp-enabled"
+        wait_for(lambda: control(browser, toggle), "AI & Agents opt-in switch")
+        # Untrusted DOM click must fail closed.
+        browser.script(common + "win.gBrowser.selectedBrowser.contentDocument.querySelector(arguments[0]).click();", toggle)
+        assert not state(browser)["enabled"]
+        assert click(browser, toggle)
+        wait_for(lambda: state(browser)["enabled"] and endpoint.exists(), "trusted Windows named-pipe enable")
+        ep_data = json.loads(endpoint.read_text(encoding="utf-8"))
+        assert ep_data["transport"] == "win32-named-pipe", ep_data
+        assert ep_data["pipeName"].startswith(r"\\.\pipe\zoar-mcp-"), ep_data
+        print("PASS Windows named-pipe listener started on ordinary Zoar profile", flush=True)
+
+        # Step 3: Static secret-free client config (no pairing ticket in JSON!).
+        static_cfg = browser.script(GATEWAY + "return JSON.parse(gateway.getStaticAgentConfiguration(win));")["mcpServers"]["zoar"]
+        assert "ZOAR_MCP_PAIRING_TICKET" not in static_cfg.get("env", {}), static_cfg
+
+        # Start ONE long-lived external stdio client BEFORE opening any pairing window.
+        client_a = WindowsStdioMcpClient(static_cfg, "Win G5 Antigravity", stack, client_log)
+        # Unsolicited request with closed pairing window must fail closed with ZERO dialog.
+        client_a.tool("zoar_status")
+        unsolicited = client_a.read()
+        assert unsolicited["isError"] and state(browser)["pending"] == 0
+
+        # Invalid explicit ticket must be rejected with ZERO dialog even when window is open.
+        assert click(browser, "#zoar-focus-mcp-pair-btn")
+        wait_for(lambda: state(browser)["open"], "pairing window open")
+        bad_client = WindowsStdioMcpClient(
+            {**static_cfg, "env": {**static_cfg["env"], "ZOAR_MCP_PAIRING_TICKET": "0" * 32}},
+            "Win G5 Wrong Ticket",
+            stack,
+            client_log,
+        )
+        bad_client.tool("zoar_status")
+        assert bad_client.read()["isError"] and state(browser)["pending"] == 0
+        bad_client.close()
+
+        # Connect -> Approve (Connect & Allow read-only metadata in ONE dialog) -> Connected!
+        client_a.tool("zoar_status")
+        wait_for(lambda: state(browser)["pending"] == 1, "unified trusted approval dialog")
+        assert click(browser, "#zoar-mcp-pairing-connect-allow", chrome=True)
+        status_res = client_a.read()
+        assert not status_res.get("isError"), status_res
+        status_payload = json.loads(status_res["content"][0]["text"])
+        assert status_payload["transport"] == "stdio+win32-pipe", status_payload
+        assert status_payload["accessLevel"] == "read-only-metadata", status_payload
+
+        # Metadata tool works immediately after unified approval.
+        client_a.tool("workspace_list")
+        ws_res = client_a.read()
+        assert not ws_res.get("isError"), ws_res
+
+        # Second concurrent client (Agent B) connects connection-only.
+        assert click(browser, "#zoar-focus-mcp-pair-btn")
+        wait_for(lambda: state(browser)["open"], "second pairing window")
+        client_b = WindowsStdioMcpClient(static_cfg, "Win G5 Agent B", stack, client_log)
+        client_b.tool("zoar_status")
+        wait_for(lambda: state(browser)["pending"] == 1, "second agent dialog")
+        assert click(browser, "#zoar-mcp-pairing-connect", chrome=True)
+        assert not client_b.read().get("isError")
+        client_b.tool("workspace_list")
+        assert client_b.read()["isError"], "Connection-only Agent B must be denied workspace_list"
+        print("PASS Windows named-pipe unified Connect->Approve->Connected and multi-agent isolation", flush=True)
+
+        # Disconnect Agent A from Settings, then RE-PAIR THE SAME ALREADY-RUNNING SIDECAR without restart!
+        assert click(browser, "[data-disconnect-agent]")
+        wait_for(lambda: len(state(browser)["agents"]) == 1, "Agent A disconnected")
+        client_a.tool("zoar_status")
+        assert client_a.read()["isError"], "Disconnected Agent A must fail closed"
+
+        assert click(browser, "#zoar-focus-mcp-pair-btn")
+        wait_for(lambda: state(browser)["open"], "re-pair window")
+        client_a.tool("zoar_status")
+        wait_for(lambda: state(browser)["pending"] == 1, "re-pair dialog on already-running sidecar")
+        assert click(browser, "#zoar-mcp-pairing-connect", chrome=True)
+        assert not client_a.read().get("isError")
+        print("PASS repeated pairing on already-running Windows sidecar (zero sidecar restart)", flush=True)
+
+        # Emergency Stop invalidates everything and removes endpoint descriptor.
+        assert click(browser, "#zoar-agents-emergency-stop")
+        wait_for(lambda: not state(browser)["enabled"] and not endpoint.exists(), "Emergency Stop")
+        client_a.tool("zoar_status")
+        assert client_a.read()["isError"]
+        client_b.tool("zoar_status")
+        assert client_b.read()["isError"]
+        print("PASS Windows Emergency Stop, named-pipe teardown, and zero silent reconnect", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("launcher", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+    run(args.launcher.resolve(), args.output)

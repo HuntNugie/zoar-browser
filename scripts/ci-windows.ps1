@@ -209,11 +209,13 @@ function Test-InstalledPackage {
     $launcher = Join-Path $installDir 'zoar-browser.exe'
     $iconFile = Join-Path $installDir 'zoar-browser.ico'
     $browser = Join-Path $installDir 'runtime\firefox.exe'
+    $pipeHelper = Join-Path $installDir 'runtime\zoar-mcp-pipe.exe'
+    $mcpSidecar = Join-Path $installDir 'runtime\zoar-mcp-sidecar\dist\src\index.js'
     $windowIcon = Join-Path $installDir 'runtime\browser\chrome\icons\default\main-window.ico'
     $visualTile = Join-Path $installDir 'runtime\browser\VisualElements\VisualElements_150.png'
     $uninstaller = Join-Path $installDir 'unins000.exe'
     $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Zoar Browser\Zoar Browser.lnk'
-    foreach ($required in $launcher, $iconFile, $browser, $windowIcon, $visualTile, $uninstaller, $startMenu, $desktopShortcut) {
+    foreach ($required in $launcher, $iconFile, $browser, $pipeHelper, $mcpSidecar, $windowIcon, $visualTile, $uninstaller, $startMenu, $desktopShortcut) {
         if (!(Test-Path -LiteralPath $required -PathType Leaf)) {
             throw "Installer did not create expected file: $required"
         }
@@ -275,6 +277,27 @@ function Test-InstalledPackage {
         Start-Sleep -Milliseconds 500
     } while ([DateTime]::UtcNow -lt $deadline)
     if ($running) { throw 'The isolated browser process group did not exit' }
+
+    # Run native Windows MCP named-pipe Go unit/ACL tests, sidecar tests, and packaged Windows G5 harness.
+    Push-Location (Join-Path $env:GITHUB_WORKSPACE 'packaging\windows\mcp-pipe')
+    try {
+        & $env:ZOAR_GO test -v ./... 2>&1 | Tee-Object -FilePath (Join-Path $logs 'windows-mcp-pipe-go-tests.log')
+        if ($LASTEXITCODE -ne 0) { throw "Windows MCP named-pipe Go tests failed ($LASTEXITCODE)" }
+    } finally {
+        Pop-Location
+    }
+    Push-Location (Join-Path $env:GITHUB_WORKSPACE 'mcp-server')
+    try {
+        npm ci --ignore-scripts --no-audit --no-fund
+        npm test 2>&1 | Tee-Object -FilePath (Join-Path $logs 'windows-mcp-sidecar-tests.log')
+        if ($LASTEXITCODE -ne 0) { throw "Windows MCP sidecar tests failed ($LASTEXITCODE)" }
+    } finally {
+        Pop-Location
+    }
+    python (Join-Path $env:GITHUB_WORKSPACE 'tests\mcp_production_windows.py') $launcher $logs 2>&1 |
+        Tee-Object -FilePath (Join-Path $logs 'windows-mcp-g5.log')
+    if ($LASTEXITCODE -ne 0) { throw "Windows MCP G5 native validation failed ($LASTEXITCODE)" }
+    Write-Output 'PASS native Windows MCP named-pipe unit tests, sidecar tests, and packaged G5 harness'
 
     # Simulate an upgrade from an older installation whose desktop shortcut lacked
     # IconLocation and AppUserModelID, verifying silent upgrade repairs it while preserving profile data.

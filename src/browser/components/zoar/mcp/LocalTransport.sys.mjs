@@ -273,12 +273,17 @@ export async function cleanupStaleRuntimeFiles(profileDir) {
 
   report.checked = true;
 
-  // Sweep any leftover non-symlink owned temp files inside zoar-mcp/.
+  // Sweep any leftover non-symlink owned temp files or stale pairing challenge inside zoar-mcp/.
   try {
     const children = await IOUtils.getChildren(endpointDir);
     for (const child of children) {
       const name = PathUtils.filename(child);
-      if (name.startsWith("endpoint.tmp") || name === "endpoint.json.tmp") {
+      if (
+        name.startsWith("endpoint.tmp") ||
+        name === "endpoint.json.tmp" ||
+        name === "pairing-challenge.json" ||
+        name.startsWith("challenge.tmp")
+      ) {
         safeUnlinkOwnedLeafSync(child, "file");
       }
     }
