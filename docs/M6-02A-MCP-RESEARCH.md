@@ -107,7 +107,7 @@ The following scenarios cannot be fully exercised on a headless GitHub-hosted Wi
 - [ ] Fresh launch has MCP bridge **OFF by default** (zero listeners, zero `endpoint.json`).
 - [ ] On Windows QA installer, `about:zoar-settings#ai-agents` shows MCP available **without editing `about:config`**, while remaining OFF until explicit click.
 - [ ] Clicking **Configure** on Antigravity merges `zoar` into `mcp_config.json` non-destructively (existing servers intact, zero pairing tickets/secrets in JSON).
-- [ ] Clicking **Connect** opens 60s pairing window; external client triggers one unified approval dialog; checking **Enable Research mode** and clicking **Connect & Allow** connects and grants Research scope in one step.
+- [ ] Click **Connect** and leave the settings page open. After more than a minute, ask the client to check Zoar status and wait for the unified approval dialog. Choose **Connect & Allow** with **Enable Research mode** selected to grant the chosen Research scope. Verify **Cancel** also ends a pending request.
 - [ ] Disconnecting an agent from Settings revokes access immediately; re-connecting the same already-running client works without restarting the sidecar.
 - [ ] Opening a Private Browsing window blocks MCP dialogs and never exposes private tabs.
 - [ ] Clicking **Emergency Stop** immediately terminates active grants, credentials, and IPC listeners with zero silent reconnect.

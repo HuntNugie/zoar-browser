@@ -413,7 +413,7 @@ export function loadIpcEndpointDescriptor(
 
 /**
  * Reads an active short-lived internal pairing challenge written by Zoar
- * Browser when the user explicitly opens a bounded 60-second pairing window.
+ * Browser while the user is waiting for a local connection.
  *
  * Returns null cleanly if no pairing window is open or if the challenge is
  * expired. Refuses symlinks, non-owner files, or overly permissive files.
