@@ -13,6 +13,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows-mcp-security:
+    if: >-
+      github.repository == 'HuntNugie/zoar-browser' &&
+      toJSON(github.event.repository.private) == 'false' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'feature/m6-02-cross-platform-validation' &&
+      github.event.pull_request.draft &&
+      github.event.label.name == 'm6-02-ci-windows-mcp'
+    name: Windows MCP Security & Sidecar (fast)
+    runs-on: windows-2025
+    timeout-minutes: 15
+
+    steps:
+      - name: Preserve upstream file bytes on Windows
+        shell: pwsh
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+
+      - name: Check out the approved PR revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Run standalone Windows MCP security & sidecar suite
+        shell: pwsh
+        run: ./scripts/test-windows-mcp.ps1 -LogsDir "${{ runner.temp }}/zoar-mcp-logs"
+
+      - name: Upload Windows MCP security logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zoar-windows-mcp-logs
+          path: ${{ runner.temp }}/zoar-mcp-logs/*.log
+          if-no-files-found: warn
+          retention-days: 7
+
   build:
     if: >-
       github.repository == 'HuntNugie/zoar-browser' &&
