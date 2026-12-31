@@ -333,10 +333,20 @@ test("protocol negotiation supports older revision 2025-03-26 and graceful SIGTE
   }
   child.kill("SIGTERM");
 
-  const exitCode = await new Promise<number | null>(resolve => {
-    child.once("exit", code => resolve(code));
+  const exited = await new Promise<{
+    code: number | null;
+    signal: NodeJS.Signals | null;
+  }>(resolve => {
+    child.once("exit", (code, signal) => resolve({ code, signal }));
   });
-  assert.equal(exitCode, 0, "Sidecar exits cleanly on SIGTERM");
+  if (process.platform === "win32") {
+    assert.ok(
+      exited.code === 0 || exited.signal === "SIGTERM",
+      `Sidecar terminated cleanly on Windows (code=${exited.code}, signal=${exited.signal})`
+    );
+  } else {
+    assert.equal(exited.code, 0, "Sidecar exits cleanly on SIGTERM");
+  }
   assert.equal(await waitUntilExited(pid, 2000), true, "Zero orphan process after SIGTERM");
 
   const initResp = stdoutLines

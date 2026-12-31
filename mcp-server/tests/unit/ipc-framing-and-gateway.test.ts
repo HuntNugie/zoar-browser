@@ -65,7 +65,7 @@ test("IpcFrameDecoder reassembles 1-byte chunks and rejects oversized headers be
   );
 });
 
-test("SEC-B3 loadIpcEndpointDescriptor & validateManagedSocketPath enforce confinement, ownership, mode, and non-symlink safety", async () => {
+test("SEC-B3 loadIpcEndpointDescriptor & validateManagedSocketPath enforce confinement, ownership, mode, and non-symlink safety", { skip: process.platform === "win32" }, async () => {
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "zoar-ep-test-"));
   const epDir = path.join(tmpBase, "zoar-mcp");
   fs.mkdirSync(epDir, { mode: 0o700 });
@@ -217,7 +217,7 @@ test("SEC-B3 loadIpcEndpointDescriptor & validateManagedSocketPath enforce confi
   }
 });
 
-test("IpcZoarGateway fails closed when unpaired and forwards authorized M5-03 metadata ops without mock fallback", async () => {
+test("IpcZoarGateway fails closed when unpaired and forwards authorized M5-03 metadata ops without mock fallback", { skip: process.platform === "win32" }, async () => {
   const gw = new IpcZoarGateway({
     socketPath: "/tmp/zm-dead00-00000000/ipc.sock",
     autoPairOnce: false,
@@ -414,7 +414,7 @@ test("IpcZoarGateway fails closed when unpaired and forwards authorized M5-03 me
   }
 });
 
-test("M5-05: EMERGENCY_STOP clears sidecar grant and preserves semantic error codes + hex redaction", async () => {
+test("M5-05: EMERGENCY_STOP clears sidecar grant and preserves semantic error codes + hex redaction", { skip: process.platform === "win32" }, async () => {
   // 1. Verify defensive stderr redaction of raw 64-hex credentials and credential= pairs
   const fakeCred = "a".repeat(64);
   const redacted = redactDiagnosticText(
@@ -540,7 +540,7 @@ test("M5-05: EMERGENCY_STOP clears sidecar grant and preserves semantic error co
   }
 });
 
-test("M6-02: already-running sidecar supports repeated pairing via internal challenge without restart & disables Streamable HTTP in V1", async () => {
+test("M6-02: Windows named-pipe descriptor validation, internal pairing challenge loader, and disabled Streamable HTTP boundary", async () => {
   // 1. Remote-ready Streamable HTTP boundary strictly disabled in V1.
   const httpStub = createDisabledStreamableHttpTransport();
   assert.equal(httpStub.kind, "streamable-http");
@@ -551,50 +551,86 @@ test("M6-02: already-running sidecar supports repeated pairing via internal chal
   );
 
   // 2. Windows named-pipe descriptor schema accepts valid local pipe and rejects remote/UNC names.
-  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "zoar-m602-ep-"));
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "zoar-m602-win-ep-"));
   const epDir = path.join(tmpBase, "zoar-mcp");
   fs.mkdirSync(epDir, { mode: 0o700 });
   const epFile = path.join(epDir, "endpoint.json");
   const challengeFile = path.join(epDir, "pairing-challenge.json");
 
-  const validWinPipe = "\\\\.\\pipe\\zoar-mcp-0123456789abcdef0123456789abcdef";
-  fs.writeFileSync(
-    epFile,
-    JSON.stringify({
-      protocolVersion: IPC_PROTOCOL_VERSION,
-      transport: "win32-named-pipe",
-      pipeName: validWinPipe,
-      pipePid: 4242,
-      pipeCreatedHigh: 31000000,
-      pipeCreatedLow: 123456,
-      instanceId: "inst-win-1",
-      profileHash: "winhash",
-      pid: 1000,
-    }),
-    { mode: 0o600 }
-  );
-  fs.chmodSync(epFile, 0o600);
-  const winDesc = loadIpcEndpointDescriptor(epFile);
-  assert.equal(winDesc.transport, "win32-named-pipe");
-  assert.equal(winDesc.pipeName, validWinPipe);
+  try {
+    const validWinPipe = "\\\\.\\pipe\\zoar-mcp-0123456789abcdef0123456789abcdef";
+    fs.writeFileSync(
+      epFile,
+      JSON.stringify({
+        protocolVersion: IPC_PROTOCOL_VERSION,
+        transport: "win32-named-pipe",
+        pipeName: validWinPipe,
+        pipePid: 4242,
+        pipeCreatedHigh: 31000000,
+        pipeCreatedLow: 123456,
+        instanceId: "inst-win-1",
+        profileHash: "winhash",
+        pid: 1000,
+      }),
+      { mode: 0o600 }
+    );
+    if (process.platform !== "win32") {
+      fs.chmodSync(epFile, 0o600);
+    }
+    const winDesc = loadIpcEndpointDescriptor(epFile);
+    assert.equal(winDesc.transport, "win32-named-pipe");
+    assert.equal(winDesc.pipeName, validWinPipe);
 
-  // Remote pipe name must fail schema validation.
-  fs.writeFileSync(
-    epFile,
-    JSON.stringify({
-      protocolVersion: IPC_PROTOCOL_VERSION,
-      transport: "win32-named-pipe",
-      pipeName: "\\\\evil.example\\pipe\\zoar-mcp-0123456789abcdef0123456789abcdef",
-      pipePid: 4242,
-      pipeCreatedHigh: 1,
-      pipeCreatedLow: 2,
-      instanceId: "inst-win-1",
-      profileHash: "winhash",
-    }),
-    { mode: 0o600 }
-  );
-  fs.chmodSync(epFile, 0o600);
-  assert.throws(() => loadIpcEndpointDescriptor(epFile), ZoarMcpError);
+    // Valid & expired internal pairing challenge loading.
+    assert.equal(loadInternalPairingChallenge(epFile, "inst-win-1"), null);
+    fs.writeFileSync(
+      challengeFile,
+      JSON.stringify({
+        version: 1,
+        challengeId: "ch-win-1",
+        pairingTicket: "aa".repeat(16),
+        instanceId: "inst-win-1",
+        expiresAt: Date.now() + 60_000,
+      }),
+      { mode: 0o600 }
+    );
+    if (process.platform !== "win32") {
+      fs.chmodSync(challengeFile, 0o600);
+    }
+    const ch = loadInternalPairingChallenge(epFile, "inst-win-1");
+    assert.equal(ch?.challengeId, "ch-win-1");
+    assert.equal(loadInternalPairingChallenge(epFile, "wrong-inst"), null);
+
+    // Remote pipe name must fail schema validation.
+    fs.writeFileSync(
+      epFile,
+      JSON.stringify({
+        protocolVersion: IPC_PROTOCOL_VERSION,
+        transport: "win32-named-pipe",
+        pipeName: "\\\\evil.example\\pipe\\zoar-mcp-0123456789abcdef0123456789abcdef",
+        pipePid: 4242,
+        pipeCreatedHigh: 1,
+        pipeCreatedLow: 2,
+        instanceId: "inst-win-1",
+        profileHash: "winhash",
+      }),
+      { mode: 0o600 }
+    );
+    if (process.platform !== "win32") {
+      fs.chmodSync(epFile, 0o600);
+    }
+    assert.throws(() => loadIpcEndpointDescriptor(epFile), ZoarMcpError);
+  } finally {
+    fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
+});
+
+test("M6-02: already-running sidecar supports repeated pairing via internal challenge without restart (POSIX Unix IPC)", { skip: process.platform === "win32" }, async () => {
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "zoar-m602-ep-"));
+  const epDir = path.join(tmpBase, "zoar-mcp");
+  fs.mkdirSync(epDir, { mode: 0o700 });
+  const epFile = path.join(epDir, "endpoint.json");
+  const challengeFile = path.join(epDir, "pairing-challenge.json");
 
   // 3. Repeated pairing on the SAME running IpcZoarGateway instance without restart!
   const sockDir = path.join("/tmp", `zm-abcdef-22334455-${process.pid}`);
