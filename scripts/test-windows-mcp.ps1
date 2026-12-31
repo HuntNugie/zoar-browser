@@ -31,15 +31,25 @@ using System.Threading.Tasks;
 
 public static class ZoarMcpWinHarness {
     [DllImport("advapi32.dll", SetLastError = true)]
-    private static extern bool SaferCreateLevel(uint dwScopeId, uint dwLevelId, uint openFlags, out IntPtr pLevelHandle, IntPtr lpReserved);
-    [DllImport("advapi32.dll", SetLastError = true)]
-    private static extern bool SaferComputeTokenFromLevel(IntPtr levelHandle, IntPtr inAccessToken, out IntPtr outAccessToken, uint dwFlags, IntPtr lpReserved);
-    [DllImport("advapi32.dll", SetLastError = true)]
-    private static extern bool SaferCloseLevel(IntPtr levelHandle);
-    [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool GetTokenInformation(IntPtr tokenHandle, uint tokenInfoClass, out uint info, uint len, out uint retLen);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(IntPtr tokenHandle, uint tokenInfoClass, IntPtr info, uint len, out uint retLen);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool ConvertSidToStringSidW(IntPtr sid, out IntPtr stringSid);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string sddl, uint revision, out IntPtr sd, out uint sdSize);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetSecurityDescriptorDacl(IntPtr sd, out bool daclPresent, out IntPtr dacl, out bool daclDefaulted);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr GetProcessWindowStation();
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr GetThreadDesktop(uint dwThreadId);
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern uint SetSecurityInfo(IntPtr handle, uint objectType, uint securityInfo, IntPtr owner, IntPtr group, IntPtr dacl, IntPtr sacl);
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool CreateRestrictedToken(IntPtr existingToken, uint flags, uint disableSidCount, IntPtr sidsToDisable, uint deletePrivCount, IntPtr privsToDelete, uint restrictSidCount, IntPtr sidsToRestrict, out IntPtr newToken);
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -151,22 +161,65 @@ public static class ZoarMcpWinHarness {
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TOKEN_DEFAULT_DACL {
+        public IntPtr DefaultDacl;
+    }
+
+    private static string GetTokenUserSidString(IntPtr tok) {
+        uint needed = 0;
+        GetTokenInformation(tok, 1 /* TokenUser */, IntPtr.Zero, 0, out needed);
+        IntPtr buf = Marshal.AllocHGlobal((int)needed);
+        IntPtr strPtr = IntPtr.Zero;
+        try {
+            if (!GetTokenInformation(tok, 1 /* TokenUser */, buf, needed, out needed)) {
+                throw new InvalidOperationException("GetTokenInformation(TokenUser) failed: " + Marshal.GetLastWin32Error());
+            }
+            IntPtr sidPtr = Marshal.ReadIntPtr(buf);
+            if (!ConvertSidToStringSidW(sidPtr, out strPtr)) {
+                throw new InvalidOperationException("ConvertSidToStringSidW failed: " + Marshal.GetLastWin32Error());
+            }
+            return Marshal.PtrToStringUni(strPtr);
+        } finally {
+            if (strPtr != IntPtr.Zero) LocalFree(strPtr);
+            Marshal.FreeHGlobal(buf);
+        }
+    }
+
     public static int RunUnelevated(string commandLine, string workingDir, string logFilePath) {
-        IntPtr curTok = IntPtr.Zero, saferLevel = IntPtr.Zero, luaTok = IntPtr.Zero, medSid = IntPtr.Zero;
+        IntPtr curTok = IntPtr.Zero, luaTok = IntPtr.Zero, medSid = IntPtr.Zero;
         IntPtr logHandle = IntPtr.Zero, nulHandle = IntPtr.Zero, labelPtr = IntPtr.Zero;
+        IntPtr sdPtr = IntPtr.Zero, daclStructPtr = IntPtr.Zero;
         var pi = new PROCESS_INFORMATION();
         try {
             const uint TOKEN_ALL_ACCESS = 0x000F01FF;
             if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, out curTok)) {
                 throw new InvalidOperationException("OpenProcessToken failed: " + Marshal.GetLastWin32Error());
             }
-            // SAFER_SCOPEID_USER = 2, SAFER_LEVELID_NORMALUSER = 0x20000, SAFER_LEVEL_OPEN = 1
-            // Properly strips Administrators to deny-only AND fixes TokenDefaultDacl so user32/ntdll init succeeds.
-            if (!SaferCreateLevel(2, 0x20000, 1, out saferLevel, IntPtr.Zero)) {
-                throw new InvalidOperationException("SaferCreateLevel(NORMALUSER) failed: " + Marshal.GetLastWin32Error());
+            string userSid = GetTokenUserSidString(curTok);
+            const uint LUA_TOKEN = 0x4;
+            if (!CreateRestrictedToken(curTok, LUA_TOKEN, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out luaTok)) {
+                throw new InvalidOperationException("CreateRestrictedToken(LUA_TOKEN) failed: " + Marshal.GetLastWin32Error());
             }
-            if (!SaferComputeTokenFromLevel(saferLevel, curTok, out luaTok, 0, IntPtr.Zero)) {
-                throw new InvalidOperationException("SaferComputeTokenFromLevel failed: " + Marshal.GetLastWin32Error());
+            // Fix TokenDefaultDacl and grant WinSta0\Default access for userSid so Medium-Integrity
+            // child processes initialize ntdll/user32 cleanly without Administrators enabled.
+            string sddl = "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;" + userSid + ")";
+            uint sdSize = 0;
+            if (ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, out sdPtr, out sdSize)) {
+                bool present = false, def = false;
+                IntPtr daclPtr = IntPtr.Zero;
+                if (GetSecurityDescriptorDacl(sdPtr, out present, out daclPtr, out def) && present && daclPtr != IntPtr.Zero) {
+                    var tdd = new TOKEN_DEFAULT_DACL { DefaultDacl = daclPtr };
+                    int dsz = Marshal.SizeOf(typeof(TOKEN_DEFAULT_DACL));
+                    daclStructPtr = Marshal.AllocHGlobal(dsz);
+                    Marshal.StructureToPtr(tdd, daclStructPtr, false);
+                    SetTokenInformation(luaTok, 6 /* TokenDefaultDacl */, daclStructPtr, (uint)dsz);
+                    // Grant interactive Window Station & Desktop access to userSid (SE_WINDOW_OBJECT = 7, DACL_SECURITY_INFORMATION = 4).
+                    IntPtr hwinsta = GetProcessWindowStation();
+                    if (hwinsta != IntPtr.Zero) SetSecurityInfo(hwinsta, 7, 4, IntPtr.Zero, IntPtr.Zero, daclPtr, IntPtr.Zero);
+                    IntPtr hdesk = GetThreadDesktop(GetCurrentThreadId());
+                    if (hdesk != IntPtr.Zero) SetSecurityInfo(hdesk, 7, 4, IntPtr.Zero, IntPtr.Zero, daclPtr, IntPtr.Zero);
+                }
             }
             if (!ConvertStringSidToSidW("S-1-16-8192", out medSid)) {
                 throw new InvalidOperationException("ConvertStringSidToSidW(Medium) failed: " + Marshal.GetLastWin32Error());
@@ -184,7 +237,7 @@ public static class ZoarMcpWinHarness {
             GetTokenInformation(luaTok, 20 /* TokenElevation */, out elev, 4, out ret);
             GetTokenInformation(luaTok, 12 /* TokenSessionId */, out session, 4, out ret);
             if (elev != 0 || session == 0) {
-                throw new InvalidOperationException("SAFER token is not unelevated interactive: SessionId=" + session + " TokenElevation=" + elev);
+                throw new InvalidOperationException("Restricted token is not unelevated interactive: SessionId=" + session + " TokenElevation=" + elev);
             }
 
             var sa = new SECURITY_ATTRIBUTES { nLength = Marshal.SizeOf(typeof(SECURITY_ATTRIBUTES)), bInheritHandle = true };
@@ -217,10 +270,11 @@ public static class ZoarMcpWinHarness {
             if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
             if (nulHandle != IntPtr.Zero) CloseHandle(nulHandle);
             if (logHandle != IntPtr.Zero) CloseHandle(logHandle);
+            if (daclStructPtr != IntPtr.Zero) Marshal.FreeHGlobal(daclStructPtr);
+            if (sdPtr != IntPtr.Zero) LocalFree(sdPtr);
             if (labelPtr != IntPtr.Zero) Marshal.FreeHGlobal(labelPtr);
             if (medSid != IntPtr.Zero) LocalFree(medSid);
             if (luaTok != IntPtr.Zero) CloseHandle(luaTok);
-            if (saferLevel != IntPtr.Zero) SaferCloseLevel(saferLevel);
             if (curTok != IntPtr.Zero) CloseHandle(curTok);
         }
     }
