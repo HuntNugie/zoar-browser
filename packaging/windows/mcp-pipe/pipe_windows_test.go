@@ -25,10 +25,19 @@ func TestLocalPeerAndBoundedFrame(t *testing.T) {
 	}
 	defer server.close()
 
-	// Ask for the pipe's instance-creation right, which overlaps append-data.
-	// This is a local access-control assertion on our own disposable pipe.
+	// Verify the pipe DACL rejects second-instance squatting (CreateNamedPipe checks
+	// FILE_CREATE_PIPE_INSTANCE / nMaxInstances=1) and ACL/owner tampering on CreateFile.
 	path, _ := windows.UTF16PtrFromString(address.Pipe)
-	for _, denied := range []uint32{windows.FILE_APPEND_DATA, windows.WRITE_DAC, windows.WRITE_OWNER} {
+	if dup, err := windows.CreateNamedPipe(path,
+		windows.PIPE_ACCESS_DUPLEX|windows.FILE_FLAG_OVERLAPPED,
+		windows.PIPE_TYPE_BYTE|windows.PIPE_READMODE_BYTE|windows.PIPE_WAIT|windows.PIPE_REJECT_REMOTE_CLIENTS,
+		2, 4096, 4096, 0, nil); err == nil {
+		windows.CloseHandle(dup)
+		t.Fatal("unexpected second named-pipe instance creation succeeded")
+	} else if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		t.Fatalf("second CreateNamedPipe did not fail with ERROR_ACCESS_DENIED: %v", err)
+	}
+	for _, denied := range []uint32{windows.WRITE_DAC, windows.WRITE_OWNER} {
 		handle, err := windows.CreateFile(path, clientAccess|denied, 0, nil, windows.OPEN_EXISTING,
 			windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
 		if err == nil {
