@@ -104,7 +104,10 @@ public static class ZoarWindowsInspector {
                 if (pv.vt == 31 && pv.ptrVal != IntPtr.Zero) {
                     return Marshal.PtrToStringUni(pv.ptrVal) ?? "";
                 }
-                return "";
+                if (pv.vt == 8 && pv.ptrVal != IntPtr.Zero) {
+                    return Marshal.PtrToStringBSTR(pv.ptrVal) ?? "";
+                }
+                return pv.vt == 0 ? "" : "<vt=" + pv.vt + ">";
             } finally {
                 PropVariantClear(ref pv);
             }
