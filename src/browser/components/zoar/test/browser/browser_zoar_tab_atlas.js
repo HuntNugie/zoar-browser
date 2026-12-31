@@ -537,6 +537,47 @@ add_task(
   }
 );
 
+add_task(async function test_atlas_window_lifecycle_with_motion() {
+  // Set the mode for this test so the runner's desktop accessibility
+  // preference cannot change which lifecycle path it exercises.
+  await SpecialPowers.pushPrefEnv({ set: [["ui.prefersReducedMotion", 0]] });
+  let win;
+  try {
+    win = await atlasWindow();
+    const atlas = await openAtlas(win);
+    Assert.equal(win.getComputedStyle(atlas).animationDuration, "0.24s");
+    EventUtils.synthesizeKey("KEY_Escape", {}, win);
+    Assert.ok(!panel(win));
+    Assert.equal(win.document.activeElement, toggle(win));
+    const closing = win.document.querySelector("[data-atlas-closing]");
+    Assert.ok(closing?.inert, "The closing surface cannot capture input");
+    await Promise.allSettled(
+      closing.getAnimations().map(animation => animation.finished)
+    );
+    Assert.ok(!closing.isConnected);
+    Assert.ok(closing.hidden, "The closing frame was released before removal");
+
+    await openAtlas(win);
+    toggle(win).doCommand();
+    const interrupted = win.document.querySelector("[data-atlas-closing]");
+    Assert.ok(interrupted?.isConnected, "The outro is still running");
+    toggle(win).doCommand();
+    Assert.ok(panel(win), "The Atlas can reopen during the outro");
+    Assert.ok(
+      interrupted.hidden && !interrupted.isConnected,
+      "Reopening also releases the previous closing frame"
+    );
+  } finally {
+    try {
+      if (win && !win.closed) {
+        await BrowserTestUtils.closeWindow(win);
+      }
+    } finally {
+      await SpecialPowers.popPrefEnv();
+    }
+  }
+});
+
 add_task(async function test_atlas_native_surface_priority_and_keyboard() {
   const win = await atlasWindow();
   const browser = (
@@ -554,28 +595,6 @@ add_task(async function test_atlas_native_surface_priority_and_keyboard() {
   Assert.ok(
     trigger.left >= island.left && trigger.right <= island.right + 1,
     "Atlas stays inside the island alongside the native extension button"
-  );
-  Assert.equal(win.getComputedStyle(atlas).animationDuration, "0.24s");
-  EventUtils.synthesizeKey("KEY_Escape", {}, win);
-  Assert.ok(!panel(win));
-  Assert.equal(win.document.activeElement, toggle(win));
-  const closing = win.document.querySelector("[data-atlas-closing]");
-  Assert.ok(closing?.inert, "The closing surface cannot capture input");
-  await Promise.allSettled(
-    closing.getAnimations().map(animation => animation.finished)
-  );
-  Assert.ok(!closing.isConnected);
-  Assert.ok(closing.hidden, "The closing frame was released before removal");
-
-  await openAtlas(win);
-  toggle(win).doCommand();
-  const interrupted = win.document.querySelector("[data-atlas-closing]");
-  Assert.ok(interrupted?.isConnected, "The outro is still running");
-  toggle(win).doCommand();
-  Assert.ok(panel(win), "The Atlas can reopen during the outro");
-  Assert.ok(
-    interrupted.hidden && !interrupted.isConnected,
-    "Reopening also releases the previous closing frame"
   );
   await UrlbarTestUtils.openTrustPanel(win);
   Assert.ok(!panel(win));
@@ -682,6 +701,14 @@ add_task(async function test_atlas_black_shell_narrow_and_accessibility() {
     const bounds = atlas.getBoundingClientRect();
     Assert.ok(bounds.left >= 0 && bounds.right <= win.innerWidth);
     Assert.equal(win.getComputedStyle(atlas).animationName, "none");
+    EventUtils.synthesizeKey("KEY_Escape", {}, win);
+    Assert.ok(!atlas.isConnected, "Reduced motion removes the Atlas immediately");
+    Assert.ok(
+      !win.document.querySelector("[data-atlas-closing]"),
+      "Reduced motion leaves no animated closing surface"
+    );
+    Assert.equal(win.document.activeElement, toggle(win));
+    await openAtlas(win);
     await SpecialPowers.pushPrefEnv({ set: [["ui.useAccessibilityTheme", 1]] });
     try {
       await TestUtils.waitForCondition(() => !toggle(win));
