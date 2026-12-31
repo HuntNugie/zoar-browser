@@ -73,6 +73,11 @@ else
         browser/components/zoar/test/xpcshell/test_zoar_navigation_projection.js \
         browser/components/zoar/test/xpcshell/test_zoar_command_search.js \
         2>&1 | tee "$logs/xpcshell.log"
+    if [[ "$RUNNER_OS" == Windows ]]; then
+        python3 ./mach mochitest --enable-a11y-checks \
+            browser/components/zoar/test/browser/browser_zoar_focus_clock.js \
+            2>&1 | tee "$logs/focus-clock-native.log"
+    fi
 fi
 
 python3 ./mach --no-interactive package 2>&1 | tee "$logs/mach-package.log"

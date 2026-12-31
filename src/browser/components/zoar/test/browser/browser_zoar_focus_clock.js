@@ -48,6 +48,63 @@ function resetClockState() {
   Services.prefs.setBoolPref(ZOAR_PREFS.CLOCK_POMODORO_SOUND, true);
 }
 
+add_task(async function test_windows_native_clock_hit_testing() {
+  if (Services.appinfo.OS !== "WINNT") {
+    return;
+  }
+  const win = await BrowserTestUtils.openNewBrowserWindow();
+  registerCleanupFunction(async () => {
+    if (!win.closed) {
+      await BrowserTestUtils.closeWindow(win);
+    }
+  });
+  win.restore();
+  const button = await waitForClockButton(win);
+  const toolbox = win.document.getElementById("navigator-toolbox");
+
+  for (const state of [win.STATE_NORMAL, win.STATE_MAXIMIZED]) {
+    if (state === win.STATE_MAXIMIZED) {
+      win.maximize();
+    }
+    await TestUtils.waitForCondition(() => win.windowState === state);
+    await SimpleTest.promiseFocus(win);
+    await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+
+    const rect = button.getBoundingClientRect();
+    const nativeClick = offsetX => EventUtils.promiseNativeMouseEvent({
+      type: "click", target: button, offsetX, offsetY: rect.height / 2, win,
+    });
+    const expanded = () => button.getAttribute("aria-expanded") === "true";
+    const clicks = [];
+    const onClick = event => clicks.push(event.detail);
+    button.addEventListener("click", onClick);
+    try {
+      Assert.equal(win.getComputedStyle(button).getPropertyValue("-moz-window-dragging"), "no-drag");
+      if (state === win.STATE_MAXIMIZED && toolbox.hasAttribute("data-zoar-tab-strip-hidden")) {
+        Assert.equal(win.getComputedStyle(toolbox).paddingBlockStart, "4px");
+      }
+      await nativeClick(rect.width / 4);
+      await TestUtils.waitForCondition(expanded, "A native single click opens Focus Clock");
+      Assert.equal(win.windowState, state);
+      EventUtils.synthesizeKey("KEY_Escape", {}, win);
+      await TestUtils.waitForCondition(() => !expanded());
+
+      await nativeClick(rect.width * 3 / 4);
+      await nativeClick(rect.width * 3 / 4);
+      await TestUtils.waitForCondition(() => clicks.length === 3,
+        "Both native clicks in the double click reach the clock");
+      Assert.deepEqual(clicks, [1, 1, 2]);
+      await TestUtils.waitForCondition(expanded, "A double click leaves the popup open");
+      Assert.equal(win.windowState, state, "A double click does not change the window state");
+      EventUtils.synthesizeKey("KEY_Escape", {}, win);
+      await TestUtils.waitForCondition(() => !expanded());
+    } finally {
+      button.removeEventListener("click", onClick);
+    }
+  }
+  await BrowserTestUtils.closeWindow(win);
+});
+
 registerCleanupFunction(() => {
   resetClockState();
 });

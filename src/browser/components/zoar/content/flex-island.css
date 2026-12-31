@@ -41,6 +41,26 @@
   display: none;
 }
 
+@media (-moz-platform: windows) {
+  /* In a maximized client-side frame the hidden tab strip leaves the nav bar
+     against the work-area edge. Give that layout the same breathing room in
+     CSS pixels at every display scale. */
+  :root[customtitlebar][sizemode="maximized"]:not([inFullscreen], [inDOMFullscreen], [customizing])
+    #navigator-toolbox:is([data-zoar-chrome], [data-zoar-private-chrome])[data-zoar-tab-strip-hidden] {
+    padding-block-start: 4px;
+  }
+
+  /* Gecko maps draggable regions to HTCAPTION before delivering DOM events.
+     Keep controls in the client region and leave the empty toolbar and native
+     caption buttons under the existing title bar rules. */
+  #navigator-toolbox:is([data-zoar-chrome], [data-zoar-private-chrome]) > #nav-bar {
+    > #nav-bar-customization-target :is(#urlbar-container, toolbarbutton, button),
+    > #PanelUI-button toolbarbutton {
+      -moz-window-dragging: no-drag;
+    }
+  }
+}
+
 @supports (inset-inline-start: anchor(--zoar-address start)) {
   #navigator-toolbox:is([data-zoar-chrome], [data-zoar-private-chrome]) > #nav-bar:has(> #zoar-flex-island-surface) {
     --zoar-island-track: clamp(340px, 50vw, 720px);

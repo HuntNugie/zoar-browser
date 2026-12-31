@@ -19,6 +19,7 @@
  *   subscription to normal-profile `FocusClockService`).
  */
 
+import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 import { ALARM_MAX_DURATION_MS } from "moz-src:///browser/components/zoar/clock/FocusClockAudio.sys.mjs";
 import {
@@ -150,6 +151,9 @@ export class FocusClockController {
       "click",
       event => {
         event.stopPropagation();
+        if (AppConstants.platform === "win" && event.detail > 1) {
+          return;
+        }
         void this.toggle();
       },
       { signal }
