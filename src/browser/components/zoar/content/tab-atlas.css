@@ -579,6 +579,16 @@
       background: currentColor;
       mask: url("chrome://browser/skin/tab.svg") center / contain no-repeat;
     }
+
+    &[data-atlas-icon-image]::before {
+      content: none;
+    }
+
+    > img {
+      inline-size: 16px;
+      block-size: 16px;
+      object-fit: contain;
+    }
   }
 
   .zoar-atlas-card-action {

@@ -643,14 +643,22 @@ export class TabAtlasController {
       () => this.#cancelArrange(scope, false)
     );
 
-    const unsubscribe = this.#commands.subscribe(() => {
+    const scheduleRender = () => {
       if (!scope.frame) {
         scope.frame = win.requestAnimationFrame(() => {
           scope.frame = null;
           this.#render(scope);
         });
       }
-    });
+    };
+    const unsubscribe = this.#commands.subscribe(scheduleRender);
+    // Native icon changes can leave the tab and workspace snapshots unchanged.
+    win.gBrowser.tabContainer.addEventListener("TabAttrModified", event => {
+      if (event.detail?.changed?.includes("image")) {
+        scheduleRender();
+      }
+    }, listen);
+    win.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", scheduleRender, listen);
     signal.addEventListener(
       "abort",
       () => {
@@ -749,6 +757,7 @@ export class TabAtlasController {
     ]) {
       browser.tabContainer.addEventListener(type, scheduleRender, { signal });
     }
+    win.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", scheduleRender, { signal });
 
     observeNativeDismissal(win, browserArea, signal, () => this.#close());
     const outsidePointer = event => {
@@ -838,7 +847,8 @@ export class TabAtlasController {
         scope.folderId = scope.view.render(
           snapshot,
           scope.folderId,
-          revealLocation
+          revealLocation,
+          this.#commands.getTabActivity()
         );
       } finally {
         scope.reconciling = false;

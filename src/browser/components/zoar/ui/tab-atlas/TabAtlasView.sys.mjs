@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { resolveSpatialLayout } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasSpatial.sys.mjs";
+import { safeIcon } from "moz-src:///browser/components/zoar/ui/navigation/NavigationProjection.sys.mjs";
 
 const CARD_BATCH_SIZE = 240;
 const TAB_STATES = [
@@ -31,6 +32,36 @@ export function button(doc, className, label) {
   const node = element(doc, "button", className, label);
   node.type = "button";
   return node;
+}
+
+function setAtlasIconImage(icon, source) {
+  let image = icon.querySelector("img");
+  if (!source && !image) {
+    return;
+  }
+  if (!image) {
+    image = element(icon.ownerDocument, "img");
+    image.alt = "";
+    image.draggable = false;
+    image.addEventListener("load", () => {
+      image.hidden = false;
+      icon.setAttribute("data-atlas-icon-image", "");
+    });
+    image.addEventListener("error", () => {
+      image.hidden = true;
+      icon.removeAttribute("data-atlas-icon-image");
+    });
+    icon.append(image);
+  }
+  if ((image.getAttribute("src") ?? "") !== source) {
+    image.hidden = true;
+    icon.removeAttribute("data-atlas-icon-image");
+    if (source) {
+      image.setAttribute("src", source);
+    } else {
+      image.removeAttribute("src");
+    }
+  }
 }
 
 export function removeClosingAtlasPanel(panel) {
@@ -103,6 +134,8 @@ export class PrivateTabAtlasView {
         this.#tabs.set(card, tab);
       }
       const [title, badges] = card.lastElementChild.children;
+      // Private Atlas only reads the current window's native tab metadata.
+      setAtlasIconImage(card.firstElementChild, safeIcon(tab.getAttribute("image")));
       if (tab.label) {
         title.removeAttribute("data-l10n-id");
         setText(title, tab.label);
@@ -548,7 +581,7 @@ export class TabAtlasView {
     ).then(() => removeClosingAtlasPanel(panel));
   }
 
-  render(snapshot, folderId, revealLocation) {
+  render(snapshot, folderId, revealLocation, activity) {
     this.#window.cancelAnimationFrame(this.#frame);
     const doc = this.#document;
     const focused = doc.activeElement;
@@ -587,10 +620,10 @@ export class TabAtlasView {
     )(Infinity);
 
     const lists = [
-      this.#reconcileCards(this.#pinned, pinned, false, false),
+      this.#reconcileCards(this.#pinned, pinned, false, false, activity),
       this.#reconcileCards(this.#folders, folders, true, true),
-      this.#reconcileCards(this.#tabs, tabs, false, true),
-      this.#reconcileCards(this.#unassigned, unassigned, false, false),
+      this.#reconcileCards(this.#tabs, tabs, false, true, activity),
+      this.#reconcileCards(this.#unassigned, unassigned, false, false, activity),
     ];
     this.#empty.hidden = Boolean(
       folders.length || tabs.length || unassigned.length
@@ -654,7 +687,7 @@ export class TabAtlasView {
     return projected.folderId;
   }
 
-  #reconcileCards(container, items, isFolder, allowSpatial) {
+  #reconcileCards(container, items, isFolder, allowSpatial, activity) {
     container.parentElement.hidden = !items.length;
     const kind = isFolder ? "folder" : "tab";
     let layout = null;
@@ -747,6 +780,7 @@ export class TabAtlasView {
           return;
         }
         node.dataset.atlasTab = row.persistentId ?? "";
+        setAtlasIconImage(node.firstElementChild, activity?.get(row.id)?.icon ?? "");
         node.disabled = !row.persistentId || !row.membership;
         node.draggable = !node.disabled;
         action.hidden = node.disabled;

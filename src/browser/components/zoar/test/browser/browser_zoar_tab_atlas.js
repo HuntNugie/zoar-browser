@@ -136,6 +136,43 @@ function chooseWorkspace(win, atlas, id) {
   );
 }
 
+add_task(async function test_cached_favicons_keep_atlas_cards_and_lazy_tabs() {
+  const win = await atlasWindow();
+  const browser = win.gBrowser;
+  const iconA = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGPYIiJJEmIY1TCqYfhqAAA6R+EBlcQgFQAAAABJRU5ErkJggg==";
+  const iconB = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGNQKEshCTGMahjVMHw1AAClcvoBbc/zsgAAAABJRU5ErkJggg==";
+  const tab = await BrowserTestUtils.openNewForegroundTab(browser, secureFixture);
+  const tabId = await ownedTabId(win, tab);
+  browser.pinTab(tab);
+  browser.setIcon(tab, iconA);
+  const lazy = browser.addWebTab(lazyURL, { createLazyBrowser: true });
+  const lazyId = await ownedTabId(win, lazy);
+  browser.setIcon(lazy, iconB);
+  const initialRequests = requests;
+  try {
+    const atlas = await openAtlas(win);
+    const byId = id => atlas.querySelector(`[data-atlas-tab="${id}"]`);
+    const loadedImage = (id, source) => {
+      const img = byId(id)?.querySelector("img");
+      return img?.getAttribute("src") === source && img.naturalWidth > 0 ? img : null;
+    };
+    const pinnedImage = await TestUtils.waitForCondition(() => loadedImage(tabId, iconA));
+    await TestUtils.waitForCondition(() => loadedImage(lazyId, iconB));
+    const pinnedCard = byId(tabId);
+    browser.setIcon(tab, iconB);
+    await TestUtils.waitForCondition(() => loadedImage(tabId, iconB));
+    Assert.equal(byId(tabId), pinnedCard, "Icon changes reuse the existing card");
+    Assert.equal(loadedImage(tabId, iconB), pinnedImage, "The image node is reused");
+    browser.setIcon(tab, "");
+    await TestUtils.waitForCondition(() => !pinnedImage.hasAttribute("src"));
+    Assert.ok(pinnedImage.hidden, "The themed fallback is visible when the favicon is cleared");
+    Assert.ok(lazy.hasAttribute("pending"), "Atlas leaves the lazy tab pending");
+    Assert.equal(requests, initialRequests, "Atlas made no request to the lazy tab fixture");
+  } finally {
+    await BrowserTestUtils.closeWindow(win);
+  }
+});
+
 add_task(
   async function test_atlas_graph_native_selection_and_window_ownership() {
     const first = await atlasWindow();
