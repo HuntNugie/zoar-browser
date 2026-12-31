@@ -26,8 +26,22 @@ const { SessionStartup } = ChromeUtils.importESModule(
 return {
   crashed: SessionStartup.willRestoreAsCrashed(),
   windows: normal.map(win => {
-    const toolbar = win.document.getElementById("TabsToolbar");
+    const doc = win.document;
+    const toolbar = doc.getElementById("TabsToolbar");
+    const bounds = id => {
+      const rect = doc.getElementById(id)?.getBoundingClientRect();
+      return rect ? [rect.left, rect.top, rect.width, rect.height] : null;
+    };
     return {
+      width: win.innerWidth,
+      phase: ZoarWindow.getPhase(win),
+      toolbarHidden: doc.getElementById("navigator-toolbox")
+        ?.hasAttribute("data-zoar-tab-strip-hidden"),
+      atlas: bounds("zoar-atlas-button"),
+      menu: bounds("PanelUI-menu-button"),
+      content: bounds("browser"),
+      highContrast: win.matchMedia("(forced-colors: active)").matches,
+      verticalTabs: Services.prefs.getBoolPref("sidebar.verticalTabs", false),
       collapsed: toolbar.collapsed,
       height: toolbar.getBoundingClientRect().height,
       selected: win.gBrowser.currentURI.spec,
@@ -126,11 +140,34 @@ def assert_zero_tabs(layout):
         assert win["collapsed"] and win["height"] == 0 and not win["legacy"], layout
 
 
+def sample_startup(qa, client, base, output, name):
+    first = qa.script(client, base, LAYOUT)
+    assert not any(win["legacy"] for win in first["windows"]), first
+    final = first
+
+    def settled():
+        nonlocal final
+        final = qa.script(client, base, LAYOUT)
+        assert not any(win["legacy"] for win in final["windows"]), final
+        return final["windows"] and all(win["collapsed"] and win["height"] == 0 for win in final["windows"])
+
+    try:
+        qa.wait_for(settled, "Zoar chrome and native window layout", timeout=8)
+    except TimeoutError:
+        screenshot(client, output, f"{name}-layout-failure")
+        raise AssertionError({"first": first, "final": final}) from None
+    if first != final:
+        print(f"{name} initial layout: {json.dumps(first)}", flush=True)
+    print(f"{name} settled layout: {json.dumps(final)}", flush=True)
+    final["firstSample"] = first["windows"]
+    return final
+
+
 def compare_recovered(qa, client, base, seeded, server, requests, output, label):
     restored = qa.state(client, base)
     assert restored["graph"] == seeded["graph"], restored
     assert server.counts("/w")["documents"] == requests, "Recovered content loaded without selection"
-    layout = qa.script(client, base, LAYOUT)
+    layout = sample_startup(qa, client, base, output, label)
     assert_zero_tabs(layout)
     for before, after, win in zip(seeded["windows"], restored["windows"], layout["windows"], strict=True):
         assert win["selected"] == "about:blank" and win["pendingFixtures"] == 2, layout
@@ -177,7 +214,11 @@ def run(qa, old, candidate, scratch, output, server):
     # browsers below each use a disposable explicit fixture profile.
     os.environ["MOZ_APP_LAUNCHER"] = str(app / "zoar-browser.exe")
     os.environ["MOZ_APP_REMOTINGNAME"] = "zoar-browser"
-    os.environ["MOZ_HEADLESS"] = "1"
+    display = os.environ.get("ZOAR_UAT_DISPLAY", "headless")
+    if display == "headless":
+        os.environ["MOZ_HEADLESS"] = "1"
+    else:
+        os.environ.pop("MOZ_HEADLESS", None)
     profile = default_profile
     fixture_prefs = {"zoar.onboarding.enabled": False}
     eager = {**fixture_prefs, "browser.startup.page": 1, "browser.sessionstore.max_resumed_crashes": 0,
@@ -185,7 +226,7 @@ def run(qa, old, candidate, scratch, output, server):
              "browser.sessionstore.restore_pinned_tabs_on_demand": False,
              "browser.sessionstore.resume_session_once": False}
     report = {"baseline": old[1]["productCommit"], "candidate": candidate[1]["productCommit"],
-              "buildId": candidate[1]["buildId"]}
+              "buildId": candidate[1]["buildId"], "display": display}
 
     install(*old, runtime)
     profile.mkdir(parents=True, exist_ok=True)
@@ -246,13 +287,12 @@ return true;
     fresh.mkdir()
     with qa.browser(binary, output, fresh, "candidate-fresh") as (client, _):
         qa.ready(client, base)
-        report["fresh"] = qa.wait_for(lambda: qa.script(client, base, LAYOUT),
-                                      "Fresh candidate chrome")
+        report["fresh"] = sample_startup(qa, client, base, output, "fresh")
         assert_zero_tabs(report["fresh"])
     for label in ("upgrade", "clean-restart-1", "clean-restart-2"):
         with qa.browser(binary, output, profile, label, **fixture_prefs) as (client, _):
             assert qa.state(client, base) == seeded, f"{label} changed the session fixture"
-            report[label] = qa.script(client, base, LAYOUT)
+            report[label] = sample_startup(qa, client, base, output, label)
             assert_zero_tabs(report[label])
             if label == "upgrade":
                 screenshot(client, output, "candidate-no-tab-strip")

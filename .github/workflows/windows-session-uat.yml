@@ -13,6 +13,10 @@ jobs:
     if: github.repository == 'HuntNugie/zoar-browser'
     runs-on: windows-2025
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        display: [desktop, headless]
 
     steps:
       - name: Check out the QA harness
@@ -39,6 +43,8 @@ jobs:
 
       - name: Test actual prior-version upgrade and native Windows recovery
         shell: pwsh
+        env:
+          ZOAR_UAT_DISPLAY: ${{ matrix.display }}
         run: |
           python -u tests/windows_session_uat.py --product approved-product --baseline "$env:RUNNER_TEMP/baseline" --candidate "$env:RUNNER_TEMP/candidate" --output "$env:RUNNER_TEMP/session-uat"
 
@@ -46,7 +52,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: zoar-windows-session-uat-f3e35ca
+          name: zoar-windows-session-uat-f3e35ca-${{ matrix.display }}
           path: |
             ${{ runner.temp }}/session-uat/*.json
             ${{ runner.temp }}/session-uat/*.log
