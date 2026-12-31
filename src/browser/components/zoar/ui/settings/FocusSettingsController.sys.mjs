@@ -876,7 +876,7 @@ export class FocusSettingsController {
     input.type = "checkbox";
     input.setAttribute("role", "switch");
     input.id = id;
-    input.addEventListener("change", () => onChange(input.checked), { signal });
+    input.addEventListener("change", event => onChange(input.checked, event), { signal });
     sw.append(input);
 
     row.append(lead, sw);
@@ -1068,14 +1068,17 @@ export class FocusSettingsController {
       id: "zoar-focus-mcp-enabled",
       labelId: "zoar-mcp-bridge-enable-label",
       descId: "zoar-mcp-bridge-enable-desc",
-      onChange: async checked => {
+      onChange: async (checked, event) => {
         const win = this.#topChromeWindow();
         if (isPrivate) {
           this.#syncCurrentView();
           return;
         }
         if (checked) {
-          const res = await ZoarMcpGateway.enable({ window: win });
+          const res = await ZoarMcpGateway.enable({
+            window: win,
+            userConsent: event.isTrusted && win?.windowUtils.isHandlingUserInput,
+          });
           if (!res.ok) {
             this.#showNotice(
               this.#refs.agentsNotice,
@@ -1117,9 +1120,11 @@ export class FocusSettingsController {
     pairBtn.dataset.primary = "true";
     pairBtn.addEventListener(
       "click",
-      () => {
+      event => {
         const win = this.#topChromeWindow();
-        ZoarMcpGateway.openPairingWindow(win);
+        ZoarMcpGateway.openPairingWindow(win, {
+          userConsent: event.isTrusted && win?.windowUtils.isHandlingUserInput,
+        });
         this.#syncCurrentView();
       },
       { signal }
@@ -1144,7 +1149,22 @@ export class FocusSettingsController {
       },
       { signal }
     );
-    pairActions.append(pairBtn, cancelPairBtn);
+    const copyConfigBtn = el(doc, "button", "zf-btn", "zoar-mcp-bridge-copy-config");
+    copyConfigBtn.type = "button";
+    copyConfigBtn.id = "zoar-focus-mcp-copy-config";
+    copyConfigBtn.hidden = true;
+    copyConfigBtn.addEventListener("click", event => {
+      const win = this.#topChromeWindow();
+      if (!event.isTrusted || !win?.windowUtils.isHandlingUserInput) {
+        return;
+      }
+      const config = ZoarMcpGateway.getAgentConfiguration(win);
+      if (config) {
+        Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(config);
+        this.#showNotice(this.#refs.agentsNotice, "zoar-mcp-bridge-config-copied");
+      }
+    }, { signal });
+    pairActions.append(pairBtn, copyConfigBtn, cancelPairBtn);
     mcpPairRow.append(pairCopy, pairActions);
     mcpRows.append(mcpPairRow);
 
@@ -1285,6 +1305,7 @@ export class FocusSettingsController {
     this.#refs.mcpEnableNote = mcpEnable.note;
     this.#refs.mcpPairRow = mcpPairRow;
     this.#refs.mcpPairBtn = pairBtn;
+    this.#refs.mcpCopyConfigBtn = copyConfigBtn;
     this.#refs.mcpCancelPairBtn = cancelPairBtn;
     this.#refs.agentsEmpty = agentsEmpty;
     this.#refs.mcpAgentsBox = mcpAgentsBox;
@@ -2170,7 +2191,9 @@ export class FocusSettingsController {
       const l10nId =
         mcpState.eligibility?.reason === "zoar_master_disabled"
           ? "zoar-mcp-bridge-master-disabled"
-          : "zoar-mcp-bridge-ineligible-profile";
+          : mcpState.eligibility?.reason?.startsWith("unsupported_platform_abi:")
+            ? "zoar-mcp-bridge-unsupported-platform"
+            : "zoar-mcp-bridge-ineligible-profile";
       doc.l10n.setAttributes(this.#refs.mcpEnableNote, l10nId);
     } else if (!mcpState.enabled) {
       doc.l10n.setAttributes(
@@ -2219,6 +2242,12 @@ export class FocusSettingsController {
       this.#refs.mcpPairBtn.hidden = windowOpen;
       this.#refs.mcpPairBtn.disabled = !showPairRow || windowOpen;
       this.#refs.mcpCancelPairBtn.hidden = !windowOpen;
+      this.#refs.mcpCopyConfigBtn.hidden = !windowOpen ||
+        mcpState.eligibility.profileKind !== "production" || mcpState.pendingPairings.length > 0;
+      if (this.#refs.mcpCopyConfigBtn.hidden &&
+          this.#refs.agentsNotice.getAttribute("data-l10n-id") === "zoar-mcp-bridge-config-copied") {
+        this.#hideNotice(this.#refs.agentsNotice);
+      }
     }
 
     // 3. Connected Agents & Permissions (per-agent claimed label, capabilities, scope, expiry, revoke/disconnect)

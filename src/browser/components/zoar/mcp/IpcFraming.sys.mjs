@@ -296,6 +296,7 @@ export function validateIpcRequest(raw) {
       "clientVersion",
       "requestedCapabilities",
       "instanceId",
+      "pairingTicket",
     ]);
     for (const k of Object.keys(raw)) {
       if (!allowedKeys.has(k)) {
@@ -356,6 +357,10 @@ export function validateIpcRequest(raw) {
         message: "Invalid instanceId format.",
       };
     }
+    if (raw.pairingTicket !== undefined &&
+        !isNonEmptyBoundedString(raw.pairingTicket, 32, /^[a-f0-9]{32}$/)) {
+      return { ok: false, id, code: "INVALID_INPUT", message: "Invalid pairing ticket." };
+    }
     return {
       ok: true,
       request: Object.freeze({
@@ -366,6 +371,7 @@ export function validateIpcRequest(raw) {
         clientVersion,
         requestedCapabilities: Object.freeze([...raw.requestedCapabilities]),
         instanceId: raw.instanceId ?? null,
+        pairingTicket: raw.pairingTicket ?? null,
       }),
     };
   }

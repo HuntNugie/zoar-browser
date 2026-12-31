@@ -38,7 +38,7 @@ EXTRA_ARGS=(--name zoar-browser --class zoar-browser)
 if [[ "$HAS_PROFILE_ARG" == "0" && "$IS_INFO_ARG" == "0" ]]; then
   ZOAR_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/zoar-browser"
   ZOAR_DEFAULT_PROFILE="${ZOAR_PROFILE_DIR:-$ZOAR_DATA_HOME/profiles/default}"
-  mkdir -p "$ZOAR_DEFAULT_PROFILE"
+  (umask 077; mkdir -p "$ZOAR_DEFAULT_PROFILE")
   chmod 700 "$ZOAR_DATA_HOME" "$ZOAR_DEFAULT_PROFILE" 2>/dev/null || true
   EXTRA_ARGS+=(--profile "$ZOAR_DEFAULT_PROFILE")
 

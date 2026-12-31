@@ -125,6 +125,11 @@ export class ZoarIpcClient {
     if (this.#socket && !this.#socket.destroyed) {
       return this.#socket;
     }
+    if (this.#grant) {
+      this.#closed = true;
+      this.#grant = null;
+      throw new ZoarMcpError("BRIDGE_DISABLED", "Start a new pairing after disconnect.");
+    }
 
     return await new Promise<net.Socket>((resolve, reject) => {
       const sock = net.createConnection({ path: this.#socketPath });
@@ -228,6 +233,10 @@ export class ZoarIpcClient {
   }
 
   #dropSocket(reasonErr: Error): void {
+    if (this.#grant) {
+      this.#closed = true;
+      this.#grant = null;
+    }
     if (this.#socket) {
       const s = this.#socket;
       this.#socket = null;
@@ -344,6 +353,7 @@ export class ZoarIpcClient {
   async pair(options: {
     readonly clientLabel: string;
     readonly clientVersion: string;
+    readonly pairingTicket?: string;
     readonly signal: AbortSignal;
     readonly timeoutMs?: number;
   }): Promise<Omit<EphemeralGrantState, "credential">> {
@@ -355,6 +365,9 @@ export class ZoarIpcClient {
     };
     if (this.#expectedInstanceId) {
       req.instanceId = this.#expectedInstanceId;
+    }
+    if (options.pairingTicket !== undefined) {
+      req.pairingTicket = options.pairingTicket;
     }
 
     const resp = await this.sendRawRequest(req, {

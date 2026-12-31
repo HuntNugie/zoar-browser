@@ -44,6 +44,7 @@ export interface IpcGatewayOptions {
   readonly instanceId?: string | null;
   readonly clientLabel?: string;
   readonly clientVersion?: string;
+  readonly pairingTicket?: string;
   /**
    * When true, the first `getStatus` call triggers a single explicit
    * `pair.request` (which requires user Connect approval in browser chrome).
@@ -57,6 +58,7 @@ export class IpcZoarGateway implements ZoarGateway {
   readonly #clientLabel: string;
   readonly #clientVersion: string;
   readonly #autoPairOnce: boolean;
+  #pairingTicket: string | undefined;
   #client: ZoarIpcClient | null = null;
   #attemptedAutoPair = false;
   #closed = false;
@@ -68,7 +70,9 @@ export class IpcZoarGateway implements ZoarGateway {
         "IpcZoarGateway requires either endpointPath or socketPath."
       );
     }
-    this.#options = options;
+    const { pairingTicket, ...clientOptions } = options;
+    this.#options = clientOptions;
+    this.#pairingTicket = pairingTicket;
     this.#clientLabel = options.clientLabel || "Zoar MCP Local Client";
     this.#clientVersion = options.clientVersion || SIDECAR_VERSION;
     this.#autoPairOnce = options.autoPairOnce ?? false;
@@ -110,9 +114,12 @@ export class IpcZoarGateway implements ZoarGateway {
 
   async pair(signal: AbortSignal = new AbortController().signal) {
     const client = this.#resolveClient();
+    const pairingTicket = this.#pairingTicket;
+    this.#pairingTicket = undefined;
     return await client.pair({
       clientLabel: this.#clientLabel,
       clientVersion: this.#clientVersion,
+      ...(pairingTicket === undefined ? {} : { pairingTicket }),
       signal,
     });
   }
@@ -142,11 +149,7 @@ export class IpcZoarGateway implements ZoarGateway {
     if (!client.isPaired) {
       if (this.#autoPairOnce && !this.#attemptedAutoPair) {
         this.#attemptedAutoPair = true;
-        await client.pair({
-          clientLabel: this.#clientLabel,
-          clientVersion: this.#clientVersion,
-          signal: ctx.signal,
-        });
+        await this.pair(ctx.signal);
       } else {
         throw new ZoarMcpError(
           "NOT_PAIRED",

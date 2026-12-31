@@ -22,17 +22,26 @@ function resolveServerConfig() {
     const clientLabel =
       process.env.ZOAR_MCP_CLIENT_LABEL?.trim() || "Zoar MCP Local Client";
     const autoPairOnce = process.env.ZOAR_MCP_AUTO_PAIR !== "0";
+    const pairingTicket = process.env.ZOAR_MCP_PAIRING_TICKET;
+    delete process.env.ZOAR_MCP_PAIRING_TICKET;
     const ipcOpts: {
       endpointPath?: string;
       socketPath?: string;
       clientLabel: string;
       autoPairOnce: boolean;
+      pairingTicket?: string;
     } = { clientLabel, autoPairOnce };
     if (endpointPath) {
       ipcOpts.endpointPath = endpointPath;
     }
     if (socketPath) {
       ipcOpts.socketPath = socketPath;
+    }
+    if (pairingTicket !== undefined) {
+      if (!/^[a-f0-9]{32}$/.test(pairingTicket)) {
+        throw new Error("Invalid Zoar pairing configuration.");
+      }
+      ipcOpts.pairingTicket = pairingTicket;
     }
     return {
       mode: "ipc" as const,

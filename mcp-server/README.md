@@ -1,5 +1,9 @@
 # Zoar Browser MCP Sidecar (`@zoar/mcp-server`) — P0 Read-Only Metadata (M5-01–M5-05)
 
+For ordinary Linux Zoar profiles, use the installed companion through
+**Settings → AI & Agents**. See the [production pairing guide](../docs/M6-02-MCP.md).
+The isolated-profile instructions below describe the development test route.
+
 > **Status:** M5-05 Gate G5 Security Validation (**P0 read-only metadata only**; default-deny parent-process authorization; authentication and metadata authorization strictly separated; Emergency Stop & redacted session audit log; zero page-content access or browser mutations).
 > **Modes:**
 > - **Mock mode (default, `ZOAR_MCP_MODE=mock`):** M5-01 synthetic fixtures only (`browserConnected: false`, `realProfileAccessed: false`, `synthetic: true`).
@@ -89,7 +93,7 @@ node /absolute/path/to/zoar-browser/mcp-server/dist/src/index.js
 - **Explicit single-use user pairing:** Pairing requests expire in 60 seconds, are rate-limited (`10/60s`), cannot be auto-approved by agents, fail closed on cancel/close/timeout/disconnect, and are refused in Private Browsing windows.
 - **Ephemeral memory-only credentials & grants:** 256-bit CSPRNG credentials and short-lived read-only metadata grants (`1–15 min`, default `5 min`) are stored only in process memory and cleared on revoke, Emergency Stop, or restart. Never persisted to `prefs.js`, `sessionstore`, `endpoint.json`, CLI args, URLs, logs, or MCP tool responses.
 - **Pre-allocation bounded framing:** Both stdio (`256 KiB`) and IPC (`64 KiB`) enforce size limits before payload allocation and JSON parsing.
-- **Strict P0 read-only metadata scope:** Zero access to personal/ordinary profiles, Private Browsing, page DOM/content, cookies, history, passwords, screenshots, clicks, typing, or browser mutations.
+- **Strict P0 read-only metadata scope:** Explicitly approved workspaces, folders, and tabs only. Private Browsing, page DOM/content, cookies, history, passwords, screenshots, clicks, typing, and browser mutations are outside the scope.
 - **OS threat-model honesty:** Local Unix domain sockets (`0o700`/`0o600`) protect against remote/LAN/web-origin and cross-OS-user attackers, but cannot isolate against a malicious process already executing with the **same OS UID**, and Firefox JS/XPCOM retains a narrow residual POSIX check-to-use window around bind/rename.
 
 ## Milestone Scope (M5-01–M5-05)

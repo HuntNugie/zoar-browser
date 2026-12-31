@@ -413,9 +413,9 @@ zoar-mcp-pairing-explain = This agent cannot access your tabs, website content, 
 zoar-mcp-pairing-cancel = Cancel
 zoar-mcp-pairing-connect = Connect
 
-zoar-mcp-bridge-heading = Local MCP Bridge (Test Preview)
-zoar-mcp-bridge-enable-label = Enable local MCP IPC (session only)
-zoar-mcp-bridge-enable-desc = Starts a local Unix domain socket listener on a verified isolated test profile. Pairing stays closed until you click Pair an agent. Never reconnects after restart. Connection only — no tab or page access.
+zoar-mcp-bridge-heading = Local MCP Bridge
+zoar-mcp-bridge-enable-label = Enable local MCP Bridge (session only)
+zoar-mcp-bridge-enable-desc = Starts a local connection in this browser session. Each agent needs your approval to connect and a separate grant to read selected metadata.
 zoar-mcp-bridge-status-disabled = Disabled — no local IPC listener active.
 zoar-mcp-bridge-status-listening = Listening locally (pairing window closed).
 zoar-mcp-bridge-status-pairing-open = Pairing window open (60s) — waiting for one local client.
@@ -430,10 +430,13 @@ zoar-mcp-bridge-status-connected-metadata = Connected ({ $count ->
 } — Read-only metadata active).
 zoar-mcp-bridge-private-blocked = Unavailable in Private Browsing windows.
 zoar-mcp-bridge-master-disabled = Unavailable while Zoar Browser experience is inactive in this session.
-zoar-mcp-bridge-ineligible-profile = Unavailable — requires an explicitly provisioned isolated test profile.
+zoar-mcp-bridge-ineligible-profile = The local MCP Bridge requires a supported Zoar installation and profile.
+zoar-mcp-bridge-unsupported-platform = The local MCP Bridge is unavailable on this platform.
 zoar-mcp-bridge-pair-label = Agent pairing
 zoar-mcp-bridge-pair-desc = Opens a 60-second single-use pairing window in this window only. Unsolicited pairing requests are rejected silently.
 zoar-mcp-bridge-pair-btn = Pair an agent
+zoar-mcp-bridge-copy-config = Copy agent configuration
+zoar-mcp-bridge-config-copied = Configuration copied. Open your MCP client and connect during the 60-second pairing window.
 zoar-mcp-bridge-cancel-pair-btn = Cancel pairing
 zoar-mcp-bridge-disconnect = Disconnect
 zoar-mcp-bridge-revoke-all = Revoke all

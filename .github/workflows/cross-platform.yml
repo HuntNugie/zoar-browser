@@ -49,7 +49,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             desktop-file-utils fakeroot python3-gi gir1.2-gtk-4.0 libgtk-3-0t64 \
-            libdbus-glib-1-2 libasound2t64 x11-xserver-utils xauth xvfb zip zstd
+            libdbus-glib-1-2 libasound2t64 x11-xserver-utils xauth xclip xvfb zip zstd
 
       - name: Build and test on Linux or macOS
         if: runner.os != 'Windows'

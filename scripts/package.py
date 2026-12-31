@@ -114,6 +114,20 @@ def copy_docs(doc_dir: pathlib.Path):
         os.chmod(dst, 0o644)
 
 
+def build_linux_mcp_companion(stage: pathlib.Path, runtime_dir: pathlib.Path):
+    source = PRODUCT_ROOT / "mcp-server"
+    workspace = stage / "mcp-build"
+    shutil.copytree(source, workspace, ignore=shutil.ignore_patterns("node_modules", "dist"))
+    run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=workspace)
+    run(["npm", "run", "build"], cwd=workspace)
+    run(["npm", "prune", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=workspace)
+    dest = runtime_dir / "zoar-mcp-sidecar"
+    shutil.copytree(workspace / "dist" / "src", dest / "dist" / "src")
+    shutil.copytree(workspace / "node_modules", dest / "node_modules", ignore=shutil.ignore_patterns(".bin"))
+    for name in ("package.json", "package-lock.json", "README.md", "IPC-CONTRACT.md"):
+        shutil.copy2(workspace / name, dest / name)
+
+
 def inject_runtime_overlays(runtime_dir: pathlib.Path, metadata: dict):
     pkg_linux = PRODUCT_ROOT / "packaging" / "linux"
 
@@ -237,6 +251,7 @@ def build_packages(work_dir: pathlib.Path, out_dir: pathlib.Path, mozbuild_state
         if len(subdirs) != 1:
             raise SystemExit(f"ERROR: unexpected archive layout in {mach_tarball}: {subdirs}")
         base_runtime = subdirs[0]
+        build_linux_mcp_companion(stage, base_runtime)
 
         # ------------------------------------------------------------------
         # 1. Portable Distributable Archive (.tar.xz)

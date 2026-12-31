@@ -89,6 +89,10 @@ if [[ "$RUNNER_OS" == Linux ]]; then
         sha256sum -c -- *.sha256
         ./*-setup.run --verify-only
     ) 2>&1 | tee "$logs/package-verification.log"
+    install_tree="$(mktemp -d "$work/mcp-qa.XXXXXX")"
+    tar -xJf "$out"/*-linux-x86_64.tar.xz -C "$install_tree"
+    xvfb-run -a -s '-screen 0 1600x1000x24' python3 tests/mcp_production_linux.py \
+        "$install_tree/zoar-browser/zoar-browser" "$logs" 2>&1 | tee "$logs/mcp-production-g5.log"
 else
     python3 -u scripts/package_native.py --work-dir "$work" --out-dir "$out" 2>&1 | tee "$logs/package.log"
     if [[ "$RUNNER_OS" == macOS ]]; then
