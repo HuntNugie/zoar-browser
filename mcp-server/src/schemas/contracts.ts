@@ -46,7 +46,7 @@ export const ZoarStatusOutputSchema = z.object({
   mode: z.enum(["mock", "ipc"]),
   browserConnected: z.boolean(),
   realProfileAccessed: z.literal(false),
-  transport: z.enum(["stdio", "stdio+unix-ipc"]),
+  transport: z.enum(["stdio", "stdio+unix-ipc", "stdio+win32-pipe"]),
   sidecarVersion: z.string(),
   sdkVersion: z.string(),
   readOnly: z.literal(true),

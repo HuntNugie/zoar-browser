@@ -1,16 +1,19 @@
 /**
- * Local Unix Domain Socket IPC client for Zoar Browser M5-02.
+ * Transport-agnostic Local IPC client for Zoar Browser (M5-02 / M6-02).
  *
  * Security invariants:
- * - Connects strictly to a local Unix domain socket path (no TCP/HTTP/LAN).
- * - Holds ephemeral connection-only credentials strictly in memory (never
- *   written to disk, CLI args, env vars, logs, or MCP tool responses).
+ * - Connects strictly through a validated LocalIpcTransportAdapter (Unix domain
+ *   socket on Linux or native named pipe on Windows — zero TCP/HTTP/LAN).
+ * - Holds ephemeral credentials strictly in memory (never written to disk,
+ *   CLI args, env vars, logs, or MCP tool responses).
  * - Generates a fresh CSPRNG nonce and request ID for every authenticated call.
  * - Enforces pre-allocation 64 KiB frame cap, request timeouts, and AbortSignal.
+ * - Clears credentials immediately on disconnect/revocation/Emergency Stop while
+ *   allowing an already-running sidecar to cleanly re-pair after a fresh user
+ *   Connect action (without restarting the sidecar process).
  */
 
 import crypto from "node:crypto";
-import net from "node:net";
 import { ZoarMcpError, type ZoarErrorCode, ZOAR_ERROR_CODES } from "../errors/codes.js";
 import { logDiagnostic } from "../logging.js";
 import {
@@ -19,6 +22,12 @@ import {
   MAX_IPC_FRAME_BYTES,
   encodeIpcFrame,
 } from "./framing.js";
+import {
+  UnixSocketIpcTransport,
+  type IpcConnectionHandle,
+  type LocalIpcTransportAdapter,
+  type LocalTransportLabel,
+} from "./ipc-transport.js";
 
 const DEFAULT_IPC_TIMEOUT_MS = 5_000;
 const DEFAULT_PAIRING_TIMEOUT_MS = 65_000;
@@ -83,20 +92,42 @@ interface PendingRpc {
 }
 
 export class ZoarIpcClient {
-  readonly #socketPath: string;
+  readonly #transport: LocalIpcTransportAdapter;
   readonly #expectedInstanceId: string | null;
-  #socket: net.Socket | null = null;
+  #conn: IpcConnectionHandle | null = null;
   #decoder = new IpcFrameDecoder(MAX_IPC_FRAME_BYTES);
   #pending = new Map<string, PendingRpc>();
   #grant: EphemeralGrantState | null = null;
   #closed = false;
 
   constructor(options: {
-    readonly socketPath: string;
+    readonly socketPath?: string;
+    readonly transportAdapter?: LocalIpcTransportAdapter;
     readonly expectedInstanceId?: string | null;
   }) {
-    this.#socketPath = options.socketPath;
+    if (options.transportAdapter) {
+      this.#transport = options.transportAdapter;
+    } else if (options.socketPath) {
+      this.#transport = new UnixSocketIpcTransport(options.socketPath);
+    } else {
+      throw new ZoarMcpError(
+        "INVALID_INPUT",
+        "ZoarIpcClient requires either transportAdapter or socketPath."
+      );
+    }
     this.#expectedInstanceId = options.expectedInstanceId ?? null;
+  }
+
+  get transportLabel(): LocalTransportLabel {
+    return this.#transport.transportLabel;
+  }
+
+  get expectedInstanceId(): string | null {
+    return this.#expectedInstanceId;
+  }
+
+  get isConnected(): boolean {
+    return this.#conn !== null && !this.#conn.destroyed;
   }
 
   get isPaired(): boolean {
@@ -115,71 +146,36 @@ export class ZoarIpcClient {
     this.#grant = null;
   }
 
-  async #ensureConnected(signal: AbortSignal): Promise<net.Socket> {
+  async #ensureConnected(signal: AbortSignal): Promise<IpcConnectionHandle> {
     if (this.#closed) {
       throw new ZoarMcpError("BRIDGE_DISABLED", "IPC client is closed.");
     }
     if (signal.aborted) {
       throw new ZoarMcpError("CANCELLED", "Request cancelled before connect.", true);
     }
-    if (this.#socket && !this.#socket.destroyed) {
-      return this.#socket;
+    if (this.#conn && !this.#conn.destroyed) {
+      return this.#conn;
     }
     if (this.#grant) {
-      this.#closed = true;
+      // Transport dropped while paired: clear credential cleanly so caller
+      // must explicitly re-pair rather than silently reusing a stale grant.
       this.#grant = null;
-      throw new ZoarMcpError("BRIDGE_DISABLED", "Start a new pairing after disconnect.");
+      throw new ZoarMcpError(
+        "NOT_PAIRED",
+        "Connection to Zoar Browser ended. Click Connect in Zoar AI & Agents settings to pair again."
+      );
     }
 
-    return await new Promise<net.Socket>((resolve, reject) => {
-      const sock = net.createConnection({ path: this.#socketPath });
-      let settled = false;
-
-      const onAbort = () => {
-        if (!settled) {
-          settled = true;
-          sock.destroy();
-          reject(new ZoarMcpError("CANCELLED", "IPC connect cancelled.", true));
-        }
-      };
-      signal.addEventListener("abort", onAbort, { once: true });
-
-      const onConnect = () => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        signal.removeEventListener("abort", onAbort);
-        sock.removeListener("error", onInitError);
-        this.#attachSocketHandlers(sock);
-        this.#socket = sock;
-        resolve(sock);
-      };
-
-      const onInitError = () => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        signal.removeEventListener("abort", onAbort);
-        sock.destroy();
-        reject(
-          new ZoarMcpError(
-            "BRIDGE_DISABLED",
-            "Unable to connect to Zoar Browser local IPC socket."
-          )
-        );
-      };
-
-      sock.once("connect", onConnect);
-      sock.once("error", onInitError);
-    });
+    const handle = await this.#transport.connect(signal);
+    this.#attachConnectionHandlers(handle);
+    this.#conn = handle;
+    return handle;
   }
 
-  #attachSocketHandlers(sock: net.Socket): void {
+  #attachConnectionHandlers(conn: IpcConnectionHandle): void {
     this.#decoder.reset();
 
-    sock.on("data", (chunk: Buffer) => {
+    conn.onData((chunk: Buffer) => {
       let messages: unknown[];
       try {
         messages = this.#decoder.push(chunk);
@@ -187,7 +183,7 @@ export class ZoarIpcClient {
         logDiagnostic("warn", "ipc_frame_decode_error", {
           error: err instanceof Error ? err.message : String(err),
         });
-        this.#dropSocket(
+        this.#dropConnection(
           new ZoarMcpError("INVALID_INPUT", "Malformed IPC response frame.")
         );
         return;
@@ -213,8 +209,8 @@ export class ZoarIpcClient {
       }
     });
 
-    sock.on("close", () => {
-      this.#dropSocket(
+    conn.onClose(() => {
+      this.#dropConnection(
         new ZoarMcpError(
           "BRIDGE_DISABLED",
           "Local IPC connection was closed by Zoar Browser."
@@ -222,8 +218,8 @@ export class ZoarIpcClient {
       );
     });
 
-    sock.on("error", () => {
-      this.#dropSocket(
+    conn.onError(() => {
+      this.#dropConnection(
         new ZoarMcpError(
           "BRIDGE_DISABLED",
           "Local IPC transport error."
@@ -232,16 +228,15 @@ export class ZoarIpcClient {
     });
   }
 
-  #dropSocket(reasonErr: Error): void {
+  #dropConnection(reasonErr: Error): void {
     if (this.#grant) {
-      this.#closed = true;
       this.#grant = null;
     }
-    if (this.#socket) {
-      const s = this.#socket;
-      this.#socket = null;
-      if (!s.destroyed) {
-        s.destroy();
+    if (this.#conn) {
+      const c = this.#conn;
+      this.#conn = null;
+      if (!c.destroyed) {
+        c.destroy();
       }
     }
     this.#decoder.reset();
@@ -257,7 +252,7 @@ export class ZoarIpcClient {
     payload: Record<string, unknown>,
     options: { readonly signal: AbortSignal; readonly timeoutMs?: number }
   ): Promise<Record<string, unknown>> {
-    const sock = await this.#ensureConnected(options.signal);
+    const conn = await this.#ensureConnected(options.signal);
     const id =
       typeof payload.id === "string"
         ? payload.id
@@ -303,7 +298,7 @@ export class ZoarIpcClient {
         cleanupAbort: () => options.signal.removeEventListener("abort", onAbort),
       });
 
-      sock.write(frame, err => {
+      conn.write(frame, err => {
         if (err) {
           const entry = this.#pending.get(id);
           if (entry) {
@@ -313,7 +308,7 @@ export class ZoarIpcClient {
             reject(
               new ZoarMcpError(
                 "BRIDGE_DISABLED",
-                "Failed to write frame to local IPC socket."
+                "Failed to write frame to local IPC transport."
               )
             );
           }
@@ -521,7 +516,7 @@ export class ZoarIpcClient {
       // Best-effort remote disconnect; always clear local state.
     } finally {
       this.#grant = null;
-      this.#dropSocket(
+      this.#dropConnection(
         new ZoarMcpError("BRIDGE_DISABLED", "Disconnected from Zoar Browser.")
       );
     }
@@ -534,6 +529,6 @@ export class ZoarIpcClient {
     this.#closed = true;
     const ac = new AbortController();
     await this.disconnect(ac.signal);
-    this.#dropSocket(new ZoarMcpError("BRIDGE_DISABLED", "IPC client closed."));
+    this.#dropConnection(new ZoarMcpError("BRIDGE_DISABLED", "IPC client closed."));
   }
 }

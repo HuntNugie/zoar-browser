@@ -1,25 +1,33 @@
 /**
- * Authenticated local IPC ZoarGateway implementation (M5-02 + M5-03).
+ * Authenticated local IPC ZoarGateway implementation (M5-02 / M5-03 / M6-02).
  *
- * Implements the exact ZoarGateway interface from M5-01 with strict parent-process
- * permission boundaries:
- * - Authentication (`pair.request`) and authorization (explicit metadata grant)
- *   are strictly separated.
- * - Connection-only agents receive PERMISSION_DENIED from the browser parent
- *   process on all metadata tools (`workspace_list`, `folder_list`, `tab_list`,
- *   `tab_get`) until the user explicitly grants scoped read-only access.
+ * Implements the exact ZoarGateway interface with strict parent-process
+ * permission boundaries and zero-restart simplified connection lifecycle:
+ * - Transport-agnostic over Linux Unix domain sockets and Windows named pipes.
+ * - Supports internal short-lived pairing challenges (`pairing-challenge.json`)
+ *   so users never copy/paste pairing tickets or restart sidecars when opening
+ *   a new pairing window or after disconnect/revocation/Emergency Stop/restart.
+ * - NEVER silently retries pairing in the background; pairing only happens on
+ *   an explicit client tool call when a fresh user-initiated pairing window is
+ *   open (or legacy single-attempt autoPairOnce in isolated test setups).
  * - NEVER silently falls back to mock fixture data on failure.
  */
 
 import { ZoarMcpError } from "../errors/codes.js";
 import {
+  loadInternalPairingChallenge,
   loadIpcEndpointDescriptor,
   validateManagedSocketPath,
+  type IpcEndpointDescriptor,
 } from "../client/endpoint.js";
 import {
   ZoarIpcClient,
   type MetadataPermissionGrantResult,
 } from "../client/ipc-client.js";
+import {
+  createTransportAdapterFromDescriptor,
+  UnixSocketIpcTransport,
+} from "../client/ipc-transport.js";
 import {
   FolderListOutputSchema,
   TabGetOutputSchema,
@@ -45,12 +53,21 @@ export interface IpcGatewayOptions {
   readonly clientLabel?: string;
   readonly clientVersion?: string;
   readonly pairingTicket?: string;
+  readonly windowsPipeHelperPath?: string;
   /**
-   * When true, the first `getStatus` call triggers a single explicit
-   * `pair.request` (which requires user Connect approval in browser chrome).
-   * After a denial/revocation, the gateway does NOT silently retry pairing.
+   * When true, an explicit tool call attempts pairing once when a user-opened
+   * pairing window (or legacy isolated test pairing window) is active.
+   * After a denial/revocation/Emergency Stop, the gateway does NOT silently
+   * retry pairing until the user explicitly opens a fresh pairing window.
    */
   readonly autoPairOnce?: boolean;
+}
+
+function descriptorKey(desc: IpcEndpointDescriptor): string {
+  if (desc.transport === "unix") {
+    return `unix:${desc.instanceId}:${desc.socketPath}`;
+  }
+  return `win32:${desc.instanceId}:${desc.pipeName}:${desc.pipePid}:${desc.pipeCreatedHigh}:${desc.pipeCreatedLow}`;
 }
 
 export class IpcZoarGateway implements ZoarGateway {
@@ -60,7 +77,9 @@ export class IpcZoarGateway implements ZoarGateway {
   readonly #autoPairOnce: boolean;
   #pairingTicket: string | undefined;
   #client: ZoarIpcClient | null = null;
-  #attemptedAutoPair = false;
+  #clientDescriptorKey: string | null = null;
+  #attemptedAutoPairForInstance = new Set<string>();
+  #consumedChallengeIds = new Set<string>();
   #closed = false;
 
   constructor(options: IpcGatewayOptions) {
@@ -82,31 +101,137 @@ export class IpcZoarGateway implements ZoarGateway {
     if (this.#closed) {
       throw new ZoarMcpError("BRIDGE_DISABLED", "IPC gateway is closed.");
     }
-    if (this.#client) {
-      return this.#client;
-    }
     if (this.#options.endpointPath) {
+      // When already paired & connected, reuse the active client without extra disk I/O.
+      if (this.#client && this.#client.isPaired && this.#client.isConnected) {
+        return this.#client;
+      }
       const desc = loadIpcEndpointDescriptor(this.#options.endpointPath);
+      const key = descriptorKey(desc);
+      if (this.#client && this.#clientDescriptorKey === key) {
+        return this.#client;
+      }
+      // Endpoint changed (bridge disabled/re-enabled or browser restarted): swap cleanly.
+      const prev = this.#client;
+      if (prev) {
+        void prev.close();
+      }
+      const transportAdapter = createTransportAdapterFromDescriptor(desc, {
+        ...(this.#options.windowsPipeHelperPath
+          ? { windowsPipeHelperPath: this.#options.windowsPipeHelperPath }
+          : {}),
+      });
       this.#client = new ZoarIpcClient({
-        socketPath: desc.socketPath,
+        transportAdapter,
         expectedInstanceId: desc.instanceId,
       });
+      this.#clientDescriptorKey = key;
+      return this.#client;
+    }
+
+    if (this.#client) {
       return this.#client;
     }
     const verifiedSocket = validateManagedSocketPath(this.#options.socketPath!);
     this.#client = new ZoarIpcClient({
-      socketPath: verifiedSocket,
+      transportAdapter: new UnixSocketIpcTransport(verifiedSocket),
       expectedInstanceId: this.#options.instanceId ?? null,
     });
+    this.#clientDescriptorKey = `socket:${verifiedSocket}`;
     return this.#client;
   }
 
-  #requirePairedClient(): ZoarIpcClient {
+  #resolveInternalChallenge(expectedInstanceId: string | null) {
+    if (!this.#options.endpointPath) {
+      return null;
+    }
+    const challenge = loadInternalPairingChallenge(
+      this.#options.endpointPath,
+      expectedInstanceId
+    );
+    if (!challenge) {
+      return null;
+    }
+    if (this.#consumedChallengeIds.has(challenge.challengeId)) {
+      return null;
+    }
+    return challenge;
+  }
+
+  async #tryAutoPairIfAllowed(
+    client: ZoarIpcClient,
+    signal: AbortSignal,
+    { allowLegacyAutoPair }: { allowLegacyAutoPair: boolean }
+  ): Promise<boolean> {
+    if (!this.#autoPairOnce || client.isPaired) {
+      return false;
+    }
+
+    // 1. Explicit pairingTicket always takes precedence over internal challenge
+    //    (prevents silently masking invalid explicit credentials).
+    if (this.#pairingTicket !== undefined) {
+      const explicitTicket = this.#pairingTicket;
+      this.#pairingTicket = undefined;
+      const instanceKey =
+        client.expectedInstanceId ?? this.#clientDescriptorKey ?? "default";
+      this.#attemptedAutoPairForInstance.add(instanceKey);
+      await client.pair({
+        clientLabel: this.#clientLabel,
+        clientVersion: this.#clientVersion,
+        pairingTicket: explicitTicket,
+        signal,
+      });
+      return true;
+    }
+
+    // 2. Fresh user-initiated internal pairing challenge (zero-restart simplified flow).
+    const challenge = this.#resolveInternalChallenge(client.expectedInstanceId);
+    if (challenge) {
+      this.#consumedChallengeIds.add(challenge.challengeId);
+      // Bound memory for long-running sidecar sessions.
+      if (this.#consumedChallengeIds.size > 64) {
+        const oldest = this.#consumedChallengeIds.values().next().value;
+        if (oldest) {
+          this.#consumedChallengeIds.delete(oldest);
+        }
+      }
+      await client.pair({
+        clientLabel: this.#clientLabel,
+        clientVersion: this.#clientVersion,
+        pairingTicket: challenge.pairingTicket,
+        signal,
+      });
+      return true;
+    }
+
+    // 3. Legacy isolated-test-profile single attempt per instance.
+    if (!allowLegacyAutoPair) {
+      return false;
+    }
+    const instanceKey =
+      client.expectedInstanceId ?? this.#clientDescriptorKey ?? "default";
+    if (this.#attemptedAutoPairForInstance.has(instanceKey)) {
+      return false;
+    }
+    this.#attemptedAutoPairForInstance.add(instanceKey);
+    await this.pair(signal);
+    return true;
+  }
+
+  async #requirePairedClient(signal: AbortSignal): Promise<ZoarIpcClient> {
     const client = this.#resolveClient();
+    if (!client.isPaired) {
+      // If the user explicitly opened a fresh pairing window (internal challenge),
+      // allow the first metadata tool call to drive Connect -> Approve -> Connected
+      // seamlessly in one interaction without forcing a separate status call first.
+      await this.#tryAutoPairIfAllowed(client, signal, {
+        allowLegacyAutoPair: false,
+      });
+    }
     if (!client.isPaired) {
       throw new ZoarMcpError(
         "NOT_PAIRED",
-        "Not paired with Zoar Browser. Explicit user pairing approval is required."
+        "Not paired with Zoar Browser. Click Connect in Zoar AI & Agents settings to approve this client."
       );
     }
     return client;
@@ -114,8 +239,17 @@ export class IpcZoarGateway implements ZoarGateway {
 
   async pair(signal: AbortSignal = new AbortController().signal) {
     const client = this.#resolveClient();
-    const pairingTicket = this.#pairingTicket;
+    let pairingTicket = this.#pairingTicket;
     this.#pairingTicket = undefined;
+    if (pairingTicket === undefined) {
+      const challenge = this.#resolveInternalChallenge(
+        client.expectedInstanceId
+      );
+      if (challenge) {
+        this.#consumedChallengeIds.add(challenge.challengeId);
+        pairingTicket = challenge.pairingTicket;
+      }
+    }
     return await client.pair({
       clientLabel: this.#clientLabel,
       clientVersion: this.#clientVersion,
@@ -130,10 +264,11 @@ export class IpcZoarGateway implements ZoarGateway {
     readonly signal?: AbortSignal;
     readonly timeoutMs?: number;
   }): Promise<MetadataPermissionGrantResult> {
-    const client = this.#requirePairedClient();
+    const signal = options.signal ?? new AbortController().signal;
+    const client = await this.#requirePairedClient(signal);
     return await client.requestMetadataPermission({
       requestedCapabilities: options.requestedCapabilities,
-      signal: options.signal ?? new AbortController().signal,
+      signal,
       ...(options.requestedDurationMs !== undefined
         ? { requestedDurationMs: options.requestedDurationMs }
         : {}),
@@ -147,13 +282,13 @@ export class IpcZoarGateway implements ZoarGateway {
     const client = this.#resolveClient();
 
     if (!client.isPaired) {
-      if (this.#autoPairOnce && !this.#attemptedAutoPair) {
-        this.#attemptedAutoPair = true;
-        await this.pair(ctx.signal);
-      } else {
+      const paired = await this.#tryAutoPairIfAllowed(client, ctx.signal, {
+        allowLegacyAutoPair: true,
+      });
+      if (!paired && !client.isPaired) {
         throw new ZoarMcpError(
           "NOT_PAIRED",
-          "Not paired with Zoar Browser. Explicit user pairing approval is required."
+          "Not paired with Zoar Browser. Click Connect in Zoar AI & Agents settings to approve this client."
         );
       }
     }
@@ -177,7 +312,7 @@ export class IpcZoarGateway implements ZoarGateway {
         typeof remote.metadataGrantExpiresAt === "number"
           ? remote.metadataGrantExpiresAt
           : null,
-      transport: "stdio+unix-ipc",
+      transport: client.transportLabel,
       sidecarVersion: SIDECAR_VERSION,
       sdkVersion: PINNED_SDK_VERSION,
       readOnly: true,
@@ -197,7 +332,7 @@ export class IpcZoarGateway implements ZoarGateway {
     input: WorkspaceListInput,
     ctx: GatewayRequestContext
   ): Promise<WorkspaceListOutput> {
-    const client = this.#requirePairedClient();
+    const client = await this.#requirePairedClient(ctx.signal);
     const raw = await client.callMetadataOp(
       "metadata.workspace_list",
       { limit: input.limit, cursor: input.cursor },
@@ -217,7 +352,7 @@ export class IpcZoarGateway implements ZoarGateway {
     input: FolderListInput,
     ctx: GatewayRequestContext
   ): Promise<FolderListOutput> {
-    const client = this.#requirePairedClient();
+    const client = await this.#requirePairedClient(ctx.signal);
     const raw = await client.callMetadataOp(
       "metadata.folder_list",
       {
@@ -243,7 +378,7 @@ export class IpcZoarGateway implements ZoarGateway {
     input: TabListInput,
     ctx: GatewayRequestContext
   ): Promise<TabListOutput> {
-    const client = this.#requirePairedClient();
+    const client = await this.#requirePairedClient(ctx.signal);
     const raw = await client.callMetadataOp(
       "metadata.tab_list",
       {
@@ -270,7 +405,7 @@ export class IpcZoarGateway implements ZoarGateway {
     input: TabGetInput,
     ctx: GatewayRequestContext
   ): Promise<TabGetOutput> {
-    const client = this.#requirePairedClient();
+    const client = await this.#requirePairedClient(ctx.signal);
     const raw = await client.callMetadataOp(
       "metadata.tab_get",
       { tabId: input.tabId },
@@ -291,6 +426,7 @@ export class IpcZoarGateway implements ZoarGateway {
     if (this.#client) {
       await this.#client.close();
       this.#client = null;
+      this.#clientDescriptorKey = null;
     }
   }
 }

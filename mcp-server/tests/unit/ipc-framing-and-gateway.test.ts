@@ -8,10 +8,15 @@ import test from "node:test";
 import { ZoarMcpError } from "../../src/errors/codes.js";
 import { redactDiagnosticText } from "../../src/logging.js";
 import {
+  loadInternalPairingChallenge,
   loadIpcEndpointDescriptor,
   validateManagedSocketPath,
 } from "../../src/client/endpoint.js";
 import {
+  createDisabledStreamableHttpTransport,
+} from "../../src/client/ipc-transport.js";
+import {
+  IPC_PROTOCOL_VERSION,
   IpcFrameDecoder,
   MAX_IPC_FRAME_BYTES,
   encodeIpcFrame,
@@ -202,6 +207,7 @@ test("SEC-B3 loadIpcEndpointDescriptor & validateManagedSocketPath enforce confi
     );
     fs.chmodSync(epFile, 0o600);
     const loaded = loadIpcEndpointDescriptor(epFile);
+    assert.equal(loaded.transport, "unix");
     assert.equal(loaded.socketPath, sockPath);
     assert.equal(loaded.instanceId, "inst-1");
   } finally {
@@ -531,5 +537,260 @@ test("M5-05: EMERGENCY_STOP clears sidecar grant and preserves semantic error co
     await gw.close();
     await new Promise<void>(resolve => srv.close(() => resolve()));
     fs.rmSync(sockDir, { recursive: true, force: true });
+  }
+});
+
+test("M6-02: already-running sidecar supports repeated pairing via internal challenge without restart & disables Streamable HTTP in V1", async () => {
+  // 1. Remote-ready Streamable HTTP boundary strictly disabled in V1.
+  const httpStub = createDisabledStreamableHttpTransport();
+  assert.equal(httpStub.kind, "streamable-http");
+  assert.equal(httpStub.enabledInV1, false);
+  await assert.rejects(
+    httpStub.connect(new AbortController().signal),
+    (err: unknown) => err instanceof ZoarMcpError && err.code === "PERMISSION_DENIED"
+  );
+
+  // 2. Windows named-pipe descriptor schema accepts valid local pipe and rejects remote/UNC names.
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "zoar-m602-ep-"));
+  const epDir = path.join(tmpBase, "zoar-mcp");
+  fs.mkdirSync(epDir, { mode: 0o700 });
+  const epFile = path.join(epDir, "endpoint.json");
+  const challengeFile = path.join(epDir, "pairing-challenge.json");
+
+  const validWinPipe = "\\\\.\\pipe\\zoar-mcp-0123456789abcdef0123456789abcdef";
+  fs.writeFileSync(
+    epFile,
+    JSON.stringify({
+      protocolVersion: IPC_PROTOCOL_VERSION,
+      transport: "win32-named-pipe",
+      pipeName: validWinPipe,
+      pipePid: 4242,
+      pipeCreatedHigh: 31000000,
+      pipeCreatedLow: 123456,
+      instanceId: "inst-win-1",
+      profileHash: "winhash",
+      pid: 1000,
+    }),
+    { mode: 0o600 }
+  );
+  fs.chmodSync(epFile, 0o600);
+  const winDesc = loadIpcEndpointDescriptor(epFile);
+  assert.equal(winDesc.transport, "win32-named-pipe");
+  assert.equal(winDesc.pipeName, validWinPipe);
+
+  // Remote pipe name must fail schema validation.
+  fs.writeFileSync(
+    epFile,
+    JSON.stringify({
+      protocolVersion: IPC_PROTOCOL_VERSION,
+      transport: "win32-named-pipe",
+      pipeName: "\\\\evil.example\\pipe\\zoar-mcp-0123456789abcdef0123456789abcdef",
+      pipePid: 4242,
+      pipeCreatedHigh: 1,
+      pipeCreatedLow: 2,
+      instanceId: "inst-win-1",
+      profileHash: "winhash",
+    }),
+    { mode: 0o600 }
+  );
+  fs.chmodSync(epFile, 0o600);
+  assert.throws(() => loadIpcEndpointDescriptor(epFile), ZoarMcpError);
+
+  // 3. Repeated pairing on the SAME running IpcZoarGateway instance without restart!
+  const sockDir = path.join("/tmp", `zm-abcdef-22334455-${process.pid}`);
+  fs.rmSync(sockDir, { recursive: true, force: true });
+  fs.mkdirSync(sockDir, { mode: 0o700 });
+  fs.chmodSync(sockDir, 0o700);
+  const sockPath = path.join(sockDir, "ipc.sock");
+  let activeTicket: string | null = null;
+  let pairCount = 0;
+  let activeAgentId: string | null = null;
+  const activeSockets = new Set<net.Socket>();
+
+  const srv = net.createServer(sock => {
+    activeSockets.add(sock);
+    sock.on("close", () => activeSockets.delete(sock));
+    const dec = new IpcFrameDecoder(MAX_IPC_FRAME_BYTES);
+    sock.on("data", chunk => {
+      for (const raw of dec.push(chunk)) {
+        const msg = raw as Record<string, unknown>;
+        if (msg.op === "pair.request") {
+          if (!activeTicket || msg.pairingTicket !== activeTicket) {
+            sock.write(
+              encodeIpcFrame({
+                v: IPC_PROTOCOL_VERSION,
+                id: msg.id,
+                ok: false,
+                error: { code: "PERMISSION_DENIED", message: "No open pairing window." },
+              })
+            );
+            continue;
+          }
+          activeTicket = null;
+          fs.rmSync(challengeFile, { force: true });
+          pairCount += 1;
+          activeAgentId = `agent-repeat-${pairCount}`;
+          sock.write(
+            encodeIpcFrame({
+              v: IPC_PROTOCOL_VERSION,
+              id: msg.id,
+              ok: true,
+              result: {
+                paired: true,
+                metadataGranted: true,
+                agentId: activeAgentId,
+                claimedLabel: msg.clientLabel,
+                instanceId: "inst-repeat-1",
+                credential: "ab".repeat(32),
+                capabilities: ["connection"],
+                issuedAt: Date.now(),
+                expiresAt: Date.now() + 60_000,
+                revocationEpoch: pairCount,
+              },
+            })
+          );
+        } else if (msg.op === "connection.status") {
+          const auth = msg.auth as Record<string, unknown> | undefined;
+          if (!activeAgentId || auth?.agentId !== activeAgentId) {
+            sock.write(
+              encodeIpcFrame({
+                v: IPC_PROTOCOL_VERSION,
+                id: msg.id,
+                ok: false,
+                error: { code: "PERMISSION_DENIED", message: "Revoked." },
+              })
+            );
+            continue;
+          }
+          sock.write(
+            encodeIpcFrame({
+              v: IPC_PROTOCOL_VERSION,
+              id: msg.id,
+              ok: true,
+              result: {
+                ok: true,
+                mode: "ipc",
+                browserConnected: true,
+                authenticated: true,
+                realProfileAccessed: false,
+                metadataToolsEnabled: true,
+                accessLevel: "read-only-metadata",
+                agentId: activeAgentId,
+                claimedLabel: "Antigravity",
+                instanceId: "inst-repeat-1",
+                capabilities: ["connection"],
+                authorizedCapabilities: ["read:workspaces"],
+                supportedCapabilities: ["zoar_status", "workspace_list"],
+                metadataGrantExpiresAt: Date.now() + 60_000,
+                expiresAt: Date.now() + 60_000,
+                revocationEpoch: pairCount,
+                notice: "Connected.",
+              },
+            })
+          );
+        } else if (msg.op === "metadata.workspace_list") {
+          sock.write(
+            encodeIpcFrame({
+              v: IPC_PROTOCOL_VERSION,
+              id: msg.id,
+              ok: true,
+              result: {
+                mode: "ipc",
+                browserConnected: true,
+                workspaces: [],
+                total: 0,
+                nextCursor: null,
+              },
+            })
+          );
+        }
+      }
+    });
+  });
+
+  await new Promise<void>(resolve => srv.listen(sockPath, resolve));
+  fs.chmodSync(sockPath, 0o600);
+  fs.writeFileSync(
+    epFile,
+    JSON.stringify({
+      protocolVersion: IPC_PROTOCOL_VERSION,
+      transport: "unix",
+      socketPath: sockPath,
+      instanceId: "inst-repeat-1",
+      profileHash: "hash-repeat",
+      pid: process.pid,
+    }),
+    { mode: 0o600 }
+  );
+  fs.chmodSync(epFile, 0o600);
+
+  const gw = new IpcZoarGateway({
+    endpointPath: epFile,
+    clientLabel: "Antigravity",
+    autoPairOnce: true,
+  });
+
+  const writeChallenge = (challengeId: string, ticket: string) => {
+    activeTicket = ticket;
+    fs.writeFileSync(
+      challengeFile,
+      JSON.stringify({
+        version: 1,
+        challengeId,
+        pairingTicket: ticket,
+        instanceId: "inst-repeat-1",
+        expiresAt: Date.now() + 60_000,
+      }),
+      { mode: 0o600 }
+    );
+    fs.chmodSync(challengeFile, 0o600);
+  };
+
+  try {
+    // Unpaired with no challenge -> fails closed.
+    assert.equal(loadInternalPairingChallenge(epFile, "inst-repeat-1"), null);
+    await assert.rejects(
+      gw.listWorkspaces({}, { requestId: "m602-unpaired", signal: new AbortController().signal }),
+      (err: unknown) => err instanceof ZoarMcpError && err.code === "NOT_PAIRED"
+    );
+
+    // Round 1: User opens pairing window -> direct listWorkspaces triggers pairing + succeeds!
+    writeChallenge("ch-round-1", "11".repeat(16));
+    const ws1 = await gw.listWorkspaces(
+      {},
+      { requestId: "m602-r1", signal: new AbortController().signal }
+    );
+    assert.equal(ws1.mode, "ipc");
+    assert.equal(pairCount, 1);
+
+    // Simulate user disconnect / revocation on browser side (drop socket & revoke agent).
+    activeAgentId = null;
+    for (const s of activeSockets) {
+      s.destroy();
+    }
+    await new Promise(resolve => setTimeout(resolve, 25));
+
+    // Next call without a new pairing window fails closed (zero silent reconnect).
+    await assert.rejects(
+      gw.getStatus({ requestId: "m602-after-disc", signal: new AbortController().signal }),
+      (err: unknown) =>
+        err instanceof ZoarMcpError &&
+        (err.code === "NOT_PAIRED" || err.code === "PERMISSION_DENIED")
+    );
+
+    // Round 2: User opens a FRESH pairing window -> SAME running gateway pairs again with ZERO restart!
+    writeChallenge("ch-round-2", "22".repeat(16));
+    const st2 = await gw.getStatus({
+      requestId: "m602-r2",
+      signal: new AbortController().signal,
+    });
+    assert.equal(st2.authenticated, true);
+    assert.equal(st2.agentId, "agent-repeat-2");
+    assert.equal(pairCount, 2);
+  } finally {
+    await gw.close();
+    await new Promise<void>(resolve => srv.close(() => resolve()));
+    fs.rmSync(sockDir, { recursive: true, force: true });
+    fs.rmSync(tmpBase, { recursive: true, force: true });
   }
 });

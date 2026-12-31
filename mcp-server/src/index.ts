@@ -9,6 +9,7 @@
  *   leaked listeners or orphan handles.
  */
 
+import { resolveDefaultEndpointPath } from "./client/endpoint.js";
 import { IpcZoarGateway } from "./gateway/ipc-gateway.js";
 import { logDiagnostic } from "./logging.js";
 import { createZoarMcpServer } from "./server.js";
@@ -17,8 +18,10 @@ import { createStdioTransport } from "./transport/stdio.js";
 function resolveServerConfig() {
   const rawMode = (process.env.ZOAR_MCP_MODE || "mock").trim().toLowerCase();
   if (rawMode === "ipc") {
-    const endpointPath = process.env.ZOAR_MCP_ENDPOINT?.trim() || undefined;
+    const explicitEndpoint = process.env.ZOAR_MCP_ENDPOINT?.trim() || undefined;
     const socketPath = process.env.ZOAR_MCP_SOCKET?.trim() || undefined;
+    const endpointPath =
+      explicitEndpoint ?? (socketPath ? undefined : resolveDefaultEndpointPath());
     const clientLabel =
       process.env.ZOAR_MCP_CLIENT_LABEL?.trim() || "Zoar MCP Local Client";
     const autoPairOnce = process.env.ZOAR_MCP_AUTO_PAIR !== "0";
@@ -122,7 +125,12 @@ async function main(): Promise<void> {
   await instance.server.connect(transport);
   logDiagnostic("info", "sidecar_ready", {
     mode: cfg.mode,
-    transport: cfg.mode === "ipc" ? "stdio+unix-ipc" : "stdio",
+    transport:
+      cfg.mode === "ipc"
+        ? process.platform === "win32"
+          ? "stdio+win32-pipe"
+          : "stdio+unix-ipc"
+        : "stdio",
     browserConnected: false,
   });
 }
