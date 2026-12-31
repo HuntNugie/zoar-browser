@@ -42,13 +42,9 @@ Name: "{userdesktop}\Zoar Browser"; Filename: "{app}\zoar-browser.exe"; Tasks: d
 [Code]
 var
   ProgressWindow: HWND;
-  ProgressMessage: LongWord;
+  ProgressMessage: LongInt;
   LastPercent: Integer;
 
-function RegisterSetupMessage(Name: String): LongWord;
-  external 'RegisterWindowMessageW@user32.dll stdcall';
-function PostSetupProgress(Window: HWND; Message: LongWord; Percent: WPARAM; Reserved: LPARAM): Boolean;
-  external 'PostMessageW@user32.dll stdcall';
 function ReadPathAttributes(Name: String): LongWord;
   external 'GetFileAttributesW@kernel32.dll stdcall';
 function MulDiv(Number, Numerator, Denominator: Integer): Integer;
@@ -64,7 +60,7 @@ begin
   ProgressWindow := StrToIntDef(ExpandConstant('{param:zoarprogresswindow|0}'), 0);
   if (ProgressWindow > 0) and (Length(ProgressName) = 51) and
      (Copy(ProgressName, 1, 19) = 'Zoar.Setup.Progress') then
-    ProgressMessage := RegisterSetupMessage(ProgressName);
+    ProgressMessage := RegisterWindowMessage(ProgressName);
 end;
 
 procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
@@ -75,7 +71,7 @@ begin
     Percent := MulDiv(CurProgress, 100, MaxProgress);
     if Percent <> LastPercent then begin
       LastPercent := Percent;
-      PostSetupProgress(ProgressWindow, ProgressMessage, Percent, 0);
+      PostMessage(ProgressWindow, ProgressMessage, Percent, 0);
     end;
   end;
 end;
