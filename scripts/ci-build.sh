@@ -80,6 +80,9 @@ else
         python3 ./mach mochitest --enable-a11y-checks \
             browser/components/zoar/test/browser/browser_zoar_focus_clock.js \
             2>&1 | tee "$logs/focus-clock-native.log"
+        python3 ./mach mochitest --enable-a11y-checks \
+            browser/components/zoar/test/browser/browser_zoar_flex_island.js \
+            2>&1 | tee "$logs/flex-island-native.log"
     fi
 fi
 
