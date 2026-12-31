@@ -1,6 +1,17 @@
 # M6-02 Cross-platform Validation
 
-Official roadmap progress is **30/32 (93.75%)**. Linux x86-64 is the accepted primary platform. The Product Owner deferred Windows x86-64, macOS Apple Silicon, and macOS Intel for review. Runtime compatibility for those three targets is **NOT TESTED**.
+Official roadmap progress is **30/32 (93.75%)**. Linux x86-64 is the accepted primary platform. The Product Owner accepted the Windows installer, Flex Island, and Focus Clock from commit `80ddc4df2b475b87cb93431923d79352efd9ce7f`, BuildID `20261231073531`. [Accepted Windows QA run](https://github.com/HuntNugie/zoar-browser/actions/runs/52923438351)
+
+## Final polish review matrix
+
+| Platform | Accepted baseline | Browser polish | MCP production | Installation and lifecycle |
+| --- | --- | --- | --- | --- |
+| Ubuntu x86-64 | **PASS** | Branding, cached favicons and persisted folder icons exercised on GNOME Wayland. Review logs record the Linux regression results. | Existing Linux bridge remains the supported implementation. | Accepted Linux installer baseline **PASS**. |
+| Windows x86-64 | **PASS** for the accepted installer, Flex Island, and Focus Clock | **NOT TESTED** on Windows for this browser polish. The Windows QA job adds Identity and Tab Atlas with accessibility checks enabled. | **BLOCKED**. Review-only native pipe source cross-compiles. Parent integration, packaged sidecar/client integration, native cross-account and logon-session testing, and two-client Windows G5 evidence are pending. Activation remains disabled. | Accepted baseline **PASS** for installation, basic launch, per-user profile, and profile-preserving lifecycle. This candidate awaits an approved Windows build and native review. |
+| macOS Apple Silicon | **NOT TESTED** | **NOT TESTED** | **BLOCKED** on an unsupported transport | **BLOCKED** without a native host |
+| macOS Intel | **NOT TESTED** | **NOT TESTED** | **BLOCKED** on an unsupported transport | **BLOCKED** without a native host |
+
+The Settings changes are covered in the [branding review](M6-02-BRANDING.md). See [Tab Atlas icons](M6-02-TAB-ATLAS.md) and the [Windows MCP threat model and validation requirements](M6-02-MCP.md#native-transport-review). A new Windows build requires explicit Product Owner approval for the exact draft PR revision.
 
 ## Accepted M6-01 baseline
 
@@ -18,7 +29,7 @@ The accepted artifacts were produced while the motion changes were in the workin
 
 The package BuildID is stamped in the packaged INI files and package metadata. The launcher updated the profile runtime stamp during the upgrade, and the running browser reported the pinned binary's compiled Gecko BuildID. The executable and browser resources match the accepted Linux package.
 
-## Platform and packaging audit
+## Initial platform and packaging audit
 
 | Platform | Environment and build dependencies | Build | Native install and lifecycle | Security and accessibility |
 | --- | --- | --- | --- | --- |
@@ -57,7 +68,7 @@ The initial accessibility run lacked an XDG Documents directory. A subsequent ru
 
 ## Feature compatibility
 
-Windows x86-64, macOS arm64, and macOS x86-64 are **NOT TESTED** for every feature below. Linux results cover the fixtures and configurations listed.
+The table below records the initial Linux validation. Windows results for the later accepted installer and browser fixes appear in the final polish review matrix above.
 
 | Feature | Linux x86-64 | Evidence |
 | --- | --- | --- |
