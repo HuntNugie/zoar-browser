@@ -120,6 +120,22 @@
   background-color: #61439c;
 }
 
+.zoar-mcp-pairing-secondary {
+  background-color: #ede8f7;
+  color: #3b2d5b;
+  border-color: rgba(115, 84, 177, 0.28);
+}
+
+.zoar-mcp-pairing-secondary:hover {
+  background-color: #e2daf3;
+}
+
+.zoar-mcp-unified-scope {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .zoar-mcp-perm-dialog {
   inline-size: min(468px, calc(100vw - 32px));
   max-block-size: calc(100vh - 88px);
@@ -257,6 +273,16 @@
 
   .zoar-mcp-pairing-connect:hover {
     background-color: #7c5ec2;
+  }
+
+  .zoar-mcp-pairing-secondary {
+    background-color: #2b2638;
+    color: #e6def8;
+    border-color: rgba(191, 167, 247, 0.26);
+  }
+
+  .zoar-mcp-pairing-secondary:hover {
+    background-color: #373049;
   }
 
   .zoar-mcp-perm-section,

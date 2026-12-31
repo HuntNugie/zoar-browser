@@ -43,6 +43,7 @@ import {
   searchFocusSettings,
 } from "moz-src:///browser/components/zoar/ui/settings/FocusSettingsSearch.sys.mjs";
 import { ZoarMcpGateway } from "moz-src:///browser/components/zoar/mcp/ZoarMcpGateway.sys.mjs";
+import { buildCodexCliCommand } from "moz-src:///browser/components/zoar/mcp/McpClientSetup.sys.mjs";
 
 const HTML_NS = "http://www.w3.org/1999/xhtml";
 
@@ -883,12 +884,12 @@ export class FocusSettingsController {
     return { row, input, note };
   }
 
-  #showNotice(node, l10nId, tone = "info") {
+  #showNotice(node, l10nId, tone = "info", l10nArgs = undefined) {
     if (!node) {
       return;
     }
     node.dataset.tone = tone;
-    this.#document.l10n.setAttributes(node, l10nId);
+    this.#document.l10n.setAttributes(node, l10nId, l10nArgs);
     node.hidden = false;
   }
 
@@ -1056,7 +1057,19 @@ export class FocusSettingsController {
       "zoar-agents-revoke-honesty-note"
     );
 
-    // 2. Local MCP Bridge & Pairing controls
+    // 1b. Simplified Connect -> Approve -> Connected progress indicator
+    const flowStrip = el(doc, "div", "zf-mcp-flow");
+    flowStrip.id = "zoar-mcp-flow-strip";
+    flowStrip.setAttribute("role", "list");
+    const step1 = el(doc, "div", "zf-mcp-flow-step", "zoar-mcp-flow-step-1");
+    step1.setAttribute("role", "listitem");
+    const step2 = el(doc, "div", "zf-mcp-flow-step", "zoar-mcp-flow-step-2");
+    step2.setAttribute("role", "listitem");
+    const step3 = el(doc, "div", "zf-mcp-flow-step", "zoar-mcp-flow-step-3");
+    step3.setAttribute("role", "listitem");
+    flowStrip.append(step1, step2, step3);
+
+    // 2. Local MCP Bridge & Simplified Connect controls
     const bridgeHeading = el(
       doc,
       "h2",
@@ -1080,11 +1093,11 @@ export class FocusSettingsController {
             userConsent: event.isTrusted && win?.windowUtils.isHandlingUserInput,
           });
           if (!res.ok) {
-            this.#showNotice(
-              this.#refs.agentsNotice,
-              "zoar-mcp-bridge-ineligible-profile",
-              "error"
-            );
+            const errL10n =
+              res.reason === "windows_mcp_disabled_pending_validation"
+                ? "zoar-mcp-bridge-windows-pending"
+                : "zoar-mcp-bridge-ineligible-profile";
+            this.#showNotice(this.#refs.agentsNotice, errL10n, "error");
           } else {
             this.#hideNotice(this.#refs.agentsNotice);
           }
@@ -1120,11 +1133,23 @@ export class FocusSettingsController {
     pairBtn.dataset.primary = "true";
     pairBtn.addEventListener(
       "click",
-      event => {
+      async event => {
         const win = this.#topChromeWindow();
-        ZoarMcpGateway.openPairingWindow(win, {
-          userConsent: event.isTrusted && win?.windowUtils.isHandlingUserInput,
+        const trusted = Boolean(
+          event.isTrusted && win?.windowUtils.isHandlingUserInput
+        );
+        const res = await ZoarMcpGateway.startConnectFlow(win, {
+          userConsent: trusted,
         });
+        if (!res.ok) {
+          const errL10n =
+            res.reason === "windows_mcp_disabled_pending_validation"
+              ? "zoar-mcp-bridge-windows-pending"
+              : "zoar-mcp-bridge-ineligible-profile";
+          this.#showNotice(this.#refs.agentsNotice, errL10n, "error");
+        } else {
+          this.#hideNotice(this.#refs.agentsNotice);
+        }
         this.#syncCurrentView();
       },
       { signal }
@@ -1158,15 +1183,31 @@ export class FocusSettingsController {
       if (!event.isTrusted || !win?.windowUtils.isHandlingUserInput) {
         return;
       }
-      const config = ZoarMcpGateway.getAgentConfiguration(win);
+      const config = ZoarMcpGateway.getStaticAgentConfiguration(win);
       if (config) {
         Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(config);
-        this.#showNotice(this.#refs.agentsNotice, "zoar-mcp-bridge-config-copied");
+        this.#showNotice(this.#refs.agentsNotice, "zoar-mcp-bridge-config-copied", "ok");
       }
     }, { signal });
     pairActions.append(pairBtn, copyConfigBtn, cancelPairBtn);
     mcpPairRow.append(pairCopy, pairActions);
     mcpRows.append(mcpPairRow);
+
+    // 2b. Detected Local MCP Clients (Antigravity prioritized + Generic stdio)
+    const clientsHeading = el(
+      doc,
+      "h2",
+      "zf-subheading",
+      "zoar-mcp-clients-heading"
+    );
+    const clientsDesc = el(
+      doc,
+      "p",
+      "zf-agents-honesty",
+      "zoar-mcp-clients-desc"
+    );
+    const clientsList = el(doc, "div", "zf-mcp-clients");
+    clientsList.id = "zoar-mcp-clients-list";
 
     // 3. Connected Agents & Active Permissions
     const connectedHeading = el(
@@ -1264,8 +1305,12 @@ export class FocusSettingsController {
       stopCard,
       agentsNotice,
       honestyNote,
+      flowStrip,
       bridgeHeading,
       mcpRows,
+      clientsHeading,
+      clientsDesc,
+      clientsList,
       connectedHeading,
       agentsEmpty,
       mcpAgentsBox,
@@ -1301,6 +1346,10 @@ export class FocusSettingsController {
     this.#refs.stopCard = stopCard;
     this.#refs.stopBtn = stopBtn;
     this.#refs.agentsNotice = agentsNotice;
+    this.#refs.flowSteps = [step1, step2, step3];
+    this.#refs.clientsHeading = clientsHeading;
+    this.#refs.clientsDesc = clientsDesc;
+    this.#refs.clientsList = clientsList;
     this.#refs.mcpEnableInput = mcpEnable.input;
     this.#refs.mcpEnableNote = mcpEnable.note;
     this.#refs.mcpPairRow = mcpPairRow;
@@ -1314,6 +1363,267 @@ export class FocusSettingsController {
     this.#refs.clearActivityBtn = clearActivityBtn;
     this.#refs.activityEmpty = activityEmpty;
     this.#refs.activityList = activityList;
+    this.#refs.clientsRefreshPending = false;
+    void this.#refreshDetectedClients();
+  }
+
+  async #refreshDetectedClients() {
+    if (this.#refs.clientsRefreshPending || !this.#refs.clientsList) {
+      return;
+    }
+    this.#refs.clientsRefreshPending = true;
+    try {
+      const topWin = this.#topChromeWindow();
+      const clients = await ZoarMcpGateway.listDetectedClients(topWin);
+      if (this.#route.category !== "ai-agents" || !this.#refs.clientsList) {
+        return;
+      }
+      this.#refs.detectedClients = clients;
+      this.#renderDetectedClients();
+    } catch {
+      // Ignore detection races during page teardown.
+    } finally {
+      this.#refs.clientsRefreshPending = false;
+    }
+  }
+
+  #renderDetectedClients() {
+    const list = this.#refs.clientsList;
+    if (!list) {
+      return;
+    }
+    const doc = this.#document;
+    const { signal } = this.#viewLifetime;
+    const topWin = this.#topChromeWindow();
+    const mcpState = ZoarMcpGateway.getUiState(topWin);
+    const eligible =
+      !this.#refs.isPrivateWindow && Boolean(mcpState.eligibility?.eligible);
+    const sidecarAvailable = Boolean(
+      ZoarMcpGateway.getStaticAgentConfiguration(topWin)
+    );
+
+    const showClients = eligible && sidecarAvailable;
+    const clients = this.#refs.detectedClients || [];
+    // Show Antigravity always when sidecar is available, plus any other detected client.
+    const visible = clients.filter(c => c.id === "antigravity" || c.detected);
+    const renderKey = JSON.stringify({
+      showClients,
+      items: visible.map(c => [c.id, c.status, c.hasZoarEntry]),
+    });
+    if (this.#refs.lastClientsRenderKey === renderKey) {
+      return;
+    }
+    this.#refs.lastClientsRenderKey = renderKey;
+
+    if (this.#refs.clientsHeading) {
+      this.#refs.clientsHeading.hidden = !showClients;
+    }
+    if (this.#refs.clientsDesc) {
+      this.#refs.clientsDesc.hidden = !showClients;
+    }
+    list.hidden = !showClients;
+    list.textContent = "";
+    if (!showClients) {
+      return;
+    }
+
+    for (const client of visible) {
+      const row = el(doc, "div", "zf-mcp-client-row");
+      row.dataset.clientId = client.id;
+
+      const copy = el(doc, "div", "zf-row-copy");
+      const header = el(doc, "div", "zf-mcp-client-header");
+      const nameEl = el(doc, "span", "zf-row-label");
+      nameEl.textContent = client.name;
+      const pill = el(doc, "span", "zf-client-pill");
+      pill.dataset.status = client.autoConfigureSupported
+        ? client.status
+        : "manual";
+      const pillL10n = !client.autoConfigureSupported
+        ? "zoar-mcp-client-status-manual"
+        : client.status === "configured"
+          ? "zoar-mcp-client-status-configured"
+          : client.status === "needs_update"
+            ? "zoar-mcp-client-status-update"
+            : client.status === "config_error"
+              ? "zoar-mcp-client-status-error"
+              : "zoar-mcp-client-status-not-configured";
+      doc.l10n.setAttributes(pill, pillL10n);
+      header.append(nameEl, pill);
+
+      const desc = el(doc, "span", "zf-row-desc", client.reloadGuidanceId);
+      copy.append(header, desc);
+
+      const actions = el(doc, "div", "zf-mcp-client-actions");
+      if (client.autoConfigureSupported) {
+        const cfgBtn = el(
+          doc,
+          "button",
+          "zf-btn",
+          client.status === "needs_update"
+            ? "zoar-mcp-client-btn-update"
+            : "zoar-mcp-client-btn-configure"
+        );
+        cfgBtn.type = "button";
+        cfgBtn.dataset.configureClient = client.id;
+        cfgBtn.disabled = client.status === "configured";
+        if (client.id === "antigravity" && client.status !== "configured") {
+          cfgBtn.dataset.primary = "true";
+        }
+        cfgBtn.addEventListener(
+          "click",
+          async event => {
+            const win = this.#topChromeWindow();
+            const trusted = Boolean(
+              event.isTrusted && win?.windowUtils.isHandlingUserInput
+            );
+            const res = await ZoarMcpGateway.configureClient(client.id, win, {
+              userConsent: trusted,
+            });
+            if (res.ok) {
+              this.#showNotice(
+                this.#refs.agentsNotice,
+                "zoar-mcp-client-configured-done",
+                "ok",
+                { client: client.name, guidance: client.reloadGuidance }
+              );
+            } else {
+              this.#showNotice(
+                this.#refs.agentsNotice,
+                "zoar-mcp-client-config-failed",
+                "error",
+                { client: client.name, reason: res.message || res.code }
+              );
+            }
+            await this.#refreshDetectedClients();
+          },
+          { signal }
+        );
+        actions.append(cfgBtn);
+
+        if (client.hasZoarEntry) {
+          const rmBtn = el(doc, "button", "zf-btn", "zoar-mcp-client-btn-remove");
+          rmBtn.type = "button";
+          rmBtn.dataset.removeClient = client.id;
+          rmBtn.addEventListener(
+            "click",
+            async event => {
+              const win = this.#topChromeWindow();
+              const trusted = Boolean(
+                event.isTrusted && win?.windowUtils.isHandlingUserInput
+              );
+              const res = await ZoarMcpGateway.removeClientConfiguration(
+                client.id,
+                win,
+                { userConsent: trusted }
+              );
+              if (res.ok) {
+                this.#showNotice(
+                  this.#refs.agentsNotice,
+                  "zoar-mcp-client-removed-done",
+                  "ok",
+                  { client: client.name }
+                );
+              }
+              await this.#refreshDetectedClients();
+            },
+            { signal }
+          );
+          actions.append(rmBtn);
+        }
+      } else if (client.id === "codex") {
+        const copyCmdBtn = el(
+          doc,
+          "button",
+          "zf-btn",
+          "zoar-mcp-client-btn-copy-cmd"
+        );
+        copyCmdBtn.type = "button";
+        copyCmdBtn.dataset.copyCodexCmd = "true";
+        copyCmdBtn.addEventListener(
+          "click",
+          event => {
+            const win = this.#topChromeWindow();
+            if (!event.isTrusted || !win?.windowUtils.isHandlingUserInput) {
+              return;
+            }
+            const parsed = JSON.parse(
+              ZoarMcpGateway.getStaticAgentConfiguration(win) || "{}"
+            );
+            const entry = parsed?.mcpServers?.zoar;
+            const cmd = buildCodexCliCommand({
+              sidecarPath: entry?.args?.[0],
+              endpointPath: entry?.env?.ZOAR_MCP_ENDPOINT,
+            });
+            if (cmd) {
+              Cc["@mozilla.org/widget/clipboardhelper;1"]
+                .getService(Ci.nsIClipboardHelper)
+                .copyString(cmd);
+              this.#showNotice(
+                this.#refs.agentsNotice,
+                "zoar-mcp-client-cmd-copied",
+                "ok",
+                { guidance: client.reloadGuidance }
+              );
+            }
+          },
+          { signal }
+        );
+        actions.append(copyCmdBtn);
+      }
+
+      row.append(copy, actions);
+      list.append(row);
+    }
+
+    // Generic local stdio client row (always available for any MCP client)
+    const genericRow = el(doc, "div", "zf-mcp-client-row");
+    genericRow.dataset.clientId = "generic-stdio";
+    const genericCopy = el(doc, "div", "zf-row-copy");
+    const genericName = el(
+      doc,
+      "span",
+      "zf-row-label",
+      "zoar-mcp-client-generic-name"
+    );
+    const genericDesc = el(
+      doc,
+      "span",
+      "zf-row-desc",
+      "zoar-mcp-client-generic-desc"
+    );
+    genericCopy.append(genericName, genericDesc);
+    const genericBtn = el(
+      doc,
+      "button",
+      "zf-btn",
+      "zoar-mcp-bridge-copy-config"
+    );
+    genericBtn.type = "button";
+    genericBtn.id = "zoar-focus-mcp-copy-static-config";
+    genericBtn.addEventListener(
+      "click",
+      event => {
+        const win = this.#topChromeWindow();
+        if (!event.isTrusted || !win?.windowUtils.isHandlingUserInput) {
+          return;
+        }
+        const config = ZoarMcpGateway.getStaticAgentConfiguration(win);
+        if (config) {
+          Cc["@mozilla.org/widget/clipboardhelper;1"]
+            .getService(Ci.nsIClipboardHelper)
+            .copyString(config);
+          this.#showNotice(
+            this.#refs.agentsNotice,
+            "zoar-mcp-bridge-config-copied",
+            "ok"
+          );
+        }
+      },
+      { signal }
+    );
+    genericRow.append(genericCopy, genericBtn);
+    list.append(genericRow);
   }
 
   // --- 2. APPEARANCE ---
@@ -2191,9 +2501,12 @@ export class FocusSettingsController {
       const l10nId =
         mcpState.eligibility?.reason === "zoar_master_disabled"
           ? "zoar-mcp-bridge-master-disabled"
-          : mcpState.eligibility?.reason?.startsWith("unsupported_platform_abi:")
-            ? "zoar-mcp-bridge-unsupported-platform"
-            : "zoar-mcp-bridge-ineligible-profile";
+          : mcpState.eligibility?.reason ===
+              "windows_mcp_disabled_pending_validation"
+            ? "zoar-mcp-bridge-windows-pending"
+            : mcpState.eligibility?.reason?.startsWith("unsupported_platform_abi:")
+              ? "zoar-mcp-bridge-unsupported-platform"
+              : "zoar-mcp-bridge-ineligible-profile";
       doc.l10n.setAttributes(this.#refs.mcpEnableNote, l10nId);
     } else if (!mcpState.enabled) {
       doc.l10n.setAttributes(
@@ -2235,8 +2548,18 @@ export class FocusSettingsController {
       );
     }
 
+    if (this.#refs.flowSteps) {
+      const [s1, s2, s3] = this.#refs.flowSteps;
+      const connected = mcpState.connectedAgents.length > 0;
+      const approving =
+        mcpState.pendingPairings.length > 0 || Boolean(mcpState.pairingWindow?.open);
+      s1.dataset.state = connected || approving ? "done" : eligible ? "active" : "idle";
+      s2.dataset.state = connected ? "done" : approving ? "active" : "idle";
+      s3.dataset.state = connected ? "active" : "idle";
+    }
+
     if (this.#refs.mcpPairRow) {
-      const showPairRow = eligible && mcpState.enabled;
+      const showPairRow = eligible;
       const windowOpen = Boolean(mcpState.pairingWindow?.open);
       this.#refs.mcpPairRow.hidden = !showPairRow;
       this.#refs.mcpPairBtn.hidden = windowOpen;
@@ -2244,11 +2567,8 @@ export class FocusSettingsController {
       this.#refs.mcpCancelPairBtn.hidden = !windowOpen;
       this.#refs.mcpCopyConfigBtn.hidden = !windowOpen ||
         mcpState.eligibility.profileKind !== "production" || mcpState.pendingPairings.length > 0;
-      if (this.#refs.mcpCopyConfigBtn.hidden &&
-          this.#refs.agentsNotice.getAttribute("data-l10n-id") === "zoar-mcp-bridge-config-copied") {
-        this.#hideNotice(this.#refs.agentsNotice);
-      }
     }
+    this.#renderDetectedClients();
 
     // 3. Connected Agents & Permissions (per-agent claimed label, capabilities, scope, expiry, revoke/disconnect)
     const agentsBox = this.#refs.mcpAgentsBox;
