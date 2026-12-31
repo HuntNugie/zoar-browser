@@ -25,6 +25,7 @@ from package import (
 )
 
 BRANDING = PRODUCT_ROOT / "branding/unofficial"
+SETUP_ASSETS = PRODUCT_ROOT / "packaging/linux/setup/assets"
 
 
 def write_windows_icon(path: pathlib.Path) -> None:
@@ -59,6 +60,37 @@ def windows_machine(path: pathlib.Path) -> int:
             if len(pe) == 6 and pe[:4] == b"PE\x00\x00":
                 return struct.unpack_from("<H", pe, 4)[0]
     raise ValueError(f"Expected a Windows PE executable at {path}")
+
+
+def build_windows_setup(source, stage, icon, install_engine, artifact):
+    compiler = pathlib.Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    framework = pathlib.Path(os.environ["ProgramFiles(x86)"]) / (
+        "Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8"
+    )
+    references = (
+        "mscorlib", "System", "System.Core", "System.IO.Compression", "System.Xaml",
+        "WindowsBase", "PresentationCore", "PresentationFramework", "UIAutomationTypes",
+    )
+    rotation = stage / "logo-motion.zip"
+    with zipfile.ZipFile(rotation, "w") as archive:
+        for frame in sorted(SETUP_ASSETS.glob("logo3d-*.png")):
+            archive.write(frame, frame.name)
+    resources = {
+        "zoar-install-engine.exe": install_engine,
+        "aurora-dark.zip": SETUP_ASSETS / "aurora-dark.zip",
+        "aurora-light.zip": SETUP_ASSETS / "aurora-light.zip",
+        "hidden-path.png": BRANDING / "default256.png",
+        "logo-motion.zip": rotation,
+    }
+    run([
+        str(compiler), "/nologo", "/noconfig", "/nostdlib+", "/target:winexe", "/platform:x64",
+        "/optimize+", f"/out:{artifact}", f"/win32icon:{icon}", f"/win32manifest:{source / 'setup.manifest'}",
+        *(f"/reference:{framework / (name + '.dll')}" for name in references),
+        *(f"/resource:{path},{name},private" for name, path in resources.items()),
+        str(source / "ZoarSetup.cs"), str(source / "SetupArt.cs"),
+    ])
+    if windows_machine(artifact) != 0x8664:
+        raise ValueError("Zoar Setup is not an x86-64 executable")
 
 
 def package_windows(objdir: pathlib.Path, stage: pathlib.Path, out_dir: pathlib.Path, engine: dict):
@@ -100,7 +132,7 @@ def package_windows(objdir: pathlib.Path, stage: pathlib.Path, out_dir: pathlib.
     write_windows_icon(icon)
     poster = stage / "aurora.png"
     source_poster = stage / "aurora.jpg"
-    with zipfile.ZipFile(PRODUCT_ROOT / "packaging/linux/setup/assets/aurora-dark.zip") as aurora:
+    with zipfile.ZipFile(SETUP_ASSETS / "aurora-dark.zip") as aurora:
         source_poster.write_bytes(aurora.read("0000.jpg"))
     run([os.environ.get("ZOAR_MAGICK", "magick"), str(source_poster), "-resize", "328x628^",
          "-gravity", "center", "-extent", "328x628", str(poster)])
@@ -114,12 +146,11 @@ def package_windows(objdir: pathlib.Path, stage: pathlib.Path, out_dir: pathlib.
         raise ValueError("The installed launcher is not x86-64")
 
     run([os.environ.get("ZOAR_ISCC", "ISCC.exe"), f"/DZoarVersion={engine['version']}",
-         f"/DStageDir={payload}", f"/DOutputDir={out_dir}", f"/DAppIcon={icon}",
+         f"/DStageDir={payload}", f"/DOutputDir={stage}", f"/DAppIcon={icon}",
          f"/DWizardPoster={poster}", f"/DWizardLogo={BRANDING / 'default64.png'}",
          str(source / "zoar-setup.iss")])
     artifact = out_dir / f"zoar-browser-{engine['version']}-windows-x86_64-setup.exe"
-    if not artifact.is_file():
-        raise ValueError("Inno Setup did not produce the requested installer")
+    build_windows_setup(source, stage, icon, stage / "zoar-install-engine.exe", artifact)
     return artifact, metadata
 
 

@@ -57,9 +57,11 @@ function Test-InstalledPackage {
     $launcher = Join-Path $installDir 'zoar-browser.exe'
     $browser = Join-Path $installDir 'runtime\firefox.exe'
     $uninstaller = Join-Path $installDir 'unins000.exe'
+    $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Zoar Browser\Zoar Browser.lnk'
     if (!(Test-Path -LiteralPath $launcher -PathType Leaf) -or
-        !(Test-Path -LiteralPath $uninstaller -PathType Leaf)) {
-        throw "Installer did not create the expected per-user application"
+        !(Test-Path -LiteralPath $uninstaller -PathType Leaf) -or
+        !(Test-Path -LiteralPath $startMenu -PathType Leaf)) {
+        throw "Installer did not create the expected per-user application and Start Menu folder"
     }
 
     $policy = Get-Content (Join-Path $installDir 'runtime\distribution\policies.json') -Raw | ConvertFrom-Json
@@ -106,8 +108,9 @@ function Test-InstalledPackage {
     Invoke-Installer $installer
     if (!(Test-Path -LiteralPath $marker -PathType Leaf)) { throw 'Reinstall removed the profile marker' }
     Invoke-Installer $uninstaller
-    if ((Test-Path -LiteralPath $launcher) -or !(Test-Path -LiteralPath $marker -PathType Leaf)) {
-        throw 'Uninstall did not remove the launcher and preserve the Zoar profile'
+    if ((Test-Path -LiteralPath $launcher) -or (Test-Path -LiteralPath $startMenu) -or
+        !(Test-Path -LiteralPath $marker -PathType Leaf)) {
+        throw 'Uninstall did not remove the application shortcut and preserve the Zoar profile'
     }
     Write-Output 'PASS per-user install, headless launch, reinstall and profile-preserving uninstall'
 }
