@@ -30,15 +30,48 @@ import {
 } from "../client/ipc-transport.js";
 import {
   FolderListOutputSchema,
+  PageExtractOutputSchema,
+  PageLinksOutputSchema,
+  PageReadOutputSchema,
+  PageScreenshotOutputSchema,
+  PageScrollOutputSchema,
+  PageSearchOutputSchema,
+  PageWaitOutputSchema,
+  TabCloseOutputSchema,
   TabGetOutputSchema,
   TabListOutputSchema,
+  TabOpenOutputSchema,
+  TabSwitchOutputSchema,
+  WebSearchOutputSchema,
   WorkspaceListOutputSchema,
   type FolderListInput,
   type FolderListOutput,
+  type PageExtractInput,
+  type PageExtractOutput,
+  type PageLinksInput,
+  type PageLinksOutput,
+  type PageReadInput,
+  type PageReadOutput,
+  type PageScreenshotInput,
+  type PageScreenshotOutput,
+  type PageScrollInput,
+  type PageScrollOutput,
+  type PageSearchInput,
+  type PageSearchOutput,
+  type PageWaitInput,
+  type PageWaitOutput,
+  type TabCloseInput,
+  type TabCloseOutput,
   type TabGetInput,
   type TabGetOutput,
   type TabListInput,
   type TabListOutput,
+  type TabOpenInput,
+  type TabOpenOutput,
+  type TabSwitchInput,
+  type TabSwitchOutput,
+  type WebSearchInput,
+  type WebSearchOutput,
   type WorkspaceListInput,
   type WorkspaceListOutput,
   type ZoarStatusOutput,
@@ -301,10 +334,13 @@ export class IpcZoarGateway implements ZoarGateway {
       authenticated: true,
       realProfileAccessed: false,
       metadataToolsEnabled: Boolean(remote.metadataToolsEnabled),
+      researchToolsEnabled: Boolean(remote.researchToolsEnabled),
       accessLevel:
-        remote.accessLevel === "read-only-metadata"
-          ? "read-only-metadata"
-          : "connection-only",
+        remote.accessLevel === "research"
+          ? "research"
+          : remote.accessLevel === "read-only-metadata"
+            ? "read-only-metadata"
+            : "connection-only",
       authorizedCapabilities: Array.isArray(remote.authorizedCapabilities)
         ? [...remote.authorizedCapabilities]
         : [],
@@ -315,7 +351,7 @@ export class IpcZoarGateway implements ZoarGateway {
       transport: client.transportLabel,
       sidecarVersion: SIDECAR_VERSION,
       sdkVersion: PINNED_SDK_VERSION,
-      readOnly: true,
+      readOnly: !remote.researchToolsEnabled,
       agentId: remote.agentId,
       claimedLabel: remote.claimedLabel,
       instanceId: remote.instanceId,
@@ -416,6 +452,262 @@ export class IpcZoarGateway implements ZoarGateway {
       throw new ZoarMcpError(
         "INTERNAL_ERROR",
         "Malformed tab_get payload from browser."
+      );
+    }
+    return parsed.data;
+  }
+
+  async webSearch(
+    input: WebSearchInput,
+    ctx: GatewayRequestContext
+  ): Promise<WebSearchOutput> {
+    const client = await this.#requirePairedClient(ctx.signal);
+    const raw = await client.callResearchOp(
+      "research.web_search",
+      { query: input.query, limit: input.limit, safeSearch: input.safeSearch },
+      ctx.signal
+    );
+    const parsed = WebSearchOutputSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new ZoarMcpError(
+        "INTERNAL_ERROR",
+        "Malformed web_search payload from browser."
+      );
+    }
+    return parsed.data;
+  }
+
+  async openTab(
+    input: TabOpenInput,
+    ctx: GatewayRequestContext
+  ): Promise<TabOpenOutput> {
+    const client = await this.#requirePairedClient(ctx.signal);
+    const raw = await client.callResearchOp(
+      "research.tab_open",
+      {
+        url: input.url,
+        workspaceId: input.workspaceId,
+        active: input.active,
+        waitForLoad: input.waitForLoad,
+      },
+      ctx.signal
+    );
+    const parsed = TabOpenOutputSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new ZoarMcpError(
+        "INTERNAL_ERROR",
+        "Malformed tab_open payload from browser."
+      );
+    }
+    return parsed.data;
+  }
+
+  async switchTab(
+    input: TabSwitchInput,
+    ctx: GatewayRequestContext
+  ): Promise<TabSwitchOutput> {
+    const client = await this.#requirePairedClient(ctx.signal);
+    const raw = await client.callResearchOp(
+      "research.tab_switch",
+      { tabId: input.tabId },
+      ctx.signal
+    );
+    const parsed = TabSwitchOutputSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new ZoarMcpError(
+        "INTERNAL_ERROR",
+        "Malformed tab_switch payload from browser."
+      );
+    }
+    return parsed.data;
+  }
+
+  async closeTab(
+    input: TabCloseInput,
+    ctx: GatewayRequestContext
+  ): Promise<TabCloseOutput> {
+    const client = await this.#requirePairedClient(ctx.signal);
+    const raw = await client.callResearchOp(
+      "research.tab_close",
+      { tabId: input.tabId },
+      ctx.signal
+    );
+    const parsed = TabCloseOutputSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new ZoarMcpError(
+        "INTERNAL_ERROR",
+        "Malformed tab_close payload from browser."
+      );
+    }
+    return parsed.data;
+  }
+
+  async readPage(
+    input: PageReadInput,
+    ctx: GatewayRequestContext
+  ): Promise<PageReadOutput> {
+    const client = await this.#requirePairedClient(ctx.signal);
+    const raw = await client.callResearchOp(
+      "research.page_read",
+      {
+        tabId: input.tabId,
+        maxChars: input.maxChars,
+        includeHeadings: input.includeHeadings,
+      },
+      ctx.signal
+    );
+    const parsed = PageReadOutputSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new ZoarMcpError(
+        "INTERNAL_ERROR",
+        "Malformed page_read payload from browser."
+      );
+    }
+    return parsed.data;
+  }
+
+  async searchPage(
+    input: PageSearchInput,
+    ctx: GatewayRequestContext
+  ): Promise<PageSearchOutput> {
+    const client = await this.#requirePairedClient(ctx.signal);
+    const raw = await client.callResearchOp(
+      "research.page_search",
+      {
+        tabId: input.tabId,
+        query: input.query,
+        caseSensitive: input.caseSensitive,
+        maxMatches: input.maxMatches,
+      },
+      ctx.signal
+    );
+    const parsed = PageSearchOutputSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new ZoarMcpError(
+        "INTERNAL_ERROR",
+        "Malformed page_search payload from browser."
+      );
+    }
+    return parsed.data;
+  }
+
+  async listPageLinks(
+    input: PageLinksInput,
+    ctx: GatewayRequestContext
+  ): Promise<PageLinksOutput> {
+    const client = await this.#requirePairedClient(ctx.signal);
+    const raw = await client.callResearchOp(
+      "research.page_links",
+      {
+        tabId: input.tabId,
+        filter: input.filter,
+        sameOriginOnly: input.sameOriginOnly,
+        limit: input.limit,
+      },
+      ctx.signal
+    );
+    const parsed = PageLinksOutputSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new ZoarMcpError(
+        "INTERNAL_ERROR",
+        "Malformed page_links payload from browser."
+      );
+    }
+    return parsed.data;
+  }
+
+  async screenshotPage(
+    input: PageScreenshotInput,
+    ctx: GatewayRequestContext
+  ): Promise<PageScreenshotOutput> {
+    const client = await this.#requirePairedClient(ctx.signal);
+    const raw = await client.callResearchOp(
+      "research.page_screenshot",
+      {
+        tabId: input.tabId,
+        quality: input.quality,
+        maxWidth: input.maxWidth,
+      },
+      ctx.signal
+    );
+    const parsed = PageScreenshotOutputSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new ZoarMcpError(
+        "INTERNAL_ERROR",
+        "Malformed page_screenshot payload from browser."
+      );
+    }
+    return parsed.data;
+  }
+
+  async extractPage(
+    input: PageExtractInput,
+    ctx: GatewayRequestContext
+  ): Promise<PageExtractOutput> {
+    const client = await this.#requirePairedClient(ctx.signal);
+    const raw = await client.callResearchOp(
+      "research.page_extract",
+      {
+        tabId: input.tabId,
+        mode: input.mode,
+        maxItems: input.maxItems,
+      },
+      ctx.signal
+    );
+    const parsed = PageExtractOutputSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new ZoarMcpError(
+        "INTERNAL_ERROR",
+        "Malformed page_extract payload from browser."
+      );
+    }
+    return parsed.data;
+  }
+
+  async scrollPage(
+    input: PageScrollInput,
+    ctx: GatewayRequestContext
+  ): Promise<PageScrollOutput> {
+    const client = await this.#requirePairedClient(ctx.signal);
+    const raw = await client.callResearchOp(
+      "research.page_scroll",
+      {
+        tabId: input.tabId,
+        direction: input.direction,
+        amountPx: input.amountPx,
+      },
+      ctx.signal
+    );
+    const parsed = PageScrollOutputSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new ZoarMcpError(
+        "INTERNAL_ERROR",
+        "Malformed page_scroll payload from browser."
+      );
+    }
+    return parsed.data;
+  }
+
+  async waitPage(
+    input: PageWaitInput,
+    ctx: GatewayRequestContext
+  ): Promise<PageWaitOutput> {
+    const client = await this.#requirePairedClient(ctx.signal);
+    const raw = await client.callResearchOp(
+      "research.page_wait",
+      {
+        tabId: input.tabId,
+        condition: input.condition,
+        text: input.text,
+        timeoutMs: input.timeoutMs,
+      },
+      ctx.signal
+    );
+    const parsed = PageWaitOutputSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new ZoarMcpError(
+        "INTERNAL_ERROR",
+        "Malformed page_wait payload from browser."
       );
     }
     return parsed.data;

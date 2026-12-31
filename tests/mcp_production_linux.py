@@ -15,6 +15,10 @@ import tempfile
 PRODUCT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PRODUCT / "src/browser/components/zoar/test/benchmarks"))
 from lazy_restore import Marionette, common, port_number, wait_for
+from mcp_research_fixture import (
+    research_fixture_server,
+    run_multi_source_research_assertions,
+)
 
 GATEWAY = common + """
 const { ZoarMcpGateway: gateway } = ChromeUtils.importESModule(
@@ -198,16 +202,36 @@ def run(launcher, output):
         assert bad_client.read()["isError"] and state(browser)["pending"] == 0
         bad_client.close()
 
-        # Already-running Agent A calls workspace_list directly -> triggers unified approval dialog -> Connect & Allow -> succeeds immediately!
+        # Already-running Agent A calls workspace_list directly -> triggers unified approval dialog -> enable Research mode + Connect & Allow -> succeeds immediately!
         agent_a.tool("workspace_list")
         wait_for(lambda: state(browser)["pending"] == 1, "unified trusted approval dialog")
         assert not challenge.exists(), "Internal challenge must be consumed immediately on pair.request"
+        assert click(browser, "#zoar-mcp-pairing-research-toggle", chrome=True)
         assert click(browser, "#zoar-mcp-pairing-connect-allow", chrome=True)
         ws_res = agent_a.read()
         assert not ws_res.get("isError"), ws_res
+        ws_payload = json.loads(ws_res["content"][0]["text"])
+        primary_ws_id = ws_payload["workspaces"][0]["workspaceId"]
         assert not state(browser)["open"]
-        wait_for(lambda: state(browser)["agents"] == [["Antigravity Agent A", "metadata_active"]], "Agent A metadata_active")
-        print("PASS simplified Connect -> Approve (unified) -> Connected with zero ticket copying", flush=True)
+        wait_for(lambda: state(browser)["agents"] == [["Antigravity Agent A", "metadata_active"]], "Agent A active")
+        print("PASS simplified Connect -> Approve (unified Research mode) -> Connected with zero ticket copying", flush=True)
+
+        # 4b. Verify SSRF protection blocks loopback by default, then run full 16-tool real multi-source research workflow!
+        agent_a.tool("tab_open", {"url": "http://127.0.0.1:9/ssrf-blocked"})
+        assert agent_a.read()["isError"], "Loopback SSRF must fail closed on ordinary profile"
+
+        with research_fixture_server() as fixture_origin:
+            browser.script(GATEWAY + """
+              Services.prefs.setStringPref('zoar.mcp.search.endpoint', arguments[0] + '/search');
+              const s = gateway.getUiState(win);
+              const agentId = s.connectedAgents[0].agentId;
+              const grant = gateway.permissionGateway.grantService.getGrantForAgent(agentId);
+              grant.allowedLocalOrigins.add(arguments[0]);
+              return true;
+            """, fixture_origin)
+            research_summary = run_multi_source_research_assertions(agent_a, fixture_origin, primary_ws_id)
+            browser.script("Services.prefs.clearUserPref('zoar.mcp.search.endpoint'); return true;")
+            print(f"PASS M6-02A 16-tool multi-source research workflow on Linux: {json.dumps(research_summary)}", flush=True)
 
         # 5. Second concurrent client (Agent B) uses Connect only -> denied metadata until granted.
         assert click(browser, "#zoar-focus-mcp-pair-btn")

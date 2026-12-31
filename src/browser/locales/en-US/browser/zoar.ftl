@@ -442,6 +442,10 @@ zoar-mcp-bridge-status-connected-metadata = Connected ({ $count ->
     [one] 1 agent
    *[other] { $count } agents
 } — Read-only metadata active).
+zoar-mcp-bridge-status-connected-research = Connected ({ $count ->
+    [one] 1 agent
+   *[other] { $count } agents
+} — Research & page reading active).
 zoar-mcp-bridge-private-blocked = Unavailable in Private Browsing windows.
 zoar-mcp-bridge-master-disabled = Unavailable while Zoar Browser experience is inactive in this session.
 zoar-mcp-bridge-ineligible-profile = The local MCP Bridge requires a supported Zoar installation and profile.
@@ -491,6 +495,12 @@ zoar-mcp-perm-caps-label = Read-only capabilities
 zoar-mcp-perm-cap-workspaces = Read authorized workspace metadata
 zoar-mcp-perm-cap-folders = Read authorized folder metadata
 zoar-mcp-perm-cap-tabs = Read authorized tab metadata (sanitized origin & title)
+zoar-mcp-perm-research-label = Research & Page Understanding (optional)
+zoar-mcp-perm-research-preset = Enable Research mode (search, research tabs, page reading & screenshots)
+zoar-mcp-perm-cap-web-search = Search the web via approved search provider
+zoar-mcp-perm-cap-tabs-manage = Open, switch, and close authorized research tabs
+zoar-mcp-perm-cap-page-read = Read visible text, search, extract links/data, scroll & wait on authorized pages
+zoar-mcp-perm-cap-page-screenshot = Capture visible viewport screenshots of authorized pages
 zoar-mcp-perm-scope-label = Workspaces in this window
 zoar-mcp-perm-tabs-limit = Limit to specific tabs (optional)
 zoar-mcp-perm-duration-label = Permission duration
@@ -503,6 +513,13 @@ zoar-mcp-perm-allow = Allow access
 zoar-mcp-bridge-allow-context = Allow context
 zoar-mcp-bridge-revoke-metadata = Revoke access
 zoar-mcp-bridge-agent-metadata-active = Read-only metadata ({ $workspaces ->
+    [one] 1 workspace
+   *[other] { $workspaces } workspaces
+}, { $tabs ->
+    [one] 1 tab
+   *[other] { $tabs } tabs
+})
+zoar-mcp-bridge-agent-research-active = Research & page understanding ({ $workspaces ->
     [one] 1 workspace
    *[other] { $workspaces } workspaces
 }, { $tabs ->
@@ -529,6 +546,10 @@ zoar-agents-meta-expires-in = Metadata access expires in { $time }
 zoar-agents-cap-workspaces = Workspaces
 zoar-agents-cap-folders = Folders
 zoar-agents-cap-tabs = Tabs
+zoar-agents-cap-web-search = Web Search
+zoar-agents-cap-tabs-manage = Research Tabs
+zoar-agents-cap-page-read = Page Read
+zoar-agents-cap-page-screenshot = Screenshots
 zoar-agents-pair-countdown = Pairing window open ({ $seconds }s remaining) — waiting for one local client.
 zoar-agents-status-stopped = Stopped by Emergency Stop — bridge disabled, no automatic reconnect.
 
@@ -564,6 +585,17 @@ zoar-agents-action-tool-workspace-list = Tool: workspace_list
 zoar-agents-action-tool-folder-list = Tool: folder_list
 zoar-agents-action-tool-tab-list = Tool: tab_list
 zoar-agents-action-tool-tab-get = Tool: tab_get
+zoar-agents-action-tool-web-search = Tool: web_search
+zoar-agents-action-tool-tab-open = Tool: tab_open
+zoar-agents-action-tool-tab-switch = Tool: tab_switch
+zoar-agents-action-tool-tab-close = Tool: tab_close
+zoar-agents-action-tool-page-read = Tool: page_read
+zoar-agents-action-tool-page-search = Tool: page_search
+zoar-agents-action-tool-page-links = Tool: page_links
+zoar-agents-action-tool-page-screenshot = Tool: page_screenshot
+zoar-agents-action-tool-page-extract = Tool: page_extract
+zoar-agents-action-tool-page-scroll = Tool: page_scroll
+zoar-agents-action-tool-page-wait = Tool: page_wait
 zoar-agents-action-ipc-rejected = Request rejected
 
 zoar-settings-clock-sound-label = Focus Clock sounds

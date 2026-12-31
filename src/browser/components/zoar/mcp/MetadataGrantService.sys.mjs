@@ -25,7 +25,9 @@
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 import { randomHex } from "moz-src:///browser/components/zoar/mcp/CredentialService.sys.mjs";
 import {
+  CAP_TABS_MANAGE,
   grantHasCapability,
+  hasResearchCapabilities,
   validateRequestedMetadataCapabilities,
 } from "moz-src:///browser/components/zoar/mcp/CapabilityPolicy.sys.mjs";
 
@@ -50,6 +52,7 @@ export class MetadataGrantService {
 
   #revocationEpoch = 1;
   #grantsByAgent = new Map(); // agentId -> frozen grant
+  #agentOpenedTabsByAgent = new Map(); // agentId -> Set<tabId>
   #pendingRequests = new Map(); // requestId -> pending record
   #attemptTimestampsByAgent = new Map(); // agentId -> number[]
 
@@ -195,8 +198,73 @@ export class MetadataGrantService {
     });
 
     this.#grantsByAgent.set(agentId, grant);
+    this.#agentOpenedTabsByAgent.set(agentId, new Set());
     this.#emitChange();
     return { ok: true, grant };
+  }
+
+  /**
+   * Counts how many research tabs this agent has opened under its active grant.
+   */
+  countAgentOpenedTabs(agentId) {
+    return this.#agentOpenedTabsByAgent.get(agentId)?.size ?? 0;
+  }
+
+  /**
+   * Registers an explicitly agent-opened research tab into the active grant's
+   * authorized tab scope (requires CAP_TABS_MANAGE and authorized workspace).
+   */
+  registerAgentOpenedTab(agentId, grantId, tabId, { workspaceId, origin }) {
+    const grant = this.getGrantForAgent(agentId);
+    if (!grant || grant.grantId !== grantId) {
+      return {
+        ok: false,
+        code: "PERMISSION_DENIED",
+        message: "Active research grant is no longer valid.",
+      };
+    }
+    if (!grantHasCapability(grant, CAP_TABS_MANAGE)) {
+      return {
+        ok: false,
+        code: "PERMISSION_DENIED",
+        message: "Agent does not hold tab management capability.",
+      };
+    }
+    if (!grant.workspaceIds.has(workspaceId)) {
+      return {
+        ok: false,
+        code: "PERMISSION_DENIED",
+        message: "Target workspace is outside authorized scope.",
+      };
+    }
+    let openedSet = this.#agentOpenedTabsByAgent.get(agentId);
+    if (!openedSet) {
+      openedSet = new Set();
+      this.#agentOpenedTabsByAgent.set(agentId, openedSet);
+    }
+    openedSet.add(tabId);
+    grant.authorizedTabs.set(
+      tabId,
+      Object.freeze({
+        workspaceId,
+        origin,
+        agentOpened: true,
+      })
+    );
+    this.#emitChange();
+    return { ok: true };
+  }
+
+  /**
+   * Removes a closed tab from the agent's tracked research tabs.
+   */
+  unregisterAgentOpenedTab(agentId, grantId, tabId) {
+    const grant = this.#grantsByAgent.get(agentId);
+    if (grant && grant.grantId === grantId) {
+      grant.authorizedTabs.delete(tabId);
+    }
+    this.#agentOpenedTabsByAgent.get(agentId)?.delete(tabId);
+    this.#emitChange();
   }
 
   /**
@@ -317,6 +385,7 @@ export class MetadataGrantService {
       agentId: grant.agentId,
       windowId: grant.windowId,
       capabilities: grant.capabilities,
+      hasResearch: hasResearchCapabilities(grant.capabilities),
       workspaceCount: grant.workspaceIds.size,
       tabCount: grant.authorizedTabs.size,
       issuedAt: grant.issuedAt,
@@ -359,6 +428,7 @@ export class MetadataGrantService {
 
   revokeAgent(agentId) {
     const existed = this.#grantsByAgent.delete(agentId);
+    this.#agentOpenedTabsByAgent.delete(agentId);
     this.cancelPendingForAgent(
       agentId,
       "USER_DENIED",
@@ -376,6 +446,7 @@ export class MetadataGrantService {
     for (const [agentId, grant] of [...this.#grantsByAgent.entries()]) {
       if (grant.windowId === windowId) {
         this.#grantsByAgent.delete(agentId);
+        this.#agentOpenedTabsByAgent.delete(agentId);
         revoked += 1;
       }
     }
@@ -398,6 +469,7 @@ export class MetadataGrantService {
   revokeAll() {
     const count = this.#grantsByAgent.size;
     this.#grantsByAgent.clear();
+    this.#agentOpenedTabsByAgent.clear();
     this.cancelAllPending(
       "USER_DENIED",
       "All metadata permissions were revoked."

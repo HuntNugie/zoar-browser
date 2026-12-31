@@ -18,8 +18,14 @@
  */
 
 import {
+  ALL_METADATA_CAPABILITIES,
+  ALL_RESEARCH_CAPABILITIES,
   CAP_FOLDERS_READ,
+  CAP_PAGE_READ,
+  CAP_PAGE_SCREENSHOT,
+  CAP_TABS_MANAGE,
   CAP_TABS_READ,
+  CAP_WEB_SEARCH,
   CAP_WORKSPACES_READ,
 } from "moz-src:///browser/components/zoar/mcp/CapabilityPolicy.sys.mjs";
 
@@ -31,6 +37,13 @@ const CAPABILITY_LABELS = Object.freeze([
   { id: CAP_WORKSPACES_READ, l10nId: "zoar-mcp-perm-cap-workspaces" },
   { id: CAP_FOLDERS_READ, l10nId: "zoar-mcp-perm-cap-folders" },
   { id: CAP_TABS_READ, l10nId: "zoar-mcp-perm-cap-tabs" },
+]);
+
+const RESEARCH_CAPABILITY_LABELS = Object.freeze([
+  { id: CAP_WEB_SEARCH, l10nId: "zoar-mcp-perm-cap-web-search" },
+  { id: CAP_TABS_MANAGE, l10nId: "zoar-mcp-perm-cap-tabs-manage" },
+  { id: CAP_PAGE_READ, l10nId: "zoar-mcp-perm-cap-page-read" },
+  { id: CAP_PAGE_SCREENSHOT, l10nId: "zoar-mcp-perm-cap-page-screenshot" },
 ]);
 
 const DURATION_OPTIONS = Object.freeze([
@@ -122,6 +135,7 @@ export function showPermissionDialog(
 
   const requestedSet = new Set(request.requestedCapabilities || []);
   const capInputs = [];
+  const capInputById = new Map();
   for (const cap of CAPABILITY_LABELS) {
     const label = el(doc, "label", "zoar-mcp-perm-check");
     const input = el(doc, "input");
@@ -133,6 +147,42 @@ export function showPermissionDialog(
     label.append(input, text);
     capSection.append(label);
     capInputs.push(input);
+    capInputById.set(cap.id, input);
+  }
+
+  // Optional Research & Page Understanding capability bundle
+  const researchSection = el(doc, "fieldset", "zoar-mcp-perm-section");
+  const researchLegend = el(
+    doc,
+    "legend",
+    "zoar-mcp-perm-legend",
+    "zoar-mcp-perm-research-label"
+  );
+  researchSection.append(researchLegend);
+
+  const researchPresetLabel = el(doc, "label", "zoar-mcp-perm-check");
+  const researchPresetInput = el(doc, "input");
+  researchPresetInput.type = "checkbox";
+  researchPresetInput.id = "zoar-mcp-perm-research-toggle";
+  researchPresetInput.checked = ALL_RESEARCH_CAPABILITIES.every(c =>
+    requestedSet.has(c)
+  );
+  const researchPresetText = el(doc, "span", null, "zoar-mcp-perm-research-preset");
+  researchPresetLabel.append(researchPresetInput, researchPresetText);
+  researchSection.append(researchPresetLabel);
+
+  for (const cap of RESEARCH_CAPABILITY_LABELS) {
+    const label = el(doc, "label", "zoar-mcp-perm-check");
+    const input = el(doc, "input");
+    input.type = "checkbox";
+    input.value = cap.id;
+    input.dataset.capability = cap.id;
+    input.checked = requestedSet.has(cap.id);
+    const text = el(doc, "span", null, cap.l10nId);
+    label.append(input, text);
+    researchSection.append(label);
+    capInputs.push(input);
+    capInputById.set(cap.id, input);
   }
 
   // Real selectable workspace scope checklist
@@ -224,6 +274,28 @@ export function showPermissionDialog(
     const anyTab = tabInputs.some(t => t.checked);
     allowBtn.disabled = !(anyCap && (anyWs || anyTab));
   };
+  researchPresetInput.addEventListener(
+    "change",
+    () => {
+      const enabled = researchPresetInput.checked;
+      if (enabled) {
+        for (const capId of ALL_METADATA_CAPABILITIES) {
+          const inp = capInputById.get(capId);
+          if (inp) {
+            inp.checked = true;
+          }
+        }
+      }
+      for (const capId of ALL_RESEARCH_CAPABILITIES) {
+        const inp = capInputById.get(capId);
+        if (inp) {
+          inp.checked = enabled;
+        }
+      }
+      syncAllowEnabled();
+    },
+    { signal }
+  );
   for (const inp of [...capInputs, ...wsInputs, ...tabInputs]) {
     inp.addEventListener("change", syncAllowEnabled, { signal });
   }
@@ -234,6 +306,7 @@ export function showPermissionDialog(
     title,
     meta,
     capSection,
+    researchSection,
     wsSection,
     tabInputs.length ? tabDetails : el(doc, "span"),
     durRow,

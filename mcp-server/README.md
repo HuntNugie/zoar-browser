@@ -1,8 +1,11 @@
-# Zoar Browser MCP Sidecar (`@zoar/mcp-server`) — P0 Read-Only Metadata
+# Zoar Browser MCP Sidecar (`@zoar/mcp-server`) — Metadata & Research (16 Tools)
 
-For ordinary Zoar profiles, configure your MCP client from **Settings → AI & Agents** (one-click **Configure** for Antigravity, Claude Desktop, and Cursor, or static **Copy generic stdio config**). See [`docs/M6-02-MCP.md`](../docs/M6-02-MCP.md).
+For ordinary Zoar profiles, configure your MCP client from **Settings → AI & Agents** (one-click **Configure** for Antigravity, Claude Desktop, and Cursor, or static **Copy generic stdio config**). See [`docs/M6-02-MCP.md`](../docs/M6-02-MCP.md) and [`docs/M6-02A-MCP-RESEARCH.md`](../docs/M6-02A-MCP-RESEARCH.md).
 
-> **Scope:** Strictly P0 read-only metadata (`zoar_status`, `workspace_list`, `folder_list`, `tab_list`, `tab_get`). Default-off at browser startup, explicit user consent, short-lived scoped grants, Private Browsing exclusion, redacted session audit log, and instant Emergency Stop. Zero page-content access or browser mutations.
+> **Scope (16 tools):**
+> - **P0 Read-Only Metadata (5):** `zoar_status`, `workspace_list`, `folder_list`, `tab_list`, `tab_get`.
+> - **M6-02A Research & Page Understanding (11, live IPC only):** `web_search`, `tab_open`, `tab_switch`, `tab_close`, `page_read`, `page_search`, `page_links`, `page_screenshot`, `page_extract`, `page_scroll`, `page_wait`.
+> - Default-off at browser startup, explicit user consent, short-lived scoped grants, Private Browsing exclusion, sensitive form & hidden-content redaction, redacted session audit log, and instant Emergency Stop. Zero arbitrary JS eval, cookie extraction, or form automation.
 > **Modes:**
 > - **Mock mode (default, `ZOAR_MCP_MODE=mock`):** Synthetic fixtures only (`browserConnected: false`, `realProfileAccessed: false`, `synthetic: true`).
 > - **IPC mode (`ZOAR_MCP_MODE=ipc`):** Authenticated local IPC over Unix domain socket (`stdio+unix-ipc` on Linux) or native hardened named pipe (`stdio+win32-pipe` on Windows via bundled `zoar-mcp-pipe.exe`).
@@ -12,7 +15,7 @@ For ordinary Zoar profiles, configure your MCP client from **Settings → AI & A
 ```text
 External MCP Client (Antigravity / Claude Desktop / Cursor / Codex / Generic stdio)
   -> Stdio Transport (src/transport/stdio.ts, 256 KiB pre-allocation cap)
-  -> MCP Tool Registry (src/tools/register.ts, strictly 5 P0 read-only tools)
+  -> MCP Tool Registry (src/tools/register.ts, 16 tools: 5 P0 metadata + 11 M6-02A research)
   -> Strict Zod Validation & URL Sanitization (src/schemas/)
   -> ZoarGateway Interface (src/gateway/interface.ts)
        ├─ [mock] MockZoarGateway -> Deterministic Synthetic Fixtures

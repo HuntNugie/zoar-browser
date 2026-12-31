@@ -3,13 +3,15 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * Reusable MCP execution policy boundary (M6-02).
+ * Reusable MCP execution policy boundary (M6-02 / M6-02A).
  *
  * Centralizes transport-agnostic policy enforcement for tool/operation
  * execution so future authenticated transports share the exact same
  * fail-closed guarantees as V1 local IPC:
- * - Strictly P0 read-only metadata + connection lifecycle operations.
- * - Zero page-content, cookie, history, private browsing, or mutation access.
+ * - Strictly allowlisted connection lifecycle, P0 read-only metadata, and
+ *   bounded M6-02A Research & Page Understanding operations.
+ * - Zero arbitrary JS execution, cookie extraction, DOM mutation, form filling,
+ *   private browsing access, or unrestricted browser automation.
  * - Remote/public transports (e.g. streamable-http) remain disabled in V1.
  */
 
@@ -23,6 +25,25 @@ export const P0_TOOL_NAMES = Object.freeze([
   "tab_get",
 ]);
 
+export const RESEARCH_TOOL_NAMES = Object.freeze([
+  "web_search",
+  "tab_open",
+  "tab_switch",
+  "tab_close",
+  "page_read",
+  "page_search",
+  "page_links",
+  "page_screenshot",
+  "page_extract",
+  "page_scroll",
+  "page_wait",
+]);
+
+export const ALL_MCP_TOOL_NAMES = Object.freeze([
+  ...P0_TOOL_NAMES,
+  ...RESEARCH_TOOL_NAMES,
+]);
+
 export const P0_IPC_OPERATIONS = Object.freeze(
   new Set([
     "pair.request",
@@ -34,6 +55,17 @@ export const P0_IPC_OPERATIONS = Object.freeze(
     "metadata.folder_list",
     "metadata.tab_list",
     "metadata.tab_get",
+    "research.web_search",
+    "research.tab_open",
+    "research.tab_switch",
+    "research.tab_close",
+    "research.page_read",
+    "research.page_search",
+    "research.page_links",
+    "research.page_screenshot",
+    "research.page_extract",
+    "research.page_scroll",
+    "research.page_wait",
   ])
 );
 
@@ -100,7 +132,7 @@ export function evaluateExecutionPolicy({
     return Object.freeze({
       allowed: false,
       code: "PERMISSION_DENIED",
-      message: "Operation is outside Zoar Browser V1 P0 read-only policy.",
+      message: "Operation is outside Zoar Browser V1 MCP execution policy.",
     });
   }
 

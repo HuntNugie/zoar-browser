@@ -17,6 +17,10 @@ import time
 PRODUCT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PRODUCT / "src/browser/components/zoar/test/benchmarks"))
 from lazy_restore import Marionette, common, port_number, wait_for
+from mcp_research_fixture import (
+    research_fixture_server,
+    run_multi_source_research_assertions,
+)
 
 GATEWAY = common + """
 const { ZoarMcpGateway: gateway } = ChromeUtils.importESModule(
@@ -202,18 +206,27 @@ def run(launcher: Path, output: Path):
         browser.socket.settimeout(25)
         stack.callback(browser.close)
 
-        initial = wait_for(lambda: state(browser), "default Windows profile state")
-        assert initial["winPref"] is False, initial
-        assert initial["eligible"] is False, initial
-        assert initial["reason"] == "windows_mcp_disabled_pending_validation", initial
+        initial = wait_for(lambda: state(browser), "QA Windows profile state")
+        # M6-02A controlled QA build enables Windows MCP availability without editing
+        # about:config while keeping the MCP bridge DISABLED by default at startup!
+        assert initial["winPref"] is True, initial
+        assert initial["devPref"] is False, initial
+        assert initial["eligible"] is True and initial["kind"] == "production", initial
         assert initial["enabled"] is False, initial
         endpoint = profile / "zoar-mcp" / "endpoint.json"
         assert not endpoint.exists()
-        print("PASS Windows MCP fails closed by default pending native validation", flush=True)
+        print("PASS QA Windows build exposes Windows MCP without about:config while staying disabled by default", flush=True)
 
-        # Step 2: Enable native Windows validation gate for the live G5 security harness.
-        browser.script("Services.prefs.setBoolPref('zoar.mcp.windows.enabled', true); return true;")
-        info = wait_for(lambda: state(browser), "enabled Windows G5 profile state")
+        # Verify public-release default posture (zoar.mcp.windows.enabled=false) still fails closed.
+        browser.script("Services.prefs.setBoolPref('zoar.mcp.windows.enabled', false); return true;")
+        gated = wait_for(lambda: state(browser), "disabled Windows MCP gate state")
+        assert gated["eligible"] is False, gated
+        assert gated["reason"] == "windows_mcp_disabled_pending_validation", gated
+        print("PASS public Windows MCP gate fails closed when zoar.mcp.windows.enabled=false", flush=True)
+
+        # Restore QA default gate for live G5 + M6-02A validation.
+        browser.script("Services.prefs.clearUserPref('zoar.mcp.windows.enabled'); return true;")
+        info = wait_for(lambda: state(browser), "restored QA Windows profile state")
         assert info["eligible"] and info["kind"] == "production", info
         assert info["enabled"] is False and not endpoint.exists()
 
@@ -265,20 +278,41 @@ def run(launcher: Path, output: Path):
         assert bad_client.read()["isError"] and state(browser)["pending"] == 0
         bad_client.close()
 
-        # Connect -> Approve (Connect & Allow read-only metadata in ONE dialog) -> Connected!
+        # Connect -> Approve (Research mode + Connect & Allow in ONE dialog) -> Connected!
         client_a.tool("zoar_status")
         wait_for(lambda: state(browser)["pending"] == 1, "unified trusted approval dialog")
+        assert click(browser, "#zoar-mcp-pairing-research-toggle", chrome=True)
         assert click(browser, "#zoar-mcp-pairing-connect-allow", chrome=True)
         status_res = client_a.read()
         assert not status_res.get("isError"), status_res
         status_payload = json.loads(status_res["content"][0]["text"])
         assert status_payload["transport"] == "stdio+win32-pipe", status_payload
-        assert status_payload["accessLevel"] == "read-only-metadata", status_payload
+        assert status_payload["accessLevel"] == "research", status_payload
+        assert status_payload["researchToolsEnabled"] is True, status_payload
 
         # Metadata tool works immediately after unified approval.
         client_a.tool("workspace_list")
         ws_res = client_a.read()
         assert not ws_res.get("isError"), ws_res
+        ws_payload = json.loads(ws_res["content"][0]["text"])
+        primary_ws_id = ws_payload["workspaces"][0]["workspaceId"]
+
+        # Verify SSRF protection blocks loopback by default, then run full 16-tool real multi-source research workflow!
+        client_a.tool("tab_open", {"url": "http://127.0.0.1:9/ssrf-blocked"})
+        assert client_a.read()["isError"], "Loopback SSRF must fail closed on ordinary Windows profile"
+
+        with research_fixture_server() as fixture_origin:
+            browser.script(GATEWAY + """
+              Services.prefs.setStringPref('zoar.mcp.search.endpoint', arguments[0] + '/search');
+              const s = gateway.getUiState(win);
+              const agentId = s.connectedAgents[0].agentId;
+              const grant = gateway.permissionGateway.grantService.getGrantForAgent(agentId);
+              grant.allowedLocalOrigins.add(arguments[0]);
+              return true;
+            """, fixture_origin)
+            research_summary = run_multi_source_research_assertions(client_a, fixture_origin, primary_ws_id)
+            browser.script("Services.prefs.clearUserPref('zoar.mcp.search.endpoint'); return true;")
+            print(f"PASS M6-02A 16-tool multi-source research workflow on Windows: {json.dumps(research_summary)}", flush=True)
 
         # Second concurrent client (Agent B) connects connection-only.
         assert click(browser, "#zoar-focus-mcp-pair-btn")

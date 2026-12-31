@@ -123,6 +123,17 @@ const AUDIT_ACTION_L10N = Object.freeze({
   "tool.folder_list": "zoar-agents-action-tool-folder-list",
   "tool.tab_list": "zoar-agents-action-tool-tab-list",
   "tool.tab_get": "zoar-agents-action-tool-tab-get",
+  "tool.web_search": "zoar-agents-action-tool-web-search",
+  "tool.tab_open": "zoar-agents-action-tool-tab-open",
+  "tool.tab_switch": "zoar-agents-action-tool-tab-switch",
+  "tool.tab_close": "zoar-agents-action-tool-tab-close",
+  "tool.page_read": "zoar-agents-action-tool-page-read",
+  "tool.page_search": "zoar-agents-action-tool-page-search",
+  "tool.page_links": "zoar-agents-action-tool-page-links",
+  "tool.page_screenshot": "zoar-agents-action-tool-page-screenshot",
+  "tool.page_extract": "zoar-agents-action-tool-page-extract",
+  "tool.page_scroll": "zoar-agents-action-tool-page-scroll",
+  "tool.page_wait": "zoar-agents-action-tool-page-wait",
   "ipc.rejected": "zoar-agents-action-ipc-rejected",
 });
 
@@ -141,6 +152,10 @@ const CAPABILITY_CHIP_L10N = Object.freeze({
   "metadata.workspaces.read": "zoar-agents-cap-workspaces",
   "metadata.folders.read": "zoar-agents-cap-folders",
   "metadata.tabs.read": "zoar-agents-cap-tabs",
+  "research.web_search": "zoar-agents-cap-web-search",
+  "research.tabs.manage": "zoar-agents-cap-tabs-manage",
+  "research.page.read": "zoar-agents-cap-page-read",
+  "research.page.screenshot": "zoar-agents-cap-page-screenshot",
 });
 
 function formatRemainingDuration(ms) {
@@ -2531,14 +2546,19 @@ export class FocusSettingsController {
         { seconds }
       );
     } else if (mcpState.connectedAgents.length > 0) {
+      const hasResearchGrant = mcpState.connectedAgents.some(a =>
+        Boolean(a.metadataGrant?.hasResearch)
+      );
       const hasMetaGrant = mcpState.connectedAgents.some(a =>
         Boolean(a.metadataGrant)
       );
       doc.l10n.setAttributes(
         this.#refs.mcpEnableNote,
-        hasMetaGrant
-          ? "zoar-mcp-bridge-status-connected-metadata"
-          : "zoar-mcp-bridge-status-connected",
+        hasResearchGrant
+          ? "zoar-mcp-bridge-status-connected-research"
+          : hasMetaGrant
+            ? "zoar-mcp-bridge-status-connected-metadata"
+            : "zoar-mcp-bridge-status-connected",
         { count: mcpState.connectedAgents.length }
       );
     } else {
@@ -2602,7 +2622,9 @@ export class FocusSettingsController {
         if (agent.metadataGrant) {
           doc.l10n.setAttributes(
             scopeEl,
-            "zoar-mcp-bridge-agent-metadata-active",
+            agent.metadataGrant.hasResearch
+              ? "zoar-mcp-bridge-agent-research-active"
+              : "zoar-mcp-bridge-agent-metadata-active",
             {
               workspaces: agent.metadataGrant.workspaceCount,
               tabs: agent.metadataGrant.tabCount,

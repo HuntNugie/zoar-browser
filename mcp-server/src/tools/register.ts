@@ -1,8 +1,8 @@
 /**
- * MCP Tool Registry for Zoar Browser M5-01 (exactly 5 read-only P0 tools).
+ * MCP Tool Registry for Zoar Browser (16 tools: 5 P0 metadata + 11 M6-02A Research & Page Understanding).
  *
  * Security & lifecycle invariants:
- * - No mutation tools, no page automation, no profile access.
+ * - Zero arbitrary JS execution, cookie extraction, form automation, or DOM mutation tools.
  * - Strict input schema validation via Zod v4 + SDK outputSchema advertising.
  * - Per-request timeout + AbortSignal cancellation propagated to ZoarGateway.
  * - Safe structured error results with zero stack trace or secret exposure.
@@ -15,10 +15,32 @@ import { logDiagnostic } from "../logging.js";
 import {
   FolderListInputSchema,
   FolderListOutputSchema,
+  PageExtractInputSchema,
+  PageExtractOutputSchema,
+  PageLinksInputSchema,
+  PageLinksOutputSchema,
+  PageReadInputSchema,
+  PageReadOutputSchema,
+  PageScreenshotInputSchema,
+  PageScreenshotOutputSchema,
+  PageScrollInputSchema,
+  PageScrollOutputSchema,
+  PageSearchInputSchema,
+  PageSearchOutputSchema,
+  PageWaitInputSchema,
+  PageWaitOutputSchema,
+  TabCloseInputSchema,
+  TabCloseOutputSchema,
   TabGetInputSchema,
   TabGetOutputSchema,
   TabListInputSchema,
   TabListOutputSchema,
+  TabOpenInputSchema,
+  TabOpenOutputSchema,
+  TabSwitchInputSchema,
+  TabSwitchOutputSchema,
+  WebSearchInputSchema,
+  WebSearchOutputSchema,
   WorkspaceListInputSchema,
   WorkspaceListOutputSchema,
   ZoarStatusInputSchema,
@@ -26,6 +48,7 @@ import {
 } from "../schemas/contracts.js";
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 5000;
+export const DEFAULT_RESEARCH_REQUEST_TIMEOUT_MS = 22_000;
 
 export const P0_TOOL_NAMES = [
   "zoar_status",
@@ -35,6 +58,25 @@ export const P0_TOOL_NAMES = [
   "tab_get",
 ] as const;
 
+export const RESEARCH_TOOL_NAMES = [
+  "web_search",
+  "tab_open",
+  "tab_switch",
+  "tab_close",
+  "page_read",
+  "page_search",
+  "page_links",
+  "page_screenshot",
+  "page_extract",
+  "page_scroll",
+  "page_wait",
+] as const;
+
+export const ALL_TOOL_NAMES = [
+  ...P0_TOOL_NAMES,
+  ...RESEARCH_TOOL_NAMES,
+] as const;
+
 const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
   destructiveHint: false,
@@ -42,8 +84,37 @@ const READ_ONLY_ANNOTATIONS = {
   openWorldHint: false,
 } as const;
 
+const READ_ONLY_WEB_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: true,
+} as const;
+
+const TAB_NAV_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: true,
+} as const;
+
+const TAB_CLOSE_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  idempotentHint: false,
+  openWorldHint: false,
+} as const;
+
+const PAGE_SCROLL_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false,
+} as const;
+
 export interface ToolRegistrationOptions {
   readonly requestTimeoutMs?: number;
+  readonly researchTimeoutMs?: number;
 }
 
 async function runWithTimeout<T>(
@@ -114,6 +185,10 @@ export function registerZoarTools(
   const timeoutMs = Math.max(
     10,
     options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
+  );
+  const researchTimeoutMs = Math.max(
+    timeoutMs,
+    options.researchTimeoutMs ?? DEFAULT_RESEARCH_REQUEST_TIMEOUT_MS
   );
 
   // 1. zoar_status
@@ -264,6 +339,361 @@ export function registerZoarTools(
       } catch (err) {
         logDiagnostic("warn", "tool_error", {
           tool: "tab_get",
+          requestId: String(ctx.mcpReq.id),
+        });
+        return toToolErrorResult(err);
+      }
+    }
+  );
+
+  // 6. web_search
+  server.registerTool(
+    "web_search",
+    {
+      title: "Search the Web",
+      description:
+        "Searches the web through Zoar's approved credential-free search provider and returns bounded ranked results with source URLs and snippets. Requires Research permission.",
+      inputSchema: WebSearchInputSchema,
+      outputSchema: WebSearchOutputSchema,
+      annotations: READ_ONLY_WEB_ANNOTATIONS,
+    },
+    async (args, ctx) => {
+      try {
+        const res = await runWithTimeout(
+          "web_search",
+          String(ctx.mcpReq.id),
+          ctx.mcpReq.signal,
+          researchTimeoutMs,
+          gctx => gateway.webSearch(args, gctx)
+        );
+        return toStructuredSuccess(res);
+      } catch (err) {
+        logDiagnostic("warn", "tool_error", {
+          tool: "web_search",
+          requestId: String(ctx.mcpReq.id),
+        });
+        return toToolErrorResult(err);
+      }
+    }
+  );
+
+  // 7. tab_open
+  server.registerTool(
+    "tab_open",
+    {
+      title: "Open Research Tab",
+      description:
+        "Opens a real http/https research tab inside an authorized Zoar workspace and scopes it to the current Research grant.",
+      inputSchema: TabOpenInputSchema,
+      outputSchema: TabOpenOutputSchema,
+      annotations: TAB_NAV_ANNOTATIONS,
+    },
+    async (args, ctx) => {
+      try {
+        const res = await runWithTimeout(
+          "tab_open",
+          String(ctx.mcpReq.id),
+          ctx.mcpReq.signal,
+          researchTimeoutMs,
+          gctx => gateway.openTab(args, gctx)
+        );
+        return toStructuredSuccess(res);
+      } catch (err) {
+        logDiagnostic("warn", "tool_error", {
+          tool: "tab_open",
+          requestId: String(ctx.mcpReq.id),
+        });
+        return toToolErrorResult(err);
+      }
+    }
+  );
+
+  // 8. tab_switch
+  server.registerTool(
+    "tab_switch",
+    {
+      title: "Switch to Authorized Tab",
+      description:
+        "Activates an authorized tab in its authorized Zoar workspace.",
+      inputSchema: TabSwitchInputSchema,
+      outputSchema: TabSwitchOutputSchema,
+      annotations: TAB_NAV_ANNOTATIONS,
+    },
+    async (args, ctx) => {
+      try {
+        const res = await runWithTimeout(
+          "tab_switch",
+          String(ctx.mcpReq.id),
+          ctx.mcpReq.signal,
+          researchTimeoutMs,
+          gctx => gateway.switchTab(args, gctx)
+        );
+        return toStructuredSuccess(res);
+      } catch (err) {
+        logDiagnostic("warn", "tool_error", {
+          tool: "tab_switch",
+          requestId: String(ctx.mcpReq.id),
+        });
+        return toToolErrorResult(err);
+      }
+    }
+  );
+
+  // 9. tab_close
+  server.registerTool(
+    "tab_close",
+    {
+      title: "Close Authorized Research Tab",
+      description:
+        "Closes an authorized non-pinned tab (never closes private, unauthorized, pinned, or the last remaining tab).",
+      inputSchema: TabCloseInputSchema,
+      outputSchema: TabCloseOutputSchema,
+      annotations: TAB_CLOSE_ANNOTATIONS,
+    },
+    async (args, ctx) => {
+      try {
+        const res = await runWithTimeout(
+          "tab_close",
+          String(ctx.mcpReq.id),
+          ctx.mcpReq.signal,
+          researchTimeoutMs,
+          gctx => gateway.closeTab(args, gctx)
+        );
+        return toStructuredSuccess(res);
+      } catch (err) {
+        logDiagnostic("warn", "tool_error", {
+          tool: "tab_close",
+          requestId: String(ctx.mcpReq.id),
+        });
+        return toToolErrorResult(err);
+      }
+    }
+  );
+
+  // 10. page_read
+  server.registerTool(
+    "page_read",
+    {
+      title: "Read Visible Page Content",
+      description:
+        "Reads bounded visible text and headings from an authorized loaded http/https tab while excluding hidden elements and sensitive form fields.",
+      inputSchema: PageReadInputSchema,
+      outputSchema: PageReadOutputSchema,
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args, ctx) => {
+      try {
+        const res = await runWithTimeout(
+          "page_read",
+          String(ctx.mcpReq.id),
+          ctx.mcpReq.signal,
+          researchTimeoutMs,
+          gctx => gateway.readPage(args, gctx)
+        );
+        return toStructuredSuccess(res);
+      } catch (err) {
+        logDiagnostic("warn", "tool_error", {
+          tool: "page_read",
+          requestId: String(ctx.mcpReq.id),
+        });
+        return toToolErrorResult(err);
+      }
+    }
+  );
+
+  // 11. page_search
+  server.registerTool(
+    "page_search",
+    {
+      title: "Search Within Authorized Page",
+      description:
+        "Finds matching snippets of visible text within an authorized loaded tab.",
+      inputSchema: PageSearchInputSchema,
+      outputSchema: PageSearchOutputSchema,
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args, ctx) => {
+      try {
+        const res = await runWithTimeout(
+          "page_search",
+          String(ctx.mcpReq.id),
+          ctx.mcpReq.signal,
+          researchTimeoutMs,
+          gctx => gateway.searchPage(args, gctx)
+        );
+        return toStructuredSuccess(res);
+      } catch (err) {
+        logDiagnostic("warn", "tool_error", {
+          tool: "page_search",
+          requestId: String(ctx.mcpReq.id),
+        });
+        return toToolErrorResult(err);
+      }
+    }
+  );
+
+  // 12. page_links
+  server.registerTool(
+    "page_links",
+    {
+      title: "List Authorized Page Links",
+      description:
+        "Extracts bounded, sanitized http/https hyperlinks from an authorized loaded tab.",
+      inputSchema: PageLinksInputSchema,
+      outputSchema: PageLinksOutputSchema,
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args, ctx) => {
+      try {
+        const res = await runWithTimeout(
+          "page_links",
+          String(ctx.mcpReq.id),
+          ctx.mcpReq.signal,
+          researchTimeoutMs,
+          gctx => gateway.listPageLinks(args, gctx)
+        );
+        return toStructuredSuccess(res);
+      } catch (err) {
+        logDiagnostic("warn", "tool_error", {
+          tool: "page_links",
+          requestId: String(ctx.mcpReq.id),
+        });
+        return toToolErrorResult(err);
+      }
+    }
+  );
+
+  // 13. page_screenshot
+  server.registerTool(
+    "page_screenshot",
+    {
+      title: "Capture Authorized Page Screenshot",
+      description:
+        "Captures a bounded visible viewport JPEG screenshot of an authorized loaded tab (never captures browser chrome or private windows).",
+      inputSchema: PageScreenshotInputSchema,
+      outputSchema: PageScreenshotOutputSchema,
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args, ctx) => {
+      try {
+        const res = await runWithTimeout(
+          "page_screenshot",
+          String(ctx.mcpReq.id),
+          ctx.mcpReq.signal,
+          researchTimeoutMs,
+          gctx => gateway.screenshotPage(args, gctx)
+        );
+        const { dataBase64: _img, ...provenance } = res;
+        return {
+          content: [
+            {
+              type: "image" as const,
+              data: res.dataBase64,
+              mimeType: res.mimeType,
+            },
+            {
+              type: "text" as const,
+              text: JSON.stringify(provenance),
+            },
+          ],
+          structuredContent: res,
+        };
+      } catch (err) {
+        logDiagnostic("warn", "tool_error", {
+          tool: "page_screenshot",
+          requestId: String(ctx.mcpReq.id),
+        });
+        return toToolErrorResult(err);
+      }
+    }
+  );
+
+  // 14. page_extract
+  server.registerTool(
+    "page_extract",
+    {
+      title: "Extract Structured Page Data",
+      description:
+        "Extracts bounded structured metadata, headings, tables, lists, and JSON-LD summaries from an authorized loaded tab.",
+      inputSchema: PageExtractInputSchema,
+      outputSchema: PageExtractOutputSchema,
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args, ctx) => {
+      try {
+        const res = await runWithTimeout(
+          "page_extract",
+          String(ctx.mcpReq.id),
+          ctx.mcpReq.signal,
+          researchTimeoutMs,
+          gctx => gateway.extractPage(args, gctx)
+        );
+        return toStructuredSuccess(res);
+      } catch (err) {
+        logDiagnostic("warn", "tool_error", {
+          tool: "page_extract",
+          requestId: String(ctx.mcpReq.id),
+        });
+        return toToolErrorResult(err);
+      }
+    }
+  );
+
+  // 15. page_scroll
+  server.registerTool(
+    "page_scroll",
+    {
+      title: "Scroll Authorized Page Viewport",
+      description:
+        "Scrolls the visible viewport of an authorized loaded tab (up, down, top, or bottom) to inspect dynamic or long content without mutating the page DOM.",
+      inputSchema: PageScrollInputSchema,
+      outputSchema: PageScrollOutputSchema,
+      annotations: PAGE_SCROLL_ANNOTATIONS,
+    },
+    async (args, ctx) => {
+      try {
+        const res = await runWithTimeout(
+          "page_scroll",
+          String(ctx.mcpReq.id),
+          ctx.mcpReq.signal,
+          researchTimeoutMs,
+          gctx => gateway.scrollPage(args, gctx)
+        );
+        return toStructuredSuccess(res);
+      } catch (err) {
+        logDiagnostic("warn", "tool_error", {
+          tool: "page_scroll",
+          requestId: String(ctx.mcpReq.id),
+        });
+        return toToolErrorResult(err);
+      }
+    }
+  );
+
+  // 16. page_wait
+  server.registerTool(
+    "page_wait",
+    {
+      title: "Wait for Dynamic Page Condition",
+      description:
+        "Waits bounded time on an authorized loaded tab for document load, visible text appearance, or DOM settle.",
+      inputSchema: PageWaitInputSchema,
+      outputSchema: PageWaitOutputSchema,
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args, ctx) => {
+      try {
+        const res = await runWithTimeout(
+          "page_wait",
+          String(ctx.mcpReq.id),
+          ctx.mcpReq.signal,
+          researchTimeoutMs,
+          gctx => gateway.waitPage(args, gctx)
+        );
+        return toStructuredSuccess(res);
+      } catch (err) {
+        logDiagnostic("warn", "tool_error", {
+          tool: "page_wait",
           requestId: String(ctx.mcpReq.id),
         });
         return toToolErrorResult(err);

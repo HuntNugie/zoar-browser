@@ -29,6 +29,8 @@ pref("zoar.mcp.isolatedTestProfile", false);
 // Native Windows MCP named-pipe bridge gate (MUST stay false until Windows G5
 // native security validation passes and Product Owner approves enabling it).
 pref("zoar.mcp.windows.enabled", false);
+// Approved default search provider endpoint for MCP web_search (M6-02A).
+pref("zoar.mcp.search.endpoint", "https://html.duckduckgo.com/html/");
 
 // First Launch Onboarding (enabled in packaged distributions via zoar.cfg;
 // false in raw dev builds so existing automated test suites open cleanly).

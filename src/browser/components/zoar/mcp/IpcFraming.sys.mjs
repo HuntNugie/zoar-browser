@@ -40,6 +40,17 @@ export const ALLOWED_IPC_OPS = Object.freeze(
     "metadata.folder_list",
     "metadata.tab_list",
     "metadata.tab_get",
+    "research.web_search",
+    "research.tab_open",
+    "research.tab_switch",
+    "research.tab_close",
+    "research.page_read",
+    "research.page_search",
+    "research.page_links",
+    "research.page_screenshot",
+    "research.page_extract",
+    "research.page_scroll",
+    "research.page_wait",
   ])
 );
 
@@ -376,9 +387,11 @@ export function validateIpcRequest(raw) {
     };
   }
 
-  // Authenticated operations: connection.*, permission.request, metadata.*
+  // Authenticated operations: connection.*, permission.request, metadata.*, research.*
   const isParamOp =
-    raw.op === "permission.request" || raw.op.startsWith("metadata.");
+    raw.op === "permission.request" ||
+    raw.op.startsWith("metadata.") ||
+    raw.op.startsWith("research.");
   const allowedKeys = isParamOp
     ? new Set(["v", "id", "op", "auth", "params"])
     : new Set(["v", "id", "op", "auth"]);
@@ -544,7 +557,7 @@ function validateOpParams(op, rawParams, id) {
     if (
       !Array.isArray(p.requestedCapabilities) ||
       p.requestedCapabilities.length === 0 ||
-      p.requestedCapabilities.length > 3 ||
+      p.requestedCapabilities.length > 7 ||
       !p.requestedCapabilities.every(
         c => typeof c === "string" && c.length > 0 && c.length <= 48
       )
@@ -553,7 +566,7 @@ function validateOpParams(op, rawParams, id) {
         ok: false,
         id,
         code: "INVALID_INPUT",
-        message: "permission.request requires 1..3 requestedCapabilities.",
+        message: "permission.request requires 1..7 requestedCapabilities.",
       };
     }
     if (
@@ -743,6 +756,511 @@ function validateOpParams(op, rawParams, id) {
     return {
       ok: true,
       params: Object.freeze({ tabId: p.tabId }),
+    };
+  }
+
+  if (op === "research.web_search") {
+    const err = rejectUnexpectedKeys(
+      p,
+      new Set(["query", "limit", "safeSearch"]),
+      id,
+      op
+    );
+    if (err) {
+      return err;
+    }
+    const query =
+      typeof p.query === "string" ? sanitizeClaimedLabel(p.query) : "";
+    if (!query || p.query.trim().length > 300) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "web_search requires a non-empty query (max 300 chars).",
+      };
+    }
+    const rawQuery = p.query.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim();
+    const lim = validateOptionalLimit(p.limit, 10, id);
+    if (!lim.ok) {
+      return lim;
+    }
+    if (
+      p.safeSearch !== undefined &&
+      p.safeSearch !== "strict" &&
+      p.safeSearch !== "moderate"
+    ) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "safeSearch must be 'strict' or 'moderate'.",
+      };
+    }
+    return {
+      ok: true,
+      params: Object.freeze({
+        query: rawQuery,
+        limit: lim.value,
+        safeSearch: p.safeSearch,
+      }),
+    };
+  }
+
+  if (op === "research.tab_open") {
+    const err = rejectUnexpectedKeys(
+      p,
+      new Set(["url", "workspaceId", "active", "waitForLoad"]),
+      id,
+      op
+    );
+    if (err) {
+      return err;
+    }
+    if (
+      typeof p.url !== "string" ||
+      p.url.trim().length === 0 ||
+      p.url.trim().length > 2048
+    ) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "tab_open requires a valid http/https url (max 2048 chars).",
+      };
+    }
+    if (
+      p.workspaceId !== undefined &&
+      !isNonEmptyBoundedString(p.workspaceId, MAX_ID_LENGTH, ID_RE)
+    ) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "Invalid workspaceId.",
+      };
+    }
+    if (p.active !== undefined && typeof p.active !== "boolean") {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "active must be boolean.",
+      };
+    }
+    if (p.waitForLoad !== undefined && typeof p.waitForLoad !== "boolean") {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "waitForLoad must be boolean.",
+      };
+    }
+    return {
+      ok: true,
+      params: Object.freeze({
+        url: p.url.trim(),
+        workspaceId: p.workspaceId,
+        active: p.active,
+        waitForLoad: p.waitForLoad,
+      }),
+    };
+  }
+
+  if (op === "research.tab_switch" || op === "research.tab_close") {
+    const err = rejectUnexpectedKeys(p, new Set(["tabId"]), id, op);
+    if (err) {
+      return err;
+    }
+    if (!isNonEmptyBoundedString(p.tabId, MAX_ID_LENGTH, ID_RE)) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: `${op} requires a valid tabId.`,
+      };
+    }
+    return {
+      ok: true,
+      params: Object.freeze({ tabId: p.tabId }),
+    };
+  }
+
+  if (op === "research.page_read") {
+    const err = rejectUnexpectedKeys(
+      p,
+      new Set(["tabId", "maxChars", "includeHeadings"]),
+      id,
+      op
+    );
+    if (err) {
+      return err;
+    }
+    if (!isNonEmptyBoundedString(p.tabId, MAX_ID_LENGTH, ID_RE)) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "page_read requires a valid tabId.",
+      };
+    }
+    if (
+      p.maxChars !== undefined &&
+      (!Number.isInteger(p.maxChars) || p.maxChars < 200 || p.maxChars > 24_000)
+    ) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "maxChars must be an integer between 200 and 24000.",
+      };
+    }
+    if (
+      p.includeHeadings !== undefined &&
+      typeof p.includeHeadings !== "boolean"
+    ) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "includeHeadings must be boolean.",
+      };
+    }
+    return {
+      ok: true,
+      params: Object.freeze({
+        tabId: p.tabId,
+        maxChars: p.maxChars,
+        includeHeadings: p.includeHeadings,
+      }),
+    };
+  }
+
+  if (op === "research.page_search") {
+    const err = rejectUnexpectedKeys(
+      p,
+      new Set(["tabId", "query", "caseSensitive", "maxMatches"]),
+      id,
+      op
+    );
+    if (err) {
+      return err;
+    }
+    if (!isNonEmptyBoundedString(p.tabId, MAX_ID_LENGTH, ID_RE)) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "page_search requires a valid tabId.",
+      };
+    }
+    if (
+      typeof p.query !== "string" ||
+      p.query.trim().length === 0 ||
+      p.query.trim().length > 200
+    ) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "page_search requires a non-empty query (max 200 chars).",
+      };
+    }
+    if (
+      p.caseSensitive !== undefined &&
+      typeof p.caseSensitive !== "boolean"
+    ) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "caseSensitive must be boolean.",
+      };
+    }
+    const maxM = validateOptionalLimit(p.maxMatches, 25, id);
+    if (!maxM.ok) {
+      return maxM;
+    }
+    return {
+      ok: true,
+      params: Object.freeze({
+        tabId: p.tabId,
+        query: p.query.trim(),
+        caseSensitive: p.caseSensitive,
+        maxMatches: maxM.value,
+      }),
+    };
+  }
+
+  if (op === "research.page_links") {
+    const err = rejectUnexpectedKeys(
+      p,
+      new Set(["tabId", "filter", "sameOriginOnly", "limit"]),
+      id,
+      op
+    );
+    if (err) {
+      return err;
+    }
+    if (!isNonEmptyBoundedString(p.tabId, MAX_ID_LENGTH, ID_RE)) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "page_links requires a valid tabId.",
+      };
+    }
+    if (
+      p.filter !== undefined &&
+      (typeof p.filter !== "string" || p.filter.length > 120)
+    ) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "filter must be a string up to 120 chars.",
+      };
+    }
+    if (
+      p.sameOriginOnly !== undefined &&
+      typeof p.sameOriginOnly !== "boolean"
+    ) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "sameOriginOnly must be boolean.",
+      };
+    }
+    const lim = validateOptionalLimit(p.limit, 50, id);
+    if (!lim.ok) {
+      return lim;
+    }
+    return {
+      ok: true,
+      params: Object.freeze({
+        tabId: p.tabId,
+        filter: p.filter,
+        sameOriginOnly: p.sameOriginOnly,
+        limit: lim.value,
+      }),
+    };
+  }
+
+  if (op === "research.page_screenshot") {
+    const err = rejectUnexpectedKeys(
+      p,
+      new Set(["tabId", "quality", "maxWidth"]),
+      id,
+      op
+    );
+    if (err) {
+      return err;
+    }
+    if (!isNonEmptyBoundedString(p.tabId, MAX_ID_LENGTH, ID_RE)) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "page_screenshot requires a valid tabId.",
+      };
+    }
+    if (
+      p.quality !== undefined &&
+      (!Number.isInteger(p.quality) || p.quality < 30 || p.quality > 85)
+    ) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "quality must be an integer between 30 and 85.",
+      };
+    }
+    if (
+      p.maxWidth !== undefined &&
+      (!Number.isInteger(p.maxWidth) || p.maxWidth < 320 || p.maxWidth > 1280)
+    ) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "maxWidth must be an integer between 320 and 1280.",
+      };
+    }
+    return {
+      ok: true,
+      params: Object.freeze({
+        tabId: p.tabId,
+        quality: p.quality,
+        maxWidth: p.maxWidth,
+      }),
+    };
+  }
+
+  if (op === "research.page_extract") {
+    const err = rejectUnexpectedKeys(
+      p,
+      new Set(["tabId", "mode", "maxItems"]),
+      id,
+      op
+    );
+    if (err) {
+      return err;
+    }
+    if (!isNonEmptyBoundedString(p.tabId, MAX_ID_LENGTH, ID_RE)) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "page_extract requires a valid tabId.",
+      };
+    }
+    const validModes = new Set([
+      "all",
+      "meta",
+      "headings",
+      "tables",
+      "lists",
+      "jsonld",
+    ]);
+    if (p.mode !== undefined && !validModes.has(p.mode)) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "Invalid extract mode.",
+      };
+    }
+    const maxI = validateOptionalLimit(p.maxItems, 30, id);
+    if (!maxI.ok) {
+      return maxI;
+    }
+    return {
+      ok: true,
+      params: Object.freeze({
+        tabId: p.tabId,
+        mode: p.mode,
+        maxItems: maxI.value,
+      }),
+    };
+  }
+
+  if (op === "research.page_scroll") {
+    const err = rejectUnexpectedKeys(
+      p,
+      new Set(["tabId", "direction", "amountPx"]),
+      id,
+      op
+    );
+    if (err) {
+      return err;
+    }
+    if (!isNonEmptyBoundedString(p.tabId, MAX_ID_LENGTH, ID_RE)) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "page_scroll requires a valid tabId.",
+      };
+    }
+    const validDirs = new Set(["down", "up", "top", "bottom"]);
+    if (p.direction !== undefined && !validDirs.has(p.direction)) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "direction must be one of down, up, top, bottom.",
+      };
+    }
+    if (
+      p.amountPx !== undefined &&
+      (!Number.isInteger(p.amountPx) || p.amountPx < 50 || p.amountPx > 4000)
+    ) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "amountPx must be an integer between 50 and 4000.",
+      };
+    }
+    return {
+      ok: true,
+      params: Object.freeze({
+        tabId: p.tabId,
+        direction: p.direction,
+        amountPx: p.amountPx,
+      }),
+    };
+  }
+
+  if (op === "research.page_wait") {
+    const err = rejectUnexpectedKeys(
+      p,
+      new Set(["tabId", "condition", "text", "timeoutMs"]),
+      id,
+      op
+    );
+    if (err) {
+      return err;
+    }
+    if (!isNonEmptyBoundedString(p.tabId, MAX_ID_LENGTH, ID_RE)) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "page_wait requires a valid tabId.",
+      };
+    }
+    const validConds = new Set(["load", "text", "idle"]);
+    if (p.condition !== undefined && !validConds.has(p.condition)) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "condition must be one of load, text, idle.",
+      };
+    }
+    if (
+      p.text !== undefined &&
+      (typeof p.text !== "string" ||
+        p.text.trim().length === 0 ||
+        p.text.trim().length > 200)
+    ) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "text must be a non-empty string up to 200 chars.",
+      };
+    }
+    if (p.condition === "text" && !p.text) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "page_wait with condition='text' requires a text parameter.",
+      };
+    }
+    if (
+      p.timeoutMs !== undefined &&
+      (!Number.isInteger(p.timeoutMs) ||
+        p.timeoutMs < 200 ||
+        p.timeoutMs > 15_000)
+    ) {
+      return {
+        ok: false,
+        id,
+        code: "INVALID_INPUT",
+        message: "timeoutMs must be an integer between 200 and 15000.",
+      };
+    }
+    return {
+      ok: true,
+      params: Object.freeze({
+        tabId: p.tabId,
+        condition: p.condition,
+        text: p.text?.trim(),
+        timeoutMs: p.timeoutMs,
+      }),
     };
   }
 

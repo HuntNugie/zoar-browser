@@ -58,6 +58,7 @@ import { isWindowsPlatform } from "moz-src:///browser/components/zoar/mcp/Window
 import {
   ALL_METADATA_CAPABILITIES,
   METADATA_IPC_OPS,
+  RESEARCH_IPC_OPS,
 } from "moz-src:///browser/components/zoar/mcp/CapabilityPolicy.sys.mjs";
 import {
   ZoarPermissionGateway,
@@ -75,6 +76,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 
 const REQUEST_PROCESSING_TIMEOUT_MS = 5_000;
+const RESEARCH_REQUEST_PROCESSING_TIMEOUT_MS = 20_000;
 const SHUTDOWN_TOPICS = ["profile-before-change", "xpcom-shutdown"];
 
 function isForegroundWindowPrivate() {
@@ -108,6 +110,28 @@ function opToAuditAction(op) {
       return "tool.tab_list";
     case "metadata.tab_get":
       return "tool.tab_get";
+    case "research.web_search":
+      return "tool.web_search";
+    case "research.tab_open":
+      return "tool.tab_open";
+    case "research.tab_switch":
+      return "tool.tab_switch";
+    case "research.tab_close":
+      return "tool.tab_close";
+    case "research.page_read":
+      return "tool.page_read";
+    case "research.page_search":
+      return "tool.page_search";
+    case "research.page_links":
+      return "tool.page_links";
+    case "research.page_screenshot":
+      return "tool.page_screenshot";
+    case "research.page_extract":
+      return "tool.page_extract";
+    case "research.page_scroll":
+      return "tool.page_scroll";
+    case "research.page_wait":
+      return "tool.page_wait";
     case "connection.disconnect":
       return "agent.disconnected";
     default:
@@ -374,10 +398,18 @@ export class ZoarMcpGatewayController {
         })
       )
     );
+    const researchGrantCount = connectedAgents.filter(a =>
+      Boolean(a.metadataGrant?.hasResearch)
+    ).length;
     return Object.freeze({
       enabled: this.#enabled,
       eligibility,
-      mode: metadataGrantCount > 0 ? "read-only-metadata" : "connection-only",
+      mode:
+        researchGrantCount > 0
+          ? "research"
+          : metadataGrantCount > 0
+            ? "read-only-metadata"
+            : "connection-only",
       transport: desc?.transport ?? null,
       socketPath: desc?.socketPath ?? null,
       endpointPath: desc?.endpointPath ?? null,
@@ -2071,13 +2103,16 @@ export class ZoarMcpGatewayController {
   }
 
   async #runBoundedAuthenticatedOp(req, grant, signal) {
+    const opTimeoutMs = RESEARCH_IPC_OPS.has(req.op)
+      ? RESEARCH_REQUEST_PROCESSING_TIMEOUT_MS
+      : REQUEST_PROCESSING_TIMEOUT_MS;
     let timerId = null;
     const timeoutPromise = new Promise((_resolve, reject) => {
       timerId = setTimeout(() => {
         const err = new Error("Authenticated IPC request timed out.");
         err.code = "TIMEOUT";
         reject(err);
-      }, REQUEST_PROCESSING_TIMEOUT_MS);
+      }, opTimeoutMs);
     });
 
     const workPromise = (async () => {
@@ -2098,6 +2133,7 @@ export class ZoarMcpGatewayController {
           authenticated: true,
           realProfileAccessed: false,
           metadataToolsEnabled: metaStatus.metadataToolsEnabled,
+          researchToolsEnabled: metaStatus.researchToolsEnabled,
           accessLevel: metaStatus.accessLevel,
           agentId: grant.agentId,
           claimedLabel: grant.claimedLabel,
@@ -2108,9 +2144,11 @@ export class ZoarMcpGatewayController {
           metadataGrantExpiresAt: metaStatus.metadataGrantExpiresAt,
           expiresAt: grant.expiresAt,
           revocationEpoch: grant.revocationEpoch,
-          notice: metaStatus.metadataToolsEnabled
-            ? "Authenticated IPC active with short-lived scoped read-only metadata permission (M5-03). Page content and mutations remain disabled."
-            : "Authenticated connection-only IPC active. Explicit user metadata permission is required before reading workspace, folder, or tab metadata.",
+          notice: metaStatus.researchToolsEnabled
+            ? "Authenticated IPC active with short-lived scoped Research & Page Understanding permission (M6-02A). Form automation, arbitrary JS, cookies, and Private Browsing remain disabled."
+            : metaStatus.metadataToolsEnabled
+              ? "Authenticated IPC active with short-lived scoped read-only metadata permission (M5-03). Page content and mutations remain disabled."
+              : "Authenticated connection-only IPC active. Explicit user permission is required before reading workspace metadata or conducting research.",
         };
       }
 
@@ -2157,6 +2195,32 @@ export class ZoarMcpGatewayController {
         });
         if (!res.ok) {
           const err = new Error(res.message || "Metadata access denied.");
+          err.code = res.code || "PERMISSION_DENIED";
+          throw err;
+        }
+        return res.result;
+      }
+
+      if (RESEARCH_IPC_OPS.has(req.op)) {
+        const res = await this.#permissionGateway.executeResearchOp({
+          op: req.op,
+          params: req.params || {},
+          agentId: grant.agentId,
+          browserInstanceId: grant.instanceId,
+          profileHash: grant.profileHash,
+          signal,
+          prefs: this.#prefs,
+          preReleaseCheck: () =>
+            this.#enabled &&
+            !this.#shuttingDown &&
+            this.checkEligibility().eligible &&
+            this.#credentialService.isGrantCurrentlyValid(
+              grant.agentId,
+              grant.revocationEpoch
+            ),
+        });
+        if (!res.ok) {
+          const err = new Error(res.message || "Research access denied.");
           err.code = res.code || "PERMISSION_DENIED";
           throw err;
         }

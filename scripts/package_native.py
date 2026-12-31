@@ -376,6 +376,17 @@ def package_windows(objdir: pathlib.Path, stage: pathlib.Path, out_dir: pathlib.
     build_windows_mcp_companion(stage, runtime, source)
     metadata = package_metadata(engine, config["isolatedProfileDir"])
     inject_runtime_overlays(runtime, metadata)
+    # M6-02A: Controlled internal QA Windows MCP availability without editing
+    # about:config. The bridge remains disabled by default at startup until
+    # explicit user connection approval. Public builds keep zoar.mcp.windows.enabled
+    # false in zoar.js until outstanding native Windows security UAT is complete.
+    qa_cfg = runtime / "zoar.cfg"
+    qa_cfg.write_text(
+        qa_cfg.read_text(encoding="utf-8")
+        + '\n// Controlled internal QA Windows MCP activation (M6-02A).\n'
+        + 'defaultPref("zoar.mcp.windows.enabled", true);\n',
+        encoding="utf-8",
+    )
     copy_docs(payload / "licenses")
 
     launcher_dir = stage / "launcher"

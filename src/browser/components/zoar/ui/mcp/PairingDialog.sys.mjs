@@ -20,7 +20,17 @@
  * - Never displays credentials or secret values.
  */
 
-import { ALL_METADATA_CAPABILITIES } from "moz-src:///browser/components/zoar/mcp/CapabilityPolicy.sys.mjs";
+import {
+  ALL_METADATA_CAPABILITIES,
+  ALL_RESEARCH_CAPABILITIES,
+  CAP_FOLDERS_READ,
+  CAP_PAGE_READ,
+  CAP_PAGE_SCREENSHOT,
+  CAP_TABS_MANAGE,
+  CAP_TABS_READ,
+  CAP_WEB_SEARCH,
+  CAP_WORKSPACES_READ,
+} from "moz-src:///browser/components/zoar/mcp/CapabilityPolicy.sys.mjs";
 
 const HTML_NS = "http://www.w3.org/1999/xhtml";
 const PAIRING_SHEET_URI = "chrome://browser/content/zoar/mcp-pairing.css";
@@ -33,9 +43,13 @@ const DURATION_OPTIONS = Object.freeze([
 ]);
 
 const CAPABILITY_LABELS = Object.freeze({
-  "read:workspaces": "zoar-mcp-perm-cap-workspaces",
-  "read:folders": "zoar-mcp-perm-cap-folders",
-  "read:tabs_metadata": "zoar-mcp-perm-cap-tabs",
+  [CAP_WORKSPACES_READ]: "zoar-mcp-perm-cap-workspaces",
+  [CAP_FOLDERS_READ]: "zoar-mcp-perm-cap-folders",
+  [CAP_TABS_READ]: "zoar-mcp-perm-cap-tabs",
+  [CAP_WEB_SEARCH]: "zoar-mcp-perm-cap-web-search",
+  [CAP_TABS_MANAGE]: "zoar-mcp-perm-cap-tabs-manage",
+  [CAP_PAGE_READ]: "zoar-mcp-perm-cap-page-read",
+  [CAP_PAGE_SCREENSHOT]: "zoar-mcp-perm-cap-page-screenshot",
 });
 
 function ensureStylesheet(win) {
@@ -177,7 +191,7 @@ export function showPairingDialog(
   if (hasScope) {
     scopeContainer = el(doc, "div", "zoar-mcp-unified-scope");
 
-    // 1. Capabilities
+    // 1. Capabilities (Metadata + optional Research mode bundle)
     const capFieldset = el(doc, "fieldset", "zoar-mcp-perm-section");
     const capLegend = el(
       doc,
@@ -191,12 +205,73 @@ export function showPairingDialog(
       const input = doc.createElementNS(HTML_NS, "input");
       input.type = "checkbox";
       input.value = cap;
+      input.dataset.capability = cap;
       input.checked = true;
       const span = el(doc, "span", null, CAPABILITY_LABELS[cap]);
       lbl.append(input, span);
       capFieldset.append(lbl);
       capInputs.set(cap, input);
     }
+
+    // 1b. One-click Research scope toggle + granular research capabilities
+    const researchFieldset = el(doc, "fieldset", "zoar-mcp-perm-section");
+    const researchLegend = el(
+      doc,
+      "legend",
+      "zoar-mcp-perm-legend",
+      "zoar-mcp-perm-research-label"
+    );
+    researchFieldset.append(researchLegend);
+
+    const researchPresetLbl = el(doc, "label", "zoar-mcp-perm-check");
+    const researchPresetInput = doc.createElementNS(HTML_NS, "input");
+    researchPresetInput.type = "checkbox";
+    researchPresetInput.id = "zoar-mcp-pairing-research-toggle";
+    researchPresetInput.checked = false;
+    const researchPresetSpan = el(
+      doc,
+      "span",
+      null,
+      "zoar-mcp-perm-research-preset"
+    );
+    researchPresetLbl.append(researchPresetInput, researchPresetSpan);
+    researchFieldset.append(researchPresetLbl);
+
+    for (const cap of ALL_RESEARCH_CAPABILITIES) {
+      const lbl = el(doc, "label", "zoar-mcp-perm-check");
+      const input = doc.createElementNS(HTML_NS, "input");
+      input.type = "checkbox";
+      input.value = cap;
+      input.dataset.capability = cap;
+      input.checked = false;
+      const span = el(doc, "span", null, CAPABILITY_LABELS[cap]);
+      lbl.append(input, span);
+      researchFieldset.append(lbl);
+      capInputs.set(cap, input);
+    }
+
+    researchPresetInput.addEventListener(
+      "change",
+      () => {
+        const enableResearch = researchPresetInput.checked;
+        if (enableResearch) {
+          for (const cap of ALL_METADATA_CAPABILITIES) {
+            const inp = capInputs.get(cap);
+            if (inp) {
+              inp.checked = true;
+            }
+          }
+        }
+        for (const cap of ALL_RESEARCH_CAPABILITIES) {
+          const inp = capInputs.get(cap);
+          if (inp) {
+            inp.checked = enableResearch;
+          }
+        }
+        syncAllowState();
+      },
+      { signal }
+    );
 
     // 2. Workspaces in this window
     const wsFieldset = el(doc, "fieldset", "zoar-mcp-perm-section");
@@ -242,7 +317,7 @@ export function showPairingDialog(
       durSelect.append(o);
     }
     durRow.append(durLabel, durSelect);
-    scopeContainer.append(capFieldset, wsFieldset, durRow);
+    scopeContainer.append(capFieldset, researchFieldset, wsFieldset, durRow);
   }
 
   const explain = el(

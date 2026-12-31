@@ -30,6 +30,7 @@ import {
 } from "./ipc-transport.js";
 
 const DEFAULT_IPC_TIMEOUT_MS = 5_000;
+const DEFAULT_RESEARCH_TIMEOUT_MS = 22_000;
 const DEFAULT_PAIRING_TIMEOUT_MS = 65_000;
 
 const KNOWN_ERROR_SET = new Set<string>(ZOAR_ERROR_CODES);
@@ -59,7 +60,8 @@ export interface BrowserConnectionStatus {
   readonly authenticated: true;
   readonly realProfileAccessed: false;
   readonly metadataToolsEnabled: boolean;
-  readonly accessLevel: "connection-only" | "read-only-metadata";
+  readonly researchToolsEnabled?: boolean;
+  readonly accessLevel: "connection-only" | "read-only-metadata" | "research";
   readonly agentId: string;
   readonly claimedLabel: string;
   readonly instanceId: string;
@@ -496,6 +498,40 @@ export class ZoarIpcClient {
         params: cleanParams,
       },
       { signal }
+    );
+    return this.#unwrapResponse(resp, { clearGrantOnAuthFailure: false });
+  }
+
+  async callResearchOp(
+    op:
+      | "research.web_search"
+      | "research.tab_open"
+      | "research.tab_switch"
+      | "research.tab_close"
+      | "research.page_read"
+      | "research.page_search"
+      | "research.page_links"
+      | "research.page_screenshot"
+      | "research.page_extract"
+      | "research.page_scroll"
+      | "research.page_wait",
+    params: Record<string, unknown>,
+    signal: AbortSignal,
+    timeoutMs: number = DEFAULT_RESEARCH_TIMEOUT_MS
+  ): Promise<Record<string, unknown>> {
+    const cleanParams: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined) {
+        cleanParams[k] = v;
+      }
+    }
+    const resp = await this.sendRawRequest(
+      {
+        op,
+        auth: this.#buildAuthBlock(),
+        params: cleanParams,
+      },
+      { signal, timeoutMs }
     );
     return this.#unwrapResponse(resp, { clearGrantOnAuthFailure: false });
   }
