@@ -31,6 +31,12 @@ using System.Threading.Tasks;
 
 public static class ZoarMcpWinHarness {
     [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool SaferCreateLevel(uint dwScopeId, uint dwLevelId, uint openFlags, out IntPtr pLevelHandle, IntPtr lpReserved);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool SaferComputeTokenFromLevel(IntPtr levelHandle, IntPtr inAccessToken, out IntPtr outAccessToken, uint dwFlags, IntPtr lpReserved);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool SaferCloseLevel(IntPtr levelHandle);
+    [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool GetTokenInformation(IntPtr tokenHandle, uint tokenInfoClass, out uint info, uint len, out uint retLen);
@@ -146,7 +152,7 @@ public static class ZoarMcpWinHarness {
     }
 
     public static int RunUnelevated(string commandLine, string workingDir, string logFilePath) {
-        IntPtr curTok = IntPtr.Zero, luaTok = IntPtr.Zero, medSid = IntPtr.Zero;
+        IntPtr curTok = IntPtr.Zero, saferLevel = IntPtr.Zero, luaTok = IntPtr.Zero, medSid = IntPtr.Zero;
         IntPtr logHandle = IntPtr.Zero, nulHandle = IntPtr.Zero, labelPtr = IntPtr.Zero;
         var pi = new PROCESS_INFORMATION();
         try {
@@ -154,9 +160,13 @@ public static class ZoarMcpWinHarness {
             if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, out curTok)) {
                 throw new InvalidOperationException("OpenProcessToken failed: " + Marshal.GetLastWin32Error());
             }
-            const uint LUA_TOKEN = 0x4;
-            if (!CreateRestrictedToken(curTok, LUA_TOKEN, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out luaTok)) {
-                throw new InvalidOperationException("CreateRestrictedToken(LUA_TOKEN) failed: " + Marshal.GetLastWin32Error());
+            // SAFER_SCOPEID_USER = 2, SAFER_LEVELID_NORMALUSER = 0x20000, SAFER_LEVEL_OPEN = 1
+            // Properly strips Administrators to deny-only AND fixes TokenDefaultDacl so user32/ntdll init succeeds.
+            if (!SaferCreateLevel(2, 0x20000, 1, out saferLevel, IntPtr.Zero)) {
+                throw new InvalidOperationException("SaferCreateLevel(NORMALUSER) failed: " + Marshal.GetLastWin32Error());
+            }
+            if (!SaferComputeTokenFromLevel(saferLevel, curTok, out luaTok, 0, IntPtr.Zero)) {
+                throw new InvalidOperationException("SaferComputeTokenFromLevel failed: " + Marshal.GetLastWin32Error());
             }
             if (!ConvertStringSidToSidW("S-1-16-8192", out medSid)) {
                 throw new InvalidOperationException("ConvertStringSidToSidW(Medium) failed: " + Marshal.GetLastWin32Error());
@@ -174,7 +184,7 @@ public static class ZoarMcpWinHarness {
             GetTokenInformation(luaTok, 20 /* TokenElevation */, out elev, 4, out ret);
             GetTokenInformation(luaTok, 12 /* TokenSessionId */, out session, 4, out ret);
             if (elev != 0 || session == 0) {
-                throw new InvalidOperationException("Restricted token is not unelevated interactive: SessionId=" + session + " TokenElevation=" + elev);
+                throw new InvalidOperationException("SAFER token is not unelevated interactive: SessionId=" + session + " TokenElevation=" + elev);
             }
 
             var sa = new SECURITY_ATTRIBUTES { nLength = Marshal.SizeOf(typeof(SECURITY_ATTRIBUTES)), bInheritHandle = true };
@@ -189,6 +199,7 @@ public static class ZoarMcpWinHarness {
             }
             var si = new STARTUPINFO {
                 cb = Marshal.SizeOf(typeof(STARTUPINFO)),
+                lpDesktop = @"winsta0\default",
                 dwFlags = 0x00000100 /* STARTF_USESTDHANDLES */,
                 hStdInput = nulHandle,
                 hStdOutput = logHandle,
@@ -209,6 +220,7 @@ public static class ZoarMcpWinHarness {
             if (labelPtr != IntPtr.Zero) Marshal.FreeHGlobal(labelPtr);
             if (medSid != IntPtr.Zero) LocalFree(medSid);
             if (luaTok != IntPtr.Zero) CloseHandle(luaTok);
+            if (saferLevel != IntPtr.Zero) SaferCloseLevel(saferLevel);
             if (curTok != IntPtr.Zero) CloseHandle(curTok);
         }
     }
