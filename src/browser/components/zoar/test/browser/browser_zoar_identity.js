@@ -90,6 +90,18 @@ add_task(async function test_zoar_brand_strings_and_chrome_identity_box() {
   }
 });
 
+add_task(async function test_native_preferences_uses_zoar_about_icon() {
+  await BrowserTestUtils.withNewTab("about:preferences#about", async browser => {
+    await SpecialPowers.spawn(browser, [], () => {
+      Assert.equal(
+        content.document.getElementById("category-about-firefox")?.getAttribute("iconsrc"),
+        "chrome://branding/content/zoar-hidden-path-color.svg",
+        "Native preferences uses the official colored logo for the About entry"
+      );
+    });
+  });
+});
+
 add_task(async function test_private_browsing_zoar_visual_identity_and_isolation() {
   const priv = await BrowserTestUtils.openNewBrowserWindow({
     private: true,
