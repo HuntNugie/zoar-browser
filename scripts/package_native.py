@@ -93,6 +93,19 @@ def build_windows_setup(source, stage, icon, install_engine, artifact):
         raise ValueError("Zoar Setup is not an x86-64 executable")
 
 
+def prepare_windows_runtime(runtime: pathlib.Path) -> None:
+    with zipfile.ZipFile(runtime / "omni.ja") as modules:
+        if "modules/UpdateServiceStub.sys.mjs" not in modules.namelist():
+            raise ValueError("The Windows runtime is missing the startup module required by xul.dll")
+
+    # Keep the XPCOM startup modules required by the pinned artifact while the
+    # installed package retains its disabled-update policy and has no updater.
+    (runtime / "updater.exe").unlink(missing_ok=True)
+    for filename in ("maintenanceservice.exe", "maintenanceservice_installer.exe", "default-browser-agent.exe"):
+        if (runtime / filename).exists():
+            raise ValueError(f"Unexpected agent or service in the Zoar Windows runtime: {filename}")
+
+
 def package_windows(objdir: pathlib.Path, stage: pathlib.Path, out_dir: pathlib.Path, engine: dict):
     source = PRODUCT_ROOT / "packaging/windows"
     config = json.loads((source / "installer-config.json").read_text(encoding="utf-8"))
@@ -117,6 +130,7 @@ def package_windows(objdir: pathlib.Path, stage: pathlib.Path, out_dir: pathlib.
     runtime = unpacked / "firefox"
     if windows_machine(runtime / "firefox.exe") != 0x8664:
         raise ValueError("The packaged Gecko runtime is not x86-64")
+    prepare_windows_runtime(runtime)
 
     payload = stage / "payload"
     payload.mkdir()

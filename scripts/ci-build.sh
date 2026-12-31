@@ -20,13 +20,15 @@ python3 -u scripts/bootstrap.py --work-dir "$work" --jobs 2 2>&1 | tee "$logs/re
 
 if [[ "$RUNNER_OS" != Linux ]]; then
     cat >> "$MOZCONFIG" <<'CONFIG'
-ac_add_options --disable-updater
 ac_add_options --with-distribution-id=dev.zoarbrowser
 CONFIG
 fi
 case "$RUNNER_OS" in
     Windows)
+        # The pinned xul.dll expects the updater's startup modules. Keep them
+        # in the artifact build and remove the updater executable at packaging.
         cat >> "$MOZCONFIG" <<'CONFIG'
+ac_add_options --enable-updater
 ac_add_options --disable-maintenance-service
 ac_add_options --disable-default-browser-agent
 ac_add_options --disable-update-agent
@@ -35,6 +37,7 @@ CONFIG
         ;;
     macOS)
         cat >> "$MOZCONFIG" <<'CONFIG'
+ac_add_options --disable-updater
 ac_add_options --disable-update-agent
 export MOZ_PKG_FORMAT=BZ2
 CONFIG

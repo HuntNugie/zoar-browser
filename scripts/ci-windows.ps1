@@ -68,6 +68,11 @@ function Test-InstalledPackage {
     if (!$policy.policies.DisableAppUpdate) {
         throw "The installed QA build lost its update policy"
     }
+    foreach ($filename in 'updater.exe', 'maintenanceservice.exe', 'maintenanceservice_installer.exe', 'default-browser-agent.exe') {
+        if (Test-Path -LiteralPath (Join-Path $installDir "runtime\$filename")) {
+            throw "The installed QA build unexpectedly includes $filename"
+        }
+    }
 
     # Observe the real installed launcher and Gecko process. This headless
     # smoke test does not replace interactive Windows acceptance.
