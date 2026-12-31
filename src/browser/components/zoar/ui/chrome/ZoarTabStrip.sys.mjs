@@ -5,17 +5,6 @@
 import { openZoarFocusSettings } from "moz-src:///browser/components/zoar/ZoarAboutSettings.sys.mjs";
 
 const VERTICAL_TABS_PREF = "sidebar.verticalTabs";
-const NATIVE_TAB_EVENTS = [
-  "TabOpen",
-  "TabClose",
-  "TabHide",
-  "TabShow",
-  "TabGrouped",
-  "TabUngrouped",
-  "TabGroupCreate",
-  "SplitViewCreated",
-  "SplitViewRemoved",
-];
 
 export class ZoarTabStrip {
   #window;
@@ -124,33 +113,7 @@ export class ZoarTabStrip {
       doc.l10n.setAttributes(this.#profiles, "zoar-manage-profiles");
     }
 
-    let scheduled = false;
-    const scheduleUpdate = () => {
-      if (scheduled || signal.aborted) {
-        return;
-      }
-      scheduled = true;
-      // Defer by one microtask so TabRegistry reconciles tab snapshots before
-      // evaluating Zero Tab eligibility (prevents transient tab-bar flashes on
-      // TabOpen/TabClose).
-      Promise.resolve().then(() => {
-        scheduled = false;
-        if (!signal.aborted) {
-          update();
-        }
-      });
-    };
-
     win.addEventListener("resize", update, { signal });
-    for (const event of NATIVE_TAB_EVENTS) {
-      // In normal windows, ZoarCommands notifies ZoarChromeController right
-      // after TabRegistry reconciles TabOpen/TabClose; listening synchronously
-      // here would race ahead of snapshot reconciliation and flash native tabs.
-      if (this.#commands && (event === "TabOpen" || event === "TabClose")) {
-        continue;
-      }
-      win.addEventListener(event, scheduleUpdate, { signal });
-    }
     Services.prefs.addObserver(VERTICAL_TABS_PREF, update);
     signal.addEventListener(
       "abort",
@@ -185,14 +148,7 @@ export class ZoarTabStrip {
       win.TabBarVisibility.setZoarStripHidden(false);
       return;
     }
-    const nativeTabs = win.gBrowser.openTabs;
     const browserArea = doc.getElementById("browser");
-    const snapshot = this.#commands?.getSnapshot();
-    const unavailableInAtlas = this.#commands
-      ? !snapshot?.tabs.length ||
-        snapshot.tabs.length !== nativeTabs.length ||
-        snapshot.tabs.some(tab => !tab.persistentId || !tab.membership)
-      : !nativeTabs.length;
     const visible = button => {
       const rect = button.getBoundingClientRect();
       return (
@@ -216,10 +172,6 @@ export class ZoarTabStrip {
       Services.prefs.getBoolPref(VERTICAL_TABS_PREF, false) ||
       !browserArea ||
       browserArea.clientHeight < 160 ||
-      unavailableInAtlas ||
-      nativeTabs.some(
-        tab => tab.hidden || tab.group || tab.splitview || tab.userContextId
-      ) ||
       !atlasAvailable ||
       !visible(this.#menuButton);
     win.TabBarVisibility.setZoarStripHidden(!nativeOnly);

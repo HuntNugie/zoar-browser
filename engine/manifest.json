@@ -82,6 +82,11 @@
         "file": "0007-native-settings-branding.patch",
         "sha256": "d1bb52e934bba00c5eab830d13e0abac551d119e09eff9fbe27ec6b2b1414628",
         "description": "Use official Zoar logo and Deep Purple/Lavender illustrations in native Settings and Trust Panel"
+      },
+      {
+        "file": "0008-zoar-startup-recovery.patch",
+        "sha256": "058a2933c0b4103053a95d5c9b4d67c4163556601012740a06b36cd9dd7e25e6",
+        "description": "Route interrupted startup sessions to Zoar Tab Atlas with native on-demand recovery"
       }
     ]
   }

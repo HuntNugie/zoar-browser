@@ -29,6 +29,8 @@ firefox-appdir = "browser"
 
 ["test_zoar_spatial_layout.js"]
 
+["test_zoar_startup_recovery.js"]
+
 ["test_zoar_tab_metadata.js"]
 
 ["test_zoar_tab_unload.js"]

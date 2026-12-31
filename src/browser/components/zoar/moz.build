@@ -35,6 +35,7 @@ MOZ_SRC_FILES += [
     "session/SessionReconciler.sys.mjs",
     "session/TabIdentityManager.sys.mjs",
     "session/TabMetadata.sys.mjs",
+    "session/ZoarSessionRecovery.sys.mjs",
     "tabs/TabRegistry.sys.mjs",
     "tabs/TabSnapshot.sys.mjs",
     "ui/chrome/AuroraWaveController.sys.mjs",
