@@ -4,6 +4,7 @@
 
 import { resolveSpatialLayout } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasSpatial.sys.mjs";
 import { safeIcon } from "moz-src:///browser/components/zoar/ui/navigation/NavigationProjection.sys.mjs";
+import { showFolderIcon } from "moz-src:///browser/components/zoar/ui/tab-atlas/FolderIcon.sys.mjs";
 
 const CARD_BATCH_SIZE = 240;
 const TAB_STATES = [
@@ -746,7 +747,9 @@ export class TabAtlasView {
           node.title = row.name;
           node.toggleAttribute("data-has-subfolders", hasSubfolders);
           node.toggleAttribute("data-empty-folder", isEmpty);
-          node.firstElementChild.toggleAttribute("data-nested", hasSubfolders);
+          const folderIcon = node.firstElementChild;
+          folderIcon.toggleAttribute("data-nested", hasSubfolders);
+          showFolderIcon(folderIcon, row.icon);
           action.dataset.atlasEditId = row.id;
           this.#document.l10n.setAttributes(action, "zoar-atlas-card-actions", {
             name: row.name,

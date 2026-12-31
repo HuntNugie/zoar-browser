@@ -36,6 +36,8 @@ const INVALID_FEEDBACK = {
   "cross-workspace-folder-move": "destination",
   "invalid-name": "name",
   "invalid-position": "position",
+  "invalid-folder-icon": "folder-icon",
+  "folder-icon-storage-limit": "folder-icon-limit",
   "closed-window": "cancelled",
 };
 
@@ -532,6 +534,7 @@ export class TabAtlasController {
         if (
           scope.editorTransitioning ||
           scope.reconciling ||
+          scope.ownedFilePicker ||
           scope.ownedPopups.size > 0
         ) {
           return;
@@ -928,6 +931,14 @@ export class TabAtlasController {
             fn();
           } finally {
             scope.editorTransitioning = false;
+          }
+        },
+        async selectFile => {
+          scope.ownedFilePicker = true;
+          try {
+            return await selectFile();
+          } finally {
+            scope.ownedFilePicker = false;
           }
         }
       );

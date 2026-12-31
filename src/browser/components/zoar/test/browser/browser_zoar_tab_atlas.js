@@ -173,6 +173,106 @@ add_task(async function test_cached_favicons_keep_atlas_cards_and_lazy_tabs() {
   }
 });
 
+add_task(async function test_atlas_folder_icon_editor_keeps_draft_and_stores_pixels() {
+  const win = await atlasWindow();
+  const commands = ZoarWindow.getCommands(win);
+  const initial = commands.getSnapshot();
+  const { id } = await execute(win, {
+    type: "folder.create",
+    workspaceId: initial.selectedWorkspaceId,
+    parentId: null,
+    name: "Icon fixture",
+    position: { x: 0, y: 0 },
+    order: 0,
+  }, "committed");
+  const atlas = await openAtlas(win);
+  const folder = () => commands.getSnapshot().graph.folders.find(row => row.id === id);
+  const chooseMode = (editor, value) => {
+    const select = editor.elements.namedItem("iconType");
+    select.value = value;
+    select.dispatchEvent(new win.Event("change", { bubbles: true }));
+  };
+  const openEditor = async () => {
+    atlas.querySelector(`[data-atlas-edit-id="${id}"]`).click();
+    const action = atlas.querySelector('[data-atlas-operation="folder.setIcon"]');
+    action.click();
+    await win.document.l10n.translateFragment(atlas);
+    return atlas.querySelector(".zoar-atlas-editor");
+  };
+  const { FileUtils } = ChromeUtils.importESModule("resource://gre/modules/FileUtils.sys.mjs");
+  const path = await IOUtils.createUniqueFile(PathUtils.tempDir, "zoar-folder-icon.png");
+  const bytes = Uint8Array.fromBase64("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGNQKEshCTGMahjVMHw1AAClcvoBbc/zsgAAAABJRU5ErkJggg==");
+  const picker = SpecialPowers.MockFilePicker;
+  picker.init();
+  try {
+    let editor = await openEditor();
+    chooseMode(editor, "emoji");
+    const input = editor.elements.namedItem("emoji");
+    input.value = "🌿";
+    input.dispatchEvent(new win.Event("input", { bubbles: true }));
+    win.gBrowser.setIcon(win.gBrowser.selectedTab, "chrome://branding/content/zoar-hidden-path-color.svg");
+    await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+    Assert.equal(atlas.querySelector(".zoar-atlas-editor input[name=emoji]"), input, "A native tab change reuses the icon draft");
+    Assert.equal(editor.querySelector(".zoar-atlas-icon-preview span").textContent, "🌿");
+    editor.querySelector("[data-atlas-apply]").click();
+    await TestUtils.waitForCondition(() => folder().icon === "emoji:🌿");
+
+    editor = await openEditor();
+    chooseMode(editor, "image");
+    await IOUtils.writeUTF8(path, '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    picker.setFiles([new FileUtils.File(path)]);
+    let nativeButton = editor.querySelector(".zoar-atlas-file-button");
+    click(win, nativeButton);
+    await TestUtils.waitForCondition(() => atlas.querySelector('[data-l10n-id="zoar-atlas-feedback-folder-image"]'));
+    Assert.equal(folder().icon, "emoji:🌿", "Unsupported files never change a saved icon");
+
+    await IOUtils.write(path, bytes);
+    picker.setFiles([new FileUtils.File(path)]);
+    picker.showCallback = () => {
+      win.document.getElementById("PanelUI-menu-button").focus();
+      return Ci.nsIFilePicker.returnOK;
+    };
+    nativeButton = editor.querySelector(".zoar-atlas-file-button");
+    click(win, nativeButton);
+    await TestUtils.waitForCondition(() => editor.querySelector("canvas"), "The selected PNG appears in the preview");
+    Assert.equal(panel(win), atlas, "Native picker focus transitions keep Atlas open");
+    editor.querySelector("[data-atlas-cancel]").click();
+    Assert.equal(folder().icon, "emoji:🌿", "Cancel keeps the saved emoji");
+
+    editor = await openEditor();
+    chooseMode(editor, "image");
+    click(win, editor.querySelector(".zoar-atlas-file-button"));
+    await TestUtils.waitForCondition(() => editor.querySelector("canvas"));
+    editor.querySelector("[data-atlas-apply]").click();
+    await TestUtils.waitForCondition(() => folder().icon?.startsWith("rgba:"));
+    const persisted = await IOUtils.readJSON(
+      PathUtils.join(PathUtils.profileDir, "zoar-workspaces.json")
+    );
+    Assert.ok(
+      persisted.folders.find(row => row.id === id).icon === folder().icon,
+      "The normalized icon is persisted"
+    );
+    Assert.ok(!JSON.stringify(persisted).includes(path), "The source path is never saved");
+    const tile = atlas.querySelector(`[data-atlas-folder="${id}"] canvas`);
+    Assert.equal(tile.width, 24, "Folder cards use normalized pixels");
+    Assert.equal(folder().workspaceId, initial.selectedWorkspaceId);
+    Assert.equal(folder().name, "Icon fixture");
+
+    editor = await openEditor();
+    chooseMode(editor, "default");
+    editor.querySelector("[data-atlas-apply]").click();
+    await TestUtils.waitForCondition(() => !Object.hasOwn(folder(), "icon"));
+    Assert.ok(panel(win), "Reset preserves the folder and the open Atlas");
+  } finally {
+    picker.cleanup();
+    await IOUtils.remove(path, { ignoreAbsent: true });
+    if (folder()) {
+      await execute(win, { type: "folder.delete", folderId: id, confirmed: true, rehome: "parent" }, "committed");
+    }
+    await BrowserTestUtils.closeWindow(win);
+  }
+});
+
 add_task(
   async function test_atlas_graph_native_selection_and_window_ownership() {
     const first = await atlasWindow();

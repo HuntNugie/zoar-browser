@@ -49,6 +49,7 @@ MOZ_SRC_FILES += [
     "ui/settings/FocusSettingsController.sys.mjs",
     "ui/settings/FocusSettingsSearch.sys.mjs",
     "ui/settings/ZoarSettingsPane.sys.mjs",
+    "ui/tab-atlas/FolderIcon.sys.mjs",
     "ui/tab-atlas/TabAtlasController.sys.mjs",
     "ui/tab-atlas/TabAtlasDrag.sys.mjs",
     "ui/tab-atlas/TabAtlasEditing.sys.mjs",

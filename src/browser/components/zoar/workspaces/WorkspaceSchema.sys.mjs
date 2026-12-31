@@ -14,6 +14,25 @@ const MAX_WORKSPACES = 64;
 const MAX_FOLDERS = 4096;
 const MAX_NAME_LENGTH = 100;
 const MAX_COORDINATE = 1_000_000;
+const MAX_FOLDER_ICON_STORAGE = 1024 * 1024;
+export const FOLDER_ICON_SIZE = 24;
+const PIXEL_ICON_LENGTH = (FOLDER_ICON_SIZE ** 2 * 4 * 4) / 3;
+const EMOJI_ICON = /^(?:\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)$/u;
+
+export function readFolderIcon(icon) {
+  if (icon === null) {
+    return null;
+  }
+  if (typeof icon === "string") {
+    if (icon.startsWith("emoji:") && icon.length <= 54 && icon.trim() === icon && EMOJI_ICON.test(icon.slice(6))) {
+      return icon;
+    }
+    if (icon.length === PIXEL_ICON_LENGTH + 5 && icon.startsWith("rgba:") && !/[^A-Za-z0-9+/]/.test(icon.slice(5))) {
+      return icon;
+    }
+  }
+  throw new WorkspaceGraphError("invalid-folder-icon");
+}
 
 function requireFields(record, fields) {
   if (
@@ -86,6 +105,7 @@ function readWorkspace(workspace) {
 }
 
 function readFolder(folder) {
+  const hasIcon = Boolean(folder && Object.hasOwn(folder, "icon"));
   requireFields(folder, [
     "id",
     "workspaceId",
@@ -93,7 +113,9 @@ function readFolder(folder) {
     "name",
     "position",
     "order",
+    ...(hasIcon ? ["icon"] : []),
   ]);
+  const icon = hasIcon ? readFolderIcon(folder.icon) : null;
   return {
     id: readId(folder.id),
     workspaceId: readId(folder.workspaceId),
@@ -101,6 +123,7 @@ function readFolder(folder) {
     name: readName(folder.name),
     position: readPosition(folder.position),
     order: readOrder(folder.order),
+    ...(icon ? { icon } : {}),
   };
 }
 
@@ -128,10 +151,14 @@ export function validateWorkspaceSchema(value) {
     throw new WorkspaceGraphError("invalid-graph-size");
   }
 
+  const folders = Array.from(value.folders, readFolder);
+  if (folders.reduce((total, folder) => total + (folder.icon?.length ?? 0), 0) > MAX_FOLDER_ICON_STORAGE) {
+    throw new WorkspaceGraphError("folder-icon-storage-limit");
+  }
   return buildWorkspaceGraph(
     VERSION,
     readId(value.defaultWorkspaceId),
     Array.from(value.workspaces, readWorkspace),
-    Array.from(value.folders, readFolder)
+    folders
   );
 }

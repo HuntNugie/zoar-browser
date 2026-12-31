@@ -64,6 +64,40 @@ function graphFixture() {
   return graph;
 }
 
+add_task(async function test_folder_icons_survive_reopen_and_keep_legacy_folders() {
+  const { directory, file } = await fixture();
+  const seed = graphFixture();
+  const parent = seed.folders[0];
+  const child = seed.folders[1];
+  await IOUtils.writeJSON(file, seed);
+  const repository = openRepository(directory);
+  await repository.ready;
+  Assert.ok(!Object.hasOwn(repository.getSnapshot().graph.folders[1], "icon"));
+  const normalized = "rgba:" + "A".repeat((24 * 24 * 4 * 4) / 3);
+  const written = await repository.update(graph => ({
+    ...graph,
+    folders: graph.folders.map(folder => ({
+      ...folder,
+      icon: folder.id === parent.id ? "emoji:🌿" : normalized,
+    })),
+  }));
+  Assert.equal(written.status, "committed");
+  await repository.shutdown();
+
+  const reopened = openRepository(directory);
+  await reopened.ready;
+  const [reopenedParent, reopenedChild] = reopened.getSnapshot().graph.folders;
+  Assert.deepEqual(reopenedParent, { ...parent, icon: "emoji:🌿" });
+  const { icon, ...childFields } = reopenedChild;
+  Assert.deepEqual(childFields, child);
+  Assert.ok(icon === normalized, "Normalized pixels survive reopening the repository");
+  for (const value of ["emoji:word", "emoji:🌿\n", "https://example.invalid/icon.png", "rgba:short", "rgba:" + "A".repeat(3071) + "\n"]) {
+    const candidate = graphFixture();
+    candidate.folders[0].icon = value;
+    Assert.throws(() => validateWorkspaceSchema(candidate), /invalid-folder-icon/);
+  }
+});
+
 add_task(function test_schema_graph_invariants() {
   const candidate = graphFixture();
   const graph = validateWorkspaceSchema(candidate);

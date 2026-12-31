@@ -4,6 +4,7 @@
 
 import { WorkspaceGraphError } from "moz-src:///browser/components/zoar/workspaces/WorkspaceGraph.sys.mjs";
 import {
+  readFolderIcon,
   readId,
   readName,
   readOrder,
@@ -54,6 +55,7 @@ const COMMAND_FIELDS = {
     order: readOrder,
   },
   "folder.rename": { folderId: readId, name: readName },
+  "folder.setIcon": { folderId: readId, icon: readFolderIcon },
   "folder.move": {
     folderId: readId,
     workspaceId: readId,
@@ -225,6 +227,22 @@ export function applyGraphCommand(graph, command, generateId) {
           ),
         },
       };
+    case "folder.setIcon": {
+      const folder = target(index.folders, folderId);
+      const { icon } = command;
+      if ((folder.icon ?? null) === icon) {
+        return { id: folderId, graph };
+      }
+      return {
+        id: folderId,
+        graph: {
+          ...graph,
+          folders: graph.folders.map(entry =>
+            entry === folder ? { ...folder, icon } : entry
+          ),
+        },
+      };
+    }
     case "folder.move": {
       const folder = target(index.folders, folderId);
       if (folder.workspaceId !== workspaceId) {
