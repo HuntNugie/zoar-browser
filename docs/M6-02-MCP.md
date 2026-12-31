@@ -1,40 +1,78 @@
-# M6-02 Local MCP Bridge
+# M6-02 Local MCP Bridge — Production Readiness & Simplified Connection
 
-## Supported profiles and client setup
+## Simplified Connection Flow (`Connect → Approve → Connected`)
 
-On Linux x86-64 with the supported glibc ABI, the packaged browser can pair local MCP clients from an ordinary profile inside Zoar's own profile directory. The installer bundles the MCP stdio companion and its pinned production dependencies. The client needs Node.js 20.19 or newer on its executable search path.
+Zoar Browser keeps the MCP bridge **disabled by default** at startup and limits V1 to the five P0 read-only metadata tools (`zoar_status`, `workspace_list`, `folder_list`, `tab_list`, `tab_get`).
 
-1. Open **Settings → AI & Agents**, then enable **Local MCP Bridge (session only)**.
-2. Select **Pair an agent**, then **Copy agent configuration**. Add the `zoar` server to your compatible MCP client's local stdio configuration. Start the client and call `zoar_status` while the 60-second pairing window is open.
-3. Approve the expected client in Zoar's **Connect an agent** dialog. The client name is self-reported. The connection alone grants access to connection status.
-4. Use **Grant read-only access** in Zoar to approve specific capabilities, workspaces, or tabs for a limited time. The existing five P0 metadata tools are the full scope.
-5. Review connected agents and the Activity Log in **AI & Agents**. Revoke a metadata grant, disconnect its agent, or use **Emergency Stop** to close all connections and turn off the bridge.
+### One-Time Client Setup (No Manual JSON Editing or Ticket Copying)
 
-The copied configuration contains a single-use pairing ticket. Paste it only into the local client's configuration. The ticket expires with the pairing window and cannot reconnect an agent. Open a fresh pairing window and replace the ticket for a later connection. No credentials should be included in screenshots, reports, or logs.
+1. Open **Settings → AI & Agents** in a normal (non-private) Zoar window.
+2. Under **MCP Clients**, Zoar detects installed local MCP clients (prioritizing **Antigravity** at `~/.gemini/config/mcp_config.json` on Linux and `%USERPROFILE%\.gemini\config\mcp_config.json` on Windows, followed by **Claude Desktop**, **Cursor**, and **Codex CLI**).
+3. Click **Configure** for your client (or **Copy generic stdio config** for any generic local stdio MCP client).
+   - Zoar non-destructively merges only `mcpServers.zoar`, preserving all other existing MCP servers and client settings.
+   - The written configuration is **static and secret-free** (it never contains pairing tickets or credentials).
+   - Reload guidance is truthful per client:
+     - **Antigravity:** Click **Refresh** in MCP Servers (or start a new session) if Antigravity was already open.
+     - **Claude Desktop / Cursor:** Restart or reload MCP servers if the client is already running.
+     - **Codex CLI:** Run the copied `codex mcp add zoar ...` command once.
 
-Run the live Linux G5 extension from the product repository against the extracted portable package. It uses Xvfb, `xclip`, Node.js, and a disposable normal profile. The dev-only MCP provisioning preference and marker are absent.
+### Connecting & Reconnecting Without Sidecar Restarts
+
+1. Click **Connect** in **Settings → AI & Agents** (enables the local session bridge if off and opens a bounded 60-second single-use pairing window bound to that window, managing the single-use `pairing-challenge.json` internally).
+2. Trigger a tool call in your MCP client (e.g. `zoar_status` or `workspace_list`).
+3. Approve the request in Zoar's unified trusted-chrome dialog:
+   - **Connect & Allow:** Connects the agent and grants only the selected short-lived read-only workspace/folder/tab metadata scopes in one step.
+   - **Connect only:** Connects with zero metadata access (can be granted or revoked later per agent).
+   - **Cancel** (default focus, Escape, outside click): Fails closed immediately.
+4. After disconnect, revocation, Emergency Stop, or browser restart, an already-running MCP sidecar fails closed with **zero silent background retries** and can pair again cleanly the next time you click **Connect** — no client config edits and no sidecar restarts required.
+
+## Local-First, Remote-Ready Architecture
+
+Transport code is strictly separated from the MCP core across both the browser parent process and the Node.js sidecar:
+
+| Boundary | Browser Parent Process (`src/browser/components/zoar/mcp/`) | MCP Sidecar (`mcp-server/src/`) |
+|---|---|---|
+| **Transport adapters** | `TransportAdapter.sys.mjs`, `LocalTransport.sys.mjs` (Linux Unix socket), `WindowsPipeTransport.sys.mjs` (Windows named pipe) | `client/ipc-transport.ts` (`UnixSocketIpcTransport`, `WindowsNamedPipeIpcTransport`) |
+| **Remote-ready boundary (disabled in V1)** | `StreamableHttpTransportBoundary` (fails closed with `PERMISSION_DENIED`) | `StreamableHttpTransportContract` / `createDisabledStreamableHttpTransport()` |
+| **Connection management** | `ConnectionRegistry.sys.mjs` | `client/ipc-client.ts`, `gateway/ipc-gateway.ts` |
+| **Session & identity** | `CredentialService.sys.mjs`, `PairingService.sys.mjs` | In-memory `EphemeralGrantState` (never persisted/logged) |
+| **Permission gateway & execution policy** | `ZoarPermissionGateway.sys.mjs`, `CapabilityPolicy.sys.mjs`, `ExecutionPolicy.sys.mjs`, `MetadataGrantService.sys.mjs` | `gateway/interface.ts`, `tools/register.ts` |
+| **Tool registry & schemas** | `IpcFraming.sys.mjs`, `MetadataProjection.sys.mjs` | `tools/register.ts`, `schemas/contracts.ts`, `schemas/sanitize.ts` |
+| **Client setup** | `McpClientSetup.sys.mjs` | `client/endpoint.ts` |
+| **Activity logging & Emergency Stop** | `McpAuditLog.sys.mjs`, `ZoarMcpGateway.sys.mjs` | `logging.ts` (redacted stderr diagnostics) |
+
+Remote/public Streamable HTTP is **intentionally disabled in V1** (zero HTTP sockets, zero cloud dependencies).
+
+## Linux Production Validation
+
+Run the live packaged Linux G5 + simplified-connection suite against the extracted portable package:
 
 ```bash
 xvfb-run -a python3 tests/mcp_production_linux.py /path/to/zoar-browser/zoar-browser /path/to/test-logs
 ```
 
-## Security design
+It verifies non-destructive Antigravity auto-configuration, zero secrets in JSON, untrusted click rejection, unified `Connect → Approve → Connected`, invalid ticket rejection, multi-agent scope isolation, repeated pairing on an already-running external sidecar without restart, Private Browsing gating, Emergency Stop, and zero credential/ticket leakage in diagnostics.
 
-- Startup leaves the listener and pairing closed. Production activation requires a trusted Settings action in a normal browser window. Zoar verifies the active profile namespace, owner, permissions and non-symlink path, and refuses the registered default Firefox profile. Development provisioning stays guarded by the existing test marker and is outside the production namespace.
-- Linux retains the random per-session Unix socket in an owner-only directory and a separate non-secret endpoint descriptor. The gateway requires the current one-time pairing ticket before prompting, then requires an explicit confirmation. It binds the authenticated agent to the paired socket and revokes its credential and grants on disconnect. Closing pairing, disabling the bridge, and Emergency Stop invalidate any outstanding ticket.
-- The parent process applies the existing scoped projection, anti-drift checks, expiration, and release-time authorization. Private Browsing, page content, actions, and passive loading of pending tabs remain excluded. Grants and credentials stay in process memory. The audit log omits ticket and credential values.
-- Another process under the same OS account can access material the user deliberately pasted into its configuration and may access that account's files. The browser cannot treat a self-reported client name as a verified software identity. The local OS account, explicit connection approval, and narrowly scoped grants define the trust boundary.
+## Windows Native Named-Pipe Implementation & Feature Gate
 
-## Windows compatibility gate
+Windows MCP uses a packaged native Go helper (`packaging/windows/mcp-pipe`, built as `runtime/zoar-mcp-pipe.exe`) alongside the bundled Node.js sidecar (`runtime/zoar-mcp-sidecar`):
 
-The pinned Gecko `nsIServerSocket` supports filesystem sockets only on Unix. Its Windows named-pipe service does not expose a named-pipe server API to browser chrome. A Windows production bridge needs a native, packaged named-pipe host with a current-user DACL, remote client rejection, bounded framed I/O, and lifetime ownership by the browser parent. The normal permission gateway can sit behind that transport. Before enabling it, validate native ACL enforcement, cross-user and remote rejection, incomplete pipe startup, disconnect and browser exit cleanup, and the same G5 assertions as Linux. Windows remains fail-closed pending that transport and validation.
+- **Hardened named pipes:** Every accept pipe and per-client handoff session pipe uses `FILE_FLAG_FIRST_PIPE_INSTANCE`, `nMaxInstances = 1`, `PIPE_REJECT_REMOTE_CLIENTS`, and a protected DACL (`D:P(A;;0x<clientAccess>;;;%s)(A;;RC;;;OW)`) granting only the current interactive logon SID data/attribute access (omitting `FILE_CREATE_PIPE_INSTANCE`, `WRITE_DAC`, and `WRITE_OWNER`).
+- **Mutual peer verification:** Server verifies client token user SID, interactive logon SID, non-zero session ID, non-elevated status, and `SecurityIdentification` impersonation level via `ImpersonateNamedPipeClient`. Client verifies server PID, `GetProcessTimes` creation time, token identity, and exact `zoar-mcp-pipe.exe` executable image path (`QueryFullProcessImageName` + `os.SameFile`) before exchanging frames.
+- **Parent lifetime ownership:** `WindowsPipeTransport.sys.mjs` launches `zoar-mcp-pipe.exe serve` via Gecko `Subprocess.call` over private inherited stdin/stdout pipes; browser disable, Emergency Stop, shutdown, or parent crash closes stdin and tears down all pipes immediately.
+- **Profile safety:** `zoar-mcp-pipe.exe check-profile` and `WindowsPathSafety.sys.mjs` reject UNC paths, traversal, reparse points/junctions along leaf or ancestors, non-owner directories, and the default Firefox profile, supporting ordinary Zoar profiles under `%APPDATA%\Zoar Browser\Profiles\*`.
 
-### Native transport review
+### Windows Activation Gate (`zoar.mcp.windows.enabled`)
 
-The `packaging/windows/mcp-pipe` module is a review candidate. Its per-pairing pipe uses a protected DACL for the interactive logon SID and `PIPE_REJECT_REMOTE_CLIENTS`. Individual data and attribute rights omit instance creation, ownership changes, and DACL changes. The owner-rights entry suppresses implicit DACL writes. The native server checks the client token's user SID, logon SID, session ID, and impersonation level after a non-secret hello. The client checks the server's PID, creation time, token, and executable against its own installed helper identity before sending application bytes. Per-operation timeouts and the existing 64 KiB limit bound the data path.
+Windows MCP remains **disabled by default** (`zoar.mcp.windows.enabled = false` in `zoar.js`) until full native Windows G5 security validation passes on Windows CI and Product Owner approves enabling it.
 
-The transport candidate is excluded from installation and Settings activation. The next integration must bind the native helper and browser parent through inherited handles, validate the actual launcher-managed profile with Windows known-folder, reparse-point, and file identity checks, and bind every pipe to a one-time pairing generation. The parent must revoke permission before draining the transport. The Windows client adapter must retain the Node companion's existing five P0 tools and pass one-time tickets through private process channels. The Linux transport continues to use the documented client flow above.
+Windows CI (`scripts/ci-windows.ps1`) executes:
+1. `go test -v ./...` in `packaging/windows/mcp-pipe` (protected DACL assertions, PID/creation-time mismatch rejection, remote/malformed pipe rejection, 64 KiB frame cap, concurrent session multiplexing, and reparse/UNC profile checks).
+2. `npm test` in `mcp-server` on native Windows.
+3. `python tests/mcp_production_windows.py` against the installed Windows package (verifying default-disabled fail-closed behavior first, then enabling the test gate on a disposable ordinary Windows Zoar profile to validate live named-pipe pairing, unified approval, multi-agent isolation, repeated zero-restart pairing, and Emergency Stop).
 
-The threat model includes other Windows accounts, another logon session under the same account, remote pipe access, a mismatched server process, stalled connections, and untrusted frames. A process under the same active Windows logon may compete for a pairing endpoint or access configuration the user explicitly shares. Zoar must still require the current one-time ticket, explicit connection approval, and a separate metadata grant. An administrator or a process that can replace the user's installed executable is outside the local transport boundary. Audit output and native evidence must omit ticket and credential values, profile paths, and agent configuration secrets.
+## Threat Model & Residual Limitations
 
-Windows acceptance requires an unelevated native host with an ordinary disposable Zoar profile, a second Windows account, a separate logon session, and two actual compatible external MCP clients. Run the native module tests with `go test -v` inside `packaging/windows/mcp-pipe`, then run a packaged G5 session covering explicit pairing and grants, ticket replay, profile and Private Browsing isolation, disconnect, revoke and Emergency Stop. Also verify remote/account/session denial, loss of the parent or helper, expiry and restart, with zero listeners and credentials after shutdown. Keep activation closed until that evidence is complete.
+- Local IPC (`0o700`/`0o600` Unix sockets on Linux; protected interactive-logon DACL named pipes on Windows) isolates against remote/LAN, web-origin, and cross-OS-user attackers, but cannot isolate against a malicious process already executing inside the **same interactive OS user logon session**.
+- Self-reported client names (`clientLabel`) are not cryptographically attested software identities; Zoar therefore enforces explicit per-connection approval, short-lived scoped read-only grants (`1–15 min`), Private Browsing exclusion, and instant Emergency Stop.
+- Data already delivered to an external MCP client before revocation cannot be remotely retracted.

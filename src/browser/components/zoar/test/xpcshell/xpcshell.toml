@@ -13,6 +13,8 @@ firefox-appdir = "browser"
 
 ["test_zoar_mcp_audit_stop.js"]
 
+["test_zoar_mcp_client_setup_and_policy.js"]
+
 ["test_zoar_mcp_ipc.js"]
 
 ["test_zoar_mcp_permission_gateway.js"]

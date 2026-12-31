@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live G5 extension for a packaged Linux instance and two external stdio clients."""
+"""Live G5 + M6-02 simplified connection test for packaged Linux Zoar and external stdio MCP clients."""
 
 import argparse
 import contextlib
@@ -24,7 +24,7 @@ const { ZoarMcpGateway: gateway } = ChromeUtils.importESModule(
 
 class Client:
     def __init__(self, config, label, stack, log):
-        env = {**os.environ, **config["env"], "ZOAR_MCP_CLIENT_LABEL": label}
+        env = {**os.environ, **config.get("env", {}), "ZOAR_MCP_CLIENT_LABEL": label}
         self.process = stack.enter_context(subprocess.Popen(
             [config["command"], *config["args"]], env=env, text=True,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
@@ -53,8 +53,8 @@ class Client:
         assert reply["id"] == self.serial
         return reply["result"]
 
-    def tool(self, name):
-        self.send("tools/call", {"name": name, "arguments": {}})
+    def tool(self, name, arguments=None):
+        self.send("tools/call", {"name": name, "arguments": arguments or {}})
 
     def close(self):
         if self.process.poll() is None:
@@ -107,7 +107,19 @@ def run(launcher, output):
     port = port_number()
     with tempfile.TemporaryDirectory(prefix="zoar-g5-") as scratch, contextlib.ExitStack() as stack:
         root = Path(scratch)
-        env = {**os.environ, "GDK_BACKEND": "x11", "MOZ_ENABLE_WAYLAND": "0"}
+        fake_home = root / "home"
+        fake_home.mkdir(mode=0o700)
+        agy_cfg_dir = fake_home / ".gemini" / "config"
+        agy_cfg_dir.mkdir(mode=0o700, parents=True)
+        agy_cfg_file = agy_cfg_dir / "mcp_config.json"
+        # Pre-seed an existing Antigravity MCP server to prove non-destructive merge!
+        agy_cfg_file.write_text(json.dumps({
+            "mcpServers": {
+                "existing-tool": {"command": "echo", "args": ["preserve-me"]}
+            }
+        }, indent=2) + "\n", encoding="utf-8")
+
+        env = {**os.environ, "HOME": str(fake_home), "GDK_BACKEND": "x11", "MOZ_ENABLE_WAYLAND": "0"}
         env.pop("ZOAR_PROFILE_DIR", None)
         for name in ("DATA", "CONFIG", "CACHE", "STATE", "RUNTIME"):
             directory = root / name.lower()
@@ -134,75 +146,115 @@ def run(launcher, output):
         profile_modes = {p.name: oct(p.stat().st_mode & 0o777) for p in (profile, profile.parent, profile.parent.parent) if p.exists()}
         assert info["eligible"] and info["kind"] == "production", (info, profile_modes)
         endpoint = profile / "zoar-mcp/endpoint.json"
+        challenge = profile / "zoar-mcp/pairing-challenge.json"
         assert not info["devPref"] and not info["enabled"] and not endpoint.exists()
         assert not (profile / "zoar-mcp-isolated.json").exists()
+
         browser.script(common + "win.openTrustedLinkIn('about:zoar-settings#ai-agents', 'current');")
         toggle = "#zoar-focus-mcp-enabled"
         wait_for(lambda: control(browser, toggle), "AI & Agents opt-in switch")
+
+        # 1. Antigravity one-click client auto-configuration (non-destructive, secret-free!)
+        agy_btn = "[data-configure-client='antigravity']"
+        wait_for(lambda: control(browser, agy_btn), "Antigravity Configure button")
+        assert click(browser, agy_btn)
+        wait_for(
+            lambda: "zoar" in json.loads(agy_cfg_file.read_text(encoding="utf-8")).get("mcpServers", {}),
+            "Antigravity mcp_config.json updated",
+        )
+        merged_agy = json.loads(agy_cfg_file.read_text(encoding="utf-8"))
+        assert merged_agy["mcpServers"]["existing-tool"] == {"command": "echo", "args": ["preserve-me"]}
+        static_config = merged_agy["mcpServers"]["zoar"]
+        assert "ZOAR_MCP_PAIRING_TICKET" not in static_config.get("env", {}), static_config
+        assert static_config["env"]["ZOAR_MCP_MODE"] == "ipc"
+        print("PASS Antigravity non-destructive auto-configuration (zero secrets/tickets in JSON)", flush=True)
+
+        # 2. Untrusted DOM click must still fail closed.
         browser.script(common + "win.gBrowser.selectedBrowser.contentDocument.querySelector(arguments[0]).click();", toggle)
         assert not state(browser)["enabled"]
         wait_for(lambda: browser.script(common + """
           const input = win.gBrowser.selectedBrowser.contentDocument?.querySelector(arguments[0]);
           return input && !input.checked;
         """, toggle), "Settings restores the unchecked toggle after untrusted input")
-        assert click(browser, toggle)
-        wait_for(lambda: state(browser)["enabled"] and endpoint.exists(), "trusted enable")
-        print("PASS default-off and trusted Settings opt-in on an unprovisioned profile", flush=True)
-        tickets = []
 
-        def pair(label, test_denial=False):
-            assert click(browser, "#zoar-focus-mcp-pair-btn")
-            wait_for(lambda: state(browser)["open"], "pairing window")
-            assert click(browser, "#zoar-focus-mcp-copy-config")
-            config = json.loads(subprocess.check_output(
-                ["xclip", "-selection", "clipboard", "-o"], text=True
-            ))["mcpServers"]["zoar"]
-            tickets.append(config["env"]["ZOAR_MCP_PAIRING_TICKET"])
-            if test_denial:
-                disconnected = Client({**config, "env": {**config["env"],
-                    "ZOAR_MCP_PAIRING_TICKET": "0" * 32}}, "G5 wrong ticket", stack, client_log)
-                disconnected.tool("zoar_status")
-                assert disconnected.read()["isError"] and not state(browser)["pending"]
-                disconnected.close()
-            client = Client(config, label, stack, client_log)
-            client.tool("zoar_status")
-            wait_for(lambda: state(browser)["pending"] == 1, "trusted pairing dialog")
-            assert click(browser, "#zoar-mcp-pairing-connect", chrome=True)
-            assert not client.read().get("isError")
-            assert not state(browser)["open"]
-            return client
+        # 3. Start ONE long-lived external stdio client BEFORE enabling/connecting (proves zero restarts!).
+        agent_a = Client(static_config, "Antigravity Agent A", stack, client_log)
+        agent_a.tool("zoar_status")
+        assert agent_a.read()["isError"] and not state(browser)["enabled"]
 
-        first = pair("G5 Agent A", test_denial=True)
-        first.tool("workspace_list")
-        assert first.read()["isError"]
-        assert click(browser, "[data-allow-context-agent]")
-        assert click(browser, "#zoar-mcp-perm-allow", chrome=True)
-        wait_for(lambda: state(browser)["agents"] == [["G5 Agent A", "metadata_active"]], "workspace grant")
-        first.tool("workspace_list")
-        assert not first.read().get("isError")
-        second = pair("G5 Agent B")
-        second.tool("workspace_list")
-        assert second.read()["isError"]
-        print("PASS external stdio clients, ticket rejection, separate consent and agent scopes", flush=True)
+        # 4. Simplified one-click Connect -> Approve (Connect & Allow) -> Connected!
+        assert click(browser, "#zoar-focus-mcp-pair-btn")
+        wait_for(lambda: state(browser)["enabled"] and state(browser)["open"] and endpoint.exists() and challenge.exists(), "one-click Connect opens bridge + pairing window")
+        challenge_ticket = json.loads(challenge.read_text(encoding="utf-8"))["pairingTicket"]
+
+        # Invalid explicit ticket must be rejected with ZERO dialog.
+        bad_client = Client(
+            {**static_config, "env": {**static_config["env"], "ZOAR_MCP_PAIRING_TICKET": "0" * 32}},
+            "G5 wrong ticket",
+            stack,
+            client_log,
+        )
+        bad_client.tool("zoar_status")
+        assert bad_client.read()["isError"] and state(browser)["pending"] == 0
+        bad_client.close()
+
+        # Already-running Agent A calls workspace_list directly -> triggers unified approval dialog -> Connect & Allow -> succeeds immediately!
+        agent_a.tool("workspace_list")
+        wait_for(lambda: state(browser)["pending"] == 1, "unified trusted approval dialog")
+        assert not challenge.exists(), "Internal challenge must be consumed immediately on pair.request"
+        assert click(browser, "#zoar-mcp-pairing-connect-allow", chrome=True)
+        ws_res = agent_a.read()
+        assert not ws_res.get("isError"), ws_res
+        assert not state(browser)["open"]
+        wait_for(lambda: state(browser)["agents"] == [["Antigravity Agent A", "metadata_active"]], "Agent A metadata_active")
+        print("PASS simplified Connect -> Approve (unified) -> Connected with zero ticket copying", flush=True)
+
+        # 5. Second concurrent client (Agent B) uses Connect only -> denied metadata until granted.
+        assert click(browser, "#zoar-focus-mcp-pair-btn")
+        wait_for(lambda: state(browser)["open"] and challenge.exists(), "second pairing window")
+        agent_b = Client(static_config, "G5 Agent B", stack, client_log)
+        agent_b.tool("zoar_status")
+        wait_for(lambda: state(browser)["pending"] == 1, "second agent dialog")
+        assert click(browser, "#zoar-mcp-pairing-connect", chrome=True)
+        assert not agent_b.read().get("isError")
+        agent_b.tool("workspace_list")
+        assert agent_b.read()["isError"], "Connection-only Agent B must be denied workspace_list"
+        print("PASS multi-agent scope isolation (Agent A metadata_active, Agent B connection_only)", flush=True)
+
         if shutil.which("import"):
             subprocess.run(["import", "-window", "root", str(output / "connected-agents.png")], check=True)
 
+        # 6. Disconnect Agent A from Settings, then RE-PAIR THE SAME RUNNING AGENT A without restarting sidecar!
+        assert click(browser, "[data-disconnect-agent]")
+        wait_for(lambda: state(browser)["agents"] == [["G5 Agent B", "connection_only"]], "disconnect revokes A")
+        agent_a.tool("zoar_status")
+        assert agent_a.read()["isError"], "Revoked Agent A must fail closed with zero silent reconnect"
+
+        assert click(browser, "#zoar-focus-mcp-pair-btn")
+        wait_for(lambda: state(browser)["open"] and challenge.exists(), "re-pair window for already-running sidecar")
+        agent_a.tool("zoar_status")
+        wait_for(lambda: state(browser)["pending"] == 1, "re-pair dialog for already-running Agent A")
+        assert click(browser, "#zoar-mcp-pairing-connect", chrome=True)
+        repaired_status = agent_a.read()
+        assert not repaired_status.get("isError"), repaired_status
+        print("PASS repeated pairing on already-running external sidecar with zero process restart", flush=True)
+
+        # 7. Private Browsing isolation + Emergency Stop + zero ticket leakage in logs.
         browser.script(common + "win.OpenBrowserWindow({private: true});")
         wait_for(lambda: (state(browser) or {}).get("reason") == "private_browsing", "Private Browsing window")
         browser.script(common + "win.close(); return true;")
         wait_for(lambda: (state(browser) or {}).get("kind") == "production", "normal window restored")
-        first.close()
-        wait_for(lambda: state(browser)["agents"] == [["G5 Agent B", "connection_only"]], "disconnect revokes A")
-        second.tool("zoar_status")
-        assert not second.read().get("isError")
+
         assert click(browser, "#zoar-agents-emergency-stop")
-        wait_for(lambda: not state(browser)["enabled"] and not endpoint.exists(), "Emergency Stop")
-        second.tool("zoar_status")
-        assert second.read()["isError"]
+        wait_for(lambda: not state(browser)["enabled"] and not endpoint.exists() and not challenge.exists(), "Emergency Stop")
+        agent_a.tool("zoar_status")
+        assert agent_a.read()["isError"]
+        agent_b.tool("zoar_status")
+        assert agent_b.read()["isError"]
         client_log.flush()
         diagnostics = (output / "production-client.log").read_text()
-        assert not any(ticket in diagnostics for ticket in tickets)
-        print("PASS private-window gating, disconnect revocation, Emergency Stop and ticket redaction", flush=True)
+        assert challenge_ticket not in diagnostics
+        print("PASS private-window gating, Emergency Stop, and zero credential/ticket leakage", flush=True)
 
 
 if __name__ == "__main__":
