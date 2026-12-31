@@ -21,10 +21,10 @@ const EDIT_ACTIONS = {
   "new-folder": ["folder.create"],
   folder: [
     "folder.rename",
-    "folder.setIcon",
     "folder.move",
     "folder.setPosition",
     "folder.reorder",
+    "folder.setIcon",
     "folder.delete",
   ],
   tab: [

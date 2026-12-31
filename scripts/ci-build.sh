@@ -84,6 +84,7 @@ else
             browser/components/zoar/test/browser/browser_zoar_flex_island.js \
             2>&1 | tee "$logs/flex-island-native.log"
         python3 ./mach mochitest --enable-a11y-checks \
+            browser/components/zoar/test/browser/browser_zoar_atlas_interactions.js \
             browser/components/zoar/test/browser/browser_zoar_identity.js \
             browser/components/zoar/test/browser/browser_zoar_tab_atlas.js \
             2>&1 | tee "$logs/browser-polish-native.log"
