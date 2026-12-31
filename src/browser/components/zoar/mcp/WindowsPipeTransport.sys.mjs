@@ -288,11 +288,21 @@ export class WindowsPipeTransport {
         stdout: "pipe",
         stderr: "pipe",
       });
-      const outChunk = await checkProc.stdout.readString();
+      let outText = "";
+      while (true) {
+        const piece = await checkProc.stdout.readString();
+        if (!piece) {
+          break;
+        }
+        outText += piece;
+        if (outText.length > 4096) {
+          break;
+        }
+      }
       const { exitCode } = await checkProc.wait();
       let parsedCheck = null;
       try {
-        parsedCheck = JSON.parse(outChunk.trim());
+        parsedCheck = JSON.parse(outText.trim());
       } catch {
         parsedCheck = null;
       }

@@ -140,26 +140,59 @@ def run(launcher: Path, output: Path):
         root = Path(scratch)
         appdata = root / "AppData" / "Roaming"
         localappdata = root / "AppData" / "Local"
-        userprofile = root / "UserProfile"
-        for d in (appdata, localappdata, userprofile):
+        for d in (appdata, localappdata):
             d.mkdir(parents=True, exist_ok=True)
+        # Pre-seed an Antigravity config in the real Windows user profile to prove
+        # non-destructive auto-configuration (and clean up in stack callback).
+        real_userprofile = Path(os.environ["USERPROFILE"])
+        agy_cfg_dir = real_userprofile / ".gemini" / "config"
+        agy_cfg_dir.mkdir(parents=True, exist_ok=True)
+        agy_cfg_file = agy_cfg_dir / "mcp_config.json"
+        had_prev_agy = agy_cfg_file.exists()
+        prev_agy_bytes = agy_cfg_file.read_bytes() if had_prev_agy else None
+        def restore_agy():
+            if had_prev_agy:
+                agy_cfg_file.write_bytes(prev_agy_bytes)
+            else:
+                agy_cfg_file.unlink(missing_ok=True)
+        stack.callback(restore_agy)
+        agy_cfg_file.write_text(json.dumps({
+            "mcpServers": {
+                "existing-win-tool": {"command": "echo", "args": ["preserve-me"]}
+            }
+        }, indent=2) + "\n", encoding="utf-8")
+
         profile = appdata / "Zoar Browser" / "Profiles" / "default"
         profile.mkdir(parents=True, exist_ok=True)
         # Step 1: Verify Windows MCP is disabled by default before harness opt-in.
         (profile / "user.js").write_text(f'user_pref("marionette.port", {port});\n', encoding="utf-8")
 
+        runtime_dir = launcher.parent / "runtime"
+        browser_exe = runtime_dir / "firefox.exe"
         env = {
             **os.environ,
             "APPDATA": str(appdata),
             "LOCALAPPDATA": str(localappdata),
-            "USERPROFILE": str(userprofile),
+            "MOZ_APP_REMOTINGNAME": "zoar-browser",
+            "MOZ_APP_LAUNCHER": str(launcher),
             "MOZ_HEADLESS": "1",
         }
         browser_log = stack.enter_context((output / "windows-g5-browser.log").open("w", encoding="utf-8"))
         client_log = stack.enter_context((output / "windows-g5-client.log").open("w", encoding="utf-8"))
 
+        # Launch the installed runtime directly with the exact ordinary Zoar profile
+        # path used by zoar-browser.exe plus Marionette harness flags.
         process = stack.enter_context(subprocess.Popen(
-            [str(launcher), "--new-instance", "--marionette", "--remote-allow-system-access"],
+            [
+                str(browser_exe),
+                "-profile",
+                str(profile),
+                "-purgecaches",
+                "--new-instance",
+                "--marionette",
+                "--remote-allow-system-access",
+            ],
+            cwd=str(runtime_dir),
             env=env,
             stdout=browser_log,
             stderr=subprocess.STDOUT,
@@ -197,9 +230,20 @@ def run(launcher: Path, output: Path):
         assert ep_data["pipeName"].startswith(r"\\.\pipe\zoar-mcp-"), ep_data
         print("PASS Windows named-pipe listener started on ordinary Zoar profile", flush=True)
 
-        # Step 3: Static secret-free client config (no pairing ticket in JSON!).
-        static_cfg = browser.script(GATEWAY + "return JSON.parse(gateway.getStaticAgentConfiguration(win));")["mcpServers"]["zoar"]
+        # Step 3: Antigravity non-destructive auto-configuration on Windows (static, secret-free JSON!)
+        agy_btn = "[data-configure-client='antigravity']"
+        wait_for(lambda: control(browser, agy_btn), "Antigravity Configure button")
+        assert click(browser, agy_btn)
+        wait_for(
+            lambda: "zoar" in json.loads(agy_cfg_file.read_text(encoding="utf-8")).get("mcpServers", {}),
+            "Windows Antigravity mcp_config.json updated",
+        )
+        merged_agy = json.loads(agy_cfg_file.read_text(encoding="utf-8"))
+        assert merged_agy["mcpServers"]["existing-win-tool"] == {"command": "echo", "args": ["preserve-me"]}
+        static_cfg = merged_agy["mcpServers"]["zoar"]
         assert "ZOAR_MCP_PAIRING_TICKET" not in static_cfg.get("env", {}), static_cfg
+        assert static_cfg["env"]["ZOAR_MCP_MODE"] == "ipc"
+        print("PASS Windows Antigravity non-destructive auto-configuration (zero secrets/tickets)", flush=True)
 
         # Start ONE long-lived external stdio client BEFORE opening any pairing window.
         client_a = WindowsStdioMcpClient(static_cfg, "Win G5 Antigravity", stack, client_log)

@@ -86,6 +86,139 @@ public static class ZoarWindowsInspector {
     [DllImport("ole32.dll")]
     private static extern int PropVariantClear(ref PROPVARIANT pvar);
 
+    // Unelevated Medium-Integrity token runner for native Windows MCP security tests
+    // (preserves exact production TokenElevation == 0 & interactive SessionId != 0 gates).
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(IntPtr tokenHandle, uint tokenInfoClass, out uint info, uint len, out uint retLen);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool CreateRestrictedToken(IntPtr existingToken, uint flags, uint disableSidCount, IntPtr sidsToDisable, uint deletePrivCount, IntPtr privsToDelete, uint restrictSidCount, IntPtr sidsToRestrict, out IntPtr newToken);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool ConvertStringSidToSidW(string stringSid, out IntPtr sid);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool SetTokenInformation(IntPtr tokenHandle, uint tokenInfoClass, IntPtr tokenInfo, uint tokenInfoLength);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr LocalFree(IntPtr hMem);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint WaitForSingleObject(IntPtr handle, uint ms);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetExitCodeProcess(IntPtr handle, out uint exitCode);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateFileW(string fileName, uint access, uint share, ref SECURITY_ATTRIBUTES sa, uint disp, uint flags, IntPtr template);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SID_AND_ATTRIBUTES {
+        public IntPtr Sid;
+        public uint Attributes;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TOKEN_MANDATORY_LABEL {
+        public SID_AND_ATTRIBUTES Label;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SECURITY_ATTRIBUTES {
+        public int nLength;
+        public IntPtr lpSecurityDescriptor;
+        public bool bInheritHandle;
+    }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct STARTUPINFO {
+        public int cb;
+        public string lpReserved;
+        public string lpDesktop;
+        public string lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2;
+        public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROCESS_INFORMATION {
+        public IntPtr hProcess, hThread;
+        public int dwProcessId, dwThreadId;
+    }
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool CreateProcessWithTokenW(
+        IntPtr hToken, uint dwLogonFlags, string lpApplicationName, string lpCommandLine,
+        uint dwCreationFlags, IntPtr lpEnvironment, string lpCurrentDirectory,
+        ref STARTUPINFO lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
+
+    public static string DescribeCurrentToken() {
+        IntPtr tok;
+        if (!OpenProcessToken(GetCurrentProcess(), 0x0008 /* TOKEN_QUERY */, out tok)) {
+            throw new InvalidOperationException("OpenProcessToken failed: " + Marshal.GetLastWin32Error());
+        }
+        try {
+            uint session = 0, elev = 0, ret = 0;
+            GetTokenInformation(tok, 12 /* TokenSessionId */, out session, 4, out ret);
+            GetTokenInformation(tok, 20 /* TokenElevation */, out elev, 4, out ret);
+            return "SessionId=" + session + " TokenElevation=" + elev;
+        } finally {
+            CloseHandle(tok);
+        }
+    }
+
+    public static int RunUnelevated(string commandLine, string workingDir, string logFilePath) {
+        IntPtr curTok = IntPtr.Zero, luaTok = IntPtr.Zero, medSid = IntPtr.Zero, logHandle = IntPtr.Zero;
+        IntPtr labelPtr = IntPtr.Zero;
+        var pi = new PROCESS_INFORMATION();
+        try {
+            const uint TOKEN_ACCESS = 0x0002 | 0x0008 | 0x0001 | 0x0080 | 0x0040; // DUPLICATE|QUERY|ASSIGN_PRIMARY|ADJUST_DEFAULT|ADJUST_GROUPS
+            if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ACCESS, out curTok)) {
+                throw new InvalidOperationException("OpenProcessToken failed: " + Marshal.GetLastWin32Error());
+            }
+            const uint LUA_TOKEN = 0x4;
+            if (!CreateRestrictedToken(curTok, LUA_TOKEN, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out luaTok)) {
+                throw new InvalidOperationException("CreateRestrictedToken(LUA_TOKEN) failed: " + Marshal.GetLastWin32Error());
+            }
+            if (!ConvertStringSidToSidW("S-1-16-8192", out medSid)) {
+                throw new InvalidOperationException("ConvertStringSidToSidW(Medium) failed: " + Marshal.GetLastWin32Error());
+            }
+            var tml = new TOKEN_MANDATORY_LABEL {
+                Label = new SID_AND_ATTRIBUTES { Sid = medSid, Attributes = 0x00000020 /* SE_GROUP_INTEGRITY */ }
+            };
+            int sz = Marshal.SizeOf(typeof(TOKEN_MANDATORY_LABEL));
+            labelPtr = Marshal.AllocHGlobal(sz);
+            Marshal.StructureToPtr(tml, labelPtr, false);
+            if (!SetTokenInformation(luaTok, 25 /* TokenIntegrityLevel */, labelPtr, (uint)sz)) {
+                throw new InvalidOperationException("SetTokenInformation(Medium) failed: " + Marshal.GetLastWin32Error());
+            }
+
+            var sa = new SECURITY_ATTRIBUTES { nLength = Marshal.SizeOf(typeof(SECURITY_ATTRIBUTES)), bInheritHandle = true };
+            logHandle = CreateFileW(logFilePath, 0x40000000 /* GENERIC_WRITE */, 3 /* READ|WRITE */, ref sa, 2 /* CREATE_ALWAYS */, 0x80, IntPtr.Zero);
+            if (logHandle == new IntPtr(-1)) {
+                logHandle = IntPtr.Zero;
+                throw new InvalidOperationException("CreateFileW failed for " + logFilePath + ": " + Marshal.GetLastWin32Error());
+            }
+            var si = new STARTUPINFO {
+                cb = Marshal.SizeOf(typeof(STARTUPINFO)),
+                dwFlags = 0x00000100 /* STARTF_USESTDHANDLES */,
+                hStdOutput = logHandle,
+                hStdError = logHandle
+            };
+            if (!CreateProcessWithTokenW(luaTok, 0, null, commandLine, 0x08000000 /* CREATE_NO_WINDOW */, IntPtr.Zero, workingDir, ref si, out pi)) {
+                throw new InvalidOperationException("CreateProcessWithTokenW failed: " + Marshal.GetLastWin32Error());
+            }
+            WaitForSingleObject(pi.hProcess, 600000);
+            uint exitCode = 1;
+            GetExitCodeProcess(pi.hProcess, out exitCode);
+            return (int)exitCode;
+        } finally {
+            if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
+            if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
+            if (logHandle != IntPtr.Zero) CloseHandle(logHandle);
+            if (labelPtr != IntPtr.Zero) Marshal.FreeHGlobal(labelPtr);
+            if (medSid != IntPtr.Zero) LocalFree(medSid);
+            if (luaTok != IntPtr.Zero) CloseHandle(luaTok);
+            if (curTok != IntPtr.Zero) CloseHandle(curTok);
+        }
+    }
+
     public static string GetShortcutAppUserModelId(string shortcutPath) {
         var link = new ShellLink();
         try {
@@ -278,14 +411,22 @@ function Test-InstalledPackage {
     } while ([DateTime]::UtcNow -lt $deadline)
     if ($running) { throw 'The isolated browser process group did not exit' }
 
-    # Run native Windows MCP named-pipe Go unit/ACL tests, sidecar tests, and packaged Windows G5 harness.
-    Push-Location (Join-Path $env:GITHUB_WORKSPACE 'packaging\windows\mcp-pipe')
-    try {
-        & $env:ZOAR_GO test -v ./... 2>&1 | Tee-Object -FilePath (Join-Path $logs 'windows-mcp-pipe-go-tests.log')
-        if ($LASTEXITCODE -ne 0) { throw "Windows MCP named-pipe Go tests failed ($LASTEXITCODE)" }
-    } finally {
-        Pop-Location
+    # 1. Verify elevated CI runner token is strictly rejected by native Windows MCP (fail-closed elevation gate).
+    Write-Output ("CI runner token context: " + [ZoarWindowsInspector]::DescribeCurrentToken())
+    $elevCheck = & $pipeHelper check-profile --path $profile 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        throw "Elevated CI runner token was unexpectedly accepted by zoar-mcp-pipe.exe: $elevCheck"
     }
+    Write-Output "PASS elevated Administrator runner token rejected fail-closed ($elevCheck)"
+
+    # 2. Execute native Windows named-pipe Go tests, sidecar tests, and packaged Windows G5 harness
+    #    inside an authentic unelevated Medium-Integrity (LUA_TOKEN, TokenElevation=0) child process.
+    $goTestDir = Join-Path $env:GITHUB_WORKSPACE 'packaging\windows\mcp-pipe'
+    $goLog = Join-Path $logs 'windows-mcp-pipe-go-tests.log'
+    $goCode = [ZoarWindowsInspector]::RunUnelevated("`"$env:ZOAR_GO`" test -v ./...", $goTestDir, $goLog)
+    Get-Content -LiteralPath $goLog | Write-Output
+    if ($goCode -ne 0) { throw "Unelevated Windows MCP named-pipe Go tests failed ($goCode)" }
+
     Push-Location (Join-Path $env:GITHUB_WORKSPACE 'mcp-server')
     try {
         npm ci --ignore-scripts --no-audit --no-fund
@@ -294,10 +435,14 @@ function Test-InstalledPackage {
     } finally {
         Pop-Location
     }
-    python (Join-Path $env:GITHUB_WORKSPACE 'tests\mcp_production_windows.py') $launcher $logs 2>&1 |
-        Tee-Object -FilePath (Join-Path $logs 'windows-mcp-g5.log')
-    if ($LASTEXITCODE -ne 0) { throw "Windows MCP G5 native validation failed ($LASTEXITCODE)" }
-    Write-Output 'PASS native Windows MCP named-pipe unit tests, sidecar tests, and packaged G5 harness'
+
+    $pyExe = (Get-Command python.exe).Source
+    $g5Script = Join-Path $env:GITHUB_WORKSPACE 'tests\mcp_production_windows.py'
+    $g5Log = Join-Path $logs 'windows-mcp-g5.log'
+    $g5Code = [ZoarWindowsInspector]::RunUnelevated("`"$pyExe`" `"$g5Script`" `"$launcher`" `"$logs`"", $env:GITHUB_WORKSPACE, $g5Log)
+    Get-Content -LiteralPath $g5Log | Write-Output
+    if ($g5Code -ne 0) { throw "Unelevated Windows MCP G5 native validation failed ($g5Code)" }
+    Write-Output 'PASS native Windows MCP elevation gate, named-pipe Go tests, sidecar tests, and packaged G5 harness'
 
     # Simulate an upgrade from an older installation whose desktop shortcut lacked
     # IconLocation and AppUserModelID, verifying silent upgrade repairs it while preserving profile data.
