@@ -564,7 +564,7 @@ try {
     if ($Launcher) {
         $g5Script = Join-Path $repoRoot 'tests\mcp_production_windows.py'
         $g5Log = Join-Path $LogsDir 'windows-mcp-g5.log'
-        $g5Code = [ZoarMcpWinHarness]::RunUnelevated("`"$pyExe`" `"$g5Script`" `"$Launcher`" `"$LogsDir`"", $repoRoot, $g5Log)
+        $g5Code = [ZoarMcpWinHarness]::RunUnelevated("`"$pyExe`" `"$g5Script`" `"$Launcher`" `"$LogsDir`" --unhurried", $repoRoot, $g5Log)
         Get-Content -LiteralPath $g5Log | Write-Output
         if ($g5Code -ne 0) { throw "Unelevated packaged Windows MCP G5 validation failed ($g5Code)" }
         Write-Output "PASS packaged Windows G5 browser & external MCP client suite"

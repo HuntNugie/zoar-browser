@@ -2,6 +2,7 @@
 """Native Windows G5 security & simplified-connection validation for packaged Zoar Browser."""
 
 import argparse
+import base64
 import contextlib
 import json
 import os
@@ -138,6 +139,11 @@ def state(browser):
     """)
 
 
+def screenshot(browser, output: Path, name: str):
+    photo = browser.call("WebDriver:TakeScreenshot", {"full": False})["value"]
+    (output / name).write_bytes(base64.b64decode(photo))
+
+
 def run(launcher: Path, output: Path, *, unhurried=False):
     port = port_number()
     with tempfile.TemporaryDirectory(prefix="zoar-win-g5-") as scratch, contextlib.ExitStack() as stack:
@@ -264,14 +270,38 @@ def run(launcher: Path, output: Path, *, unhurried=False):
         unsolicited = client_a.read()
         assert unsolicited["isError"] and state(browser)["pending"] == 0
 
+        # Emulate a compatible older entry while leaving the sidecar running.
+        legacy_config = json.loads(agy_cfg_file.read_text(encoding="utf-8"))
+        legacy_environment = legacy_config["mcpServers"]["zoar"]["env"]
+        legacy_environment.pop("ZOAR_MCP_ENDPOINT")
+        legacy_environment["ZOAR_MCP_PAIRING_TICKET"] = "0" * 32
+        legacy_environment["ZOAR_QA_PRESERVE"] = "unchanged"
+        agy_cfg_file.write_text(json.dumps(legacy_config), encoding="utf-8")
+
         # Invalid explicit ticket must be rejected with ZERO dialog even when window is open.
         assert click(browser, "#zoar-focus-mcp-pair-btn")
         wait_for(lambda: state(browser)["open"], "pairing window open")
+
+        def repaired_config():
+            data = json.loads(agy_cfg_file.read_text(encoding="utf-8"))
+            return data if data["mcpServers"]["zoar"]["env"].get("ZOAR_MCP_ENDPOINT") else None
+
+        repaired = wait_for(repaired_config, "Connect repaired the compatible legacy MCP entry")
+        assert repaired["mcpServers"]["existing-win-tool"] == merged_agy["mcpServers"]["existing-win-tool"]
+        repaired_environment = repaired["mcpServers"]["zoar"]["env"]
+        assert repaired_environment["ZOAR_MCP_ENDPOINT"] == static_cfg["env"]["ZOAR_MCP_ENDPOINT"]
+        assert repaired_environment["ZOAR_QA_PRESERVE"] == "unchanged"
+        assert "ZOAR_MCP_PAIRING_TICKET" not in repaired_environment
+        print("PASS Windows Connect repaired the legacy descriptor and removed its stale ticket, preserving other settings", flush=True)
         if unhurried:
             challenge = profile / "zoar-mcp" / "pairing-challenge.json"
             previous_id = json.loads(challenge.read_text(encoding="utf-8"))["challengeId"]
+            waiting_at = time.monotonic()
             time.sleep(65)
             assert state(browser)["open"] and state(browser)["pending"] == 0
+            assert not state(browser)["agents"]
+            print(f"PASS Windows kept waiting for the desktop client for {time.monotonic() - waiting_at:.1f}s", flush=True)
+            screenshot(browser, output, "windows-mcp-waiting.png")
             assert json.loads(challenge.read_text(encoding="utf-8"))["challengeId"] != previous_id
         bad_client = WindowsStdioMcpClient(
             {**static_cfg, "env": {**static_cfg["env"], "ZOAR_MCP_PAIRING_TICKET": "0" * 32}},
@@ -289,8 +319,11 @@ def run(launcher: Path, output: Path, *, unhurried=False):
         if unhurried:
             waiting = json.loads(client_a.read()["content"][0]["text"])
             assert waiting["error"]["code"] == "APPROVAL_REQUIRED"
+            approval_at = time.monotonic()
             time.sleep(65)
             assert state(browser)["pending"] == 1 and not state(browser)["agents"]
+            print(f"PASS Windows kept approval pending for {time.monotonic() - approval_at:.1f}s with no access", flush=True)
+            screenshot(browser, output, "windows-mcp-approval.png")
         assert click(browser, "#zoar-mcp-pairing-research-toggle", chrome=True)
         assert click(browser, "#zoar-mcp-pairing-connect-allow", chrome=True)
         if unhurried:
