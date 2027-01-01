@@ -60,7 +60,14 @@ async function openAtlas(win) {
   await TestUtils.waitForCondition(() => panel(win), "The Atlas opens");
   const atlas = panel(win);
   await win.document.l10n.translateFragment(atlas);
-  await Promise.all(atlas.getAnimations().map(animation => animation.finished));
+  await TestUtils.waitForCondition(
+    () =>
+      panel(win) === atlas &&
+      atlas.getAnimations().every(
+        animation => !animation.pending && animation.playState !== "running"
+      ),
+    "The Atlas stays open and its opening animations settle"
+  );
   return atlas;
 }
 
@@ -1065,6 +1072,12 @@ add_task(async function test_atlas_reveals_selected_tab_across_moves() {
       set: [["ui.prefersReducedMotion", reducedMotion]],
     });
     try {
+      await TestUtils.waitForCondition(
+        () =>
+          win.matchMedia("(prefers-reduced-motion: reduce)").matches ===
+          Boolean(reducedMotion),
+        "The requested motion preference is active"
+      );
       const atlas = await openAtlas(win);
       const highlighted = atlas.querySelector(`[data-atlas-tab="${tabId}"][aria-current="true"]`);
       Assert.ok(highlighted, "Selected card is accessible and highlighted");
