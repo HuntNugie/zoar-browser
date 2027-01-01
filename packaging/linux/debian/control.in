@@ -1,5 +1,5 @@
 Package: zoar-browser
-Version: @VERSION@-1
+Version: @VERSION@-@DEBIAN_REVISION@
 Section: web
 Priority: optional
 Architecture: amd64

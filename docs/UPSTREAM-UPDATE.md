@@ -15,9 +15,18 @@
 
 ## Updating to a New Firefox ESR Release
 
-1. Identify the new upstream Mozilla ESR release tag and exact commit SHA (and verify artifact availability for that revision).
-2. Update `engine/manifest.json` (`version`, `upstreamTag`, `upstreamCommit`, `artifactRevision`) on a dedicated upgrade branch.
-3. Reconstruct against the new upstream tag in a fresh `--work-dir`:
-   - If all 6 patches apply cleanly via `git apply --check`, build and run the full regression gate (xpcshell, browser-chrome + a11y, G3, G4, scoped Live G5, first-paint, lazy-loading 1/50/200/260).
-   - If a patch conflicts, apply with `git apply --3way` inside `<work-dir>/engine`, resolve cleanly, regenerate the affected patch with `scripts/extract-patches.py`, and re-test from a clean `--reapply`.
-4. Never vendor unchanged Firefox source files into the product repository during updates.
+1. Compare Mozilla's current ESR version and security advisories with the product pin. Record applicable advisories, release date, official tag, and the resolved commit. For an annotated tag, verify the peeled commit. Confirm Mozilla build and test artifacts for that revision and each proposed platform. [Mozilla release details](https://product-details.mozilla.org/1.0/firefox_versions.json) · [Firefox ESR advisories](https://www.mozilla.org/en-US/security/known-vulnerabilities/firefox-esr/)
+2. Update `version`, `upstreamTag`, `upstreamCommit`, and `artifactRevision` together in `engine/manifest.json` on a dedicated branch. Review the upstream changes affected by Zoar patches, including packaging, SessionStore, update-service startup, and browser chrome. Keep the engine tree outside the product repository.
+3. Run the following from a clean product checkout with a fresh sibling work directory. Bootstrap checks every patch digest and checks each patch against the tree produced by the preceding patches. If a patch conflicts, resolve it in the disposable engine checkout, regenerate its digest and patch with `scripts/extract-patches.py`, and repeat the fresh reconstruction.
+
+   ```bash
+   work=../zoar-esr-review
+   python3 scripts/bootstrap.py --work-dir "$work"
+   export MOZ_ARTIFACT_REVISION
+   MOZ_ARTIFACT_REVISION=$(python3 -c 'import json; print(json.load(open("engine/manifest.json"))["engine"]["artifactRevision"])')
+   ./scripts/build.sh --work-dir "$work"
+   ```
+
+4. Check the build log and record the Mozilla task IDs, artifact names, digests, and compiled Gecko BuildID. Require an exact artifact revision. Record the product SHA and tree, reconstruction provenance, toolchain, package BuildID, sizes, and SHA-256 digests. A time-stamped package can have a new digest even when the engine binary and product inputs match.
+5. Run xpcshell, the full browser-chrome accessibility suite, G3 persistence, G4 native compatibility, scoped live G5, first paint, and lazy-loading cases at 1, 50, 200, and 260 tabs. On Linux use the window-managed CI fixture for browser tests and verify the installed package on Wayland. For each supported target run native install, prior-build upgrade, normal restart, crash recovery, and uninstall on disposable profiles. Verify that update policy, profile isolation, and MCP defaults match the intended channel.
+6. Review the resulting distribution against the [release and update procedure](RELEASE-UPDATES.md). Recheck Mozilla advisories immediately before promotion.

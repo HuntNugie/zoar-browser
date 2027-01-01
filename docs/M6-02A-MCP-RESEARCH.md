@@ -15,7 +15,7 @@ All tools operate strictly through the transport-independent local MCP core (`Tr
 ## 2. Controlled Internal QA Windows MCP Activation
 
 - **Public / raw build default:** `src/browser/components/zoar/zoar.js` keeps `pref("zoar.mcp.windows.enabled", false);`. Public builds remain fail-closed (`windows_mcp_disabled_pending_validation`) until full native Windows UAT sign-off.
-- **Controlled internal QA Windows builds:** `scripts/package_native.py` (`classification: "qa"`) appends `defaultPref("zoar.mcp.windows.enabled", true);` to the packaged QA `runtime/zoar.cfg` so internal QA testers can test Windows MCP without editing `about:config`.
+- **Controlled internal QA Windows builds:** The Windows QA workflow passes `--windows-mcp-qa` to `scripts/package_native.py`, which bundles the companion and sets the Windows MCP preference default to `true`. The resulting manifest has `classification: "qa"`. The separate release candidate packaging path locks that preference to `false` and omits the companion from its payload.
 - **Default-off at startup:** Even in QA Windows builds, the MCP bridge remains **disabled by default at startup** (`enabled = false`, zero named-pipe listener, zero `endpoint.json`) until the user explicitly clicks **Enable** or **Connect** in `about:zoar-settings#ai-agents`.
 
 ---

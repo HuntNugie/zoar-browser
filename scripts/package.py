@@ -211,7 +211,10 @@ def package_metadata(engine: dict, profile_isolation_dir: str) -> dict:
     }
 
 
-def build_packages(work_dir: pathlib.Path, out_dir: pathlib.Path, mozbuild_state: pathlib.Path, skip_mach_package: bool):
+def build_packages(
+    work_dir: pathlib.Path, out_dir: pathlib.Path, mozbuild_state: pathlib.Path,
+    skip_mach_package: bool, debian_revision: int = 1,
+):
     manifest = json.loads((PRODUCT_ROOT / "engine" / "manifest.json").read_text(encoding="utf-8"))
     version = manifest["engine"]["version"]
     engine_dir = work_dir / "engine"
@@ -360,7 +363,9 @@ def build_packages(work_dir: pathlib.Path, out_dir: pathlib.Path, mozbuild_state
         debian_dir.mkdir(parents=True)
         control_tpl = (pkg_linux / "debian" / "control.in").read_text(encoding="utf-8")
         (debian_dir / "control").write_text(
-            control_tpl.replace("@VERSION@", version).replace("@INSTALLED_SIZE_KB@", str(installed_kb)),
+            control_tpl.replace("@VERSION@", version)
+            .replace("@DEBIAN_REVISION@", str(debian_revision))
+            .replace("@INSTALLED_SIZE_KB@", str(installed_kb)),
             encoding="utf-8",
         )
         os.chmod(debian_dir / "control", 0o644)
@@ -369,7 +374,7 @@ def build_packages(work_dir: pathlib.Path, out_dir: pathlib.Path, mozbuild_state
             shutil.copy2(pkg_linux / "debian" / maint_script, dst)
             os.chmod(dst, 0o755)
 
-        deb_name = f"zoar-browser_{version}-1_amd64.deb"
+        deb_name = f"zoar-browser_{version}-{debian_revision}_amd64.deb"
         deb_path = out_dir / deb_name
         print(f"[package] Building native Debian package: {deb_path}...")
         run(["dpkg-deb", "--root-owner-group", "--build", str(deb_root), str(deb_path)])
@@ -452,6 +457,7 @@ def build_packages(work_dir: pathlib.Path, out_dir: pathlib.Path, mozbuild_state
         "architecture": "linux-x86_64",
         "upstreamCommit": manifest["engine"]["upstreamCommit"],
         "productCommit": product_commit,
+        "buildId": metadata["buildId"],
         "desktopFileValidated": True,
         "primaryLogo": "branding/unofficial/content/zoar-hidden-path-color.svg",
         "artifacts": [
@@ -490,6 +496,7 @@ def main():
     parser = argparse.ArgumentParser(description="Build reproducible Linux x86-64 Zoar Browser packages")
     parser.add_argument("--work-dir", required=True, help="Reconstructed & built Zoar work directory")
     parser.add_argument("--out-dir", required=True, help="Output directory for distributable artifacts (outside repo)")
+    parser.add_argument("--debian-revision", type=int, default=1, help="Package revision for APT upgrade ordering")
     parser.add_argument(
         "--mozbuild-state",
         default=os.environ.get("MOZBUILD_STATE_PATH", str(pathlib.Path.home() / ".mozbuild")),
@@ -501,6 +508,8 @@ def main():
         help="Reuse existing ./mach package tarball in objdir/dist/",
     )
     args = parser.parse_args()
+    if args.debian_revision < 1:
+        parser.error("--debian-revision must be a positive integer")
 
     out_dir = pathlib.Path(args.out_dir).resolve()
     try:
@@ -514,6 +523,7 @@ def main():
         out_dir=out_dir,
         mozbuild_state=pathlib.Path(args.mozbuild_state).resolve(),
         skip_mach_package=args.skip_mach_package,
+        debian_revision=args.debian_revision,
     )
 
 

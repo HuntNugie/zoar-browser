@@ -59,7 +59,7 @@ if [[ "$RUNNER_OS" == Linux ]]; then
     printf 'XDG_DOCUMENTS_DIR="%s"\nXDG_DESKTOP_DIR="%s"\n' "$temp/Documents" "$temp/Desktop" > "$XDG_CONFIG_HOME/user-dirs.dirs"
     xvfb-run -a -s '-screen 0 2048x1120x24' python3 ./mach xpcshell-test \
         browser/components/zoar/test/xpcshell/ 2>&1 | tee "$logs/xpcshell.log"
-    xvfb-run -a -s '-screen 0 2048x1120x24' python3 ./mach mochitest --enable-a11y-checks \
+    bash "$product/scripts/run-linux-browser-tests.sh" python3 ./mach mochitest --enable-a11y-checks \
         browser/components/zoar/test/browser/ 2>&1 | tee "$logs/browser-chrome-a11y.log"
     (
         cd "$product"
@@ -109,9 +109,9 @@ if [[ "$RUNNER_OS" == Linux ]]; then
         "$install_tree/zoar-browser/zoar-browser" "$logs" 2>&1 | tee "$logs/mcp-production-g5.log"
     xvfb-run -a -s '-screen 0 1600x1000x24' python3 -u tests/navigation_session_qa.py \
         "$install_tree/zoar-browser/lib/firefox" "$logs" 2>&1 | tee "$logs/linux-navigation-session.log"
+elif [[ "$RUNNER_OS" == Windows ]]; then
+    python3 -u scripts/package_native.py --work-dir "$work" --out-dir "$out" --windows-mcp-qa 2>&1 | tee "$logs/package.log"
 else
     python3 -u scripts/package_native.py --work-dir "$work" --out-dir "$out" 2>&1 | tee "$logs/package.log"
-    if [[ "$RUNNER_OS" == macOS ]]; then
-        (cd "$out" && shasum -a 256 -c -- *.sha256) 2>&1 | tee "$logs/package-verification.log"
-    fi
+    (cd "$out" && shasum -a 256 -c -- *.sha256) 2>&1 | tee "$logs/package-verification.log"
 fi

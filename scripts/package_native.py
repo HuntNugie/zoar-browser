@@ -344,7 +344,33 @@ def build_windows_mcp_companion(stage: pathlib.Path, runtime: pathlib.Path, sour
         shutil.copy2(workspace / name, dest / name)
 
 
-def package_windows(objdir: pathlib.Path, stage: pathlib.Path, out_dir: pathlib.Path, engine: dict):
+def configure_windows_mcp(
+    stage: pathlib.Path, runtime: pathlib.Path, source: pathlib.Path, qa_enabled: bool
+) -> None:
+    if qa_enabled:
+        build_windows_mcp_companion(stage, runtime, source)
+        settings = ('\n// Internal Windows MCP QA. Connection still requires opt-in.\n'
+                    'defaultPref("zoar.mcp.windows.enabled", true);\n')
+    else:
+        # A prior QA profile can retain a user preference for this gate.
+        settings = '\nlockPref("zoar.mcp.windows.enabled", false);\n'
+    with (runtime / "zoar.cfg").open("a", encoding="utf-8") as config:
+        config.write(settings)
+
+
+def copy_windows_go_notices(doc_dir: pathlib.Path, source: pathlib.Path, mcp_qa: bool) -> None:
+    go = os.environ.get("ZOAR_GO", "go")
+    goroot = pathlib.Path(run([go, "env", "GOROOT"], capture=True))
+    shutil.copyfile(goroot / "LICENSE", doc_dir / "LICENSE-Go")
+    if mcp_qa:
+        module = pathlib.Path(run([go, "list", "-m", "-f", "{{.Dir}}", "golang.org/x/sys"],
+                                  cwd=source / "mcp-pipe", capture=True))
+        shutil.copyfile(module / "LICENSE", doc_dir / "LICENSE-Go-x-sys")
+
+
+def package_windows(
+    objdir: pathlib.Path, stage: pathlib.Path, out_dir: pathlib.Path, engine: dict, *, mcp_qa: bool
+):
     source = PRODUCT_ROOT / "packaging/windows"
     config = json.loads((source / "installer-config.json").read_text(encoding="utf-8"))
     dist = objdir / "dist"
@@ -373,21 +399,12 @@ def package_windows(objdir: pathlib.Path, stage: pathlib.Path, out_dir: pathlib.
     payload = stage / "payload"
     payload.mkdir()
     runtime = runtime.rename(payload / "runtime")
-    build_windows_mcp_companion(stage, runtime, source)
     metadata = package_metadata(engine, config["isolatedProfileDir"])
+    metadata["windowsMcpQaAvailable"] = mcp_qa
     inject_runtime_overlays(runtime, metadata)
-    # M6-02A: Controlled internal QA Windows MCP availability without editing
-    # about:config. The bridge remains disabled by default at startup until
-    # explicit user connection approval. Public builds keep zoar.mcp.windows.enabled
-    # false in zoar.js until outstanding native Windows security UAT is complete.
-    qa_cfg = runtime / "zoar.cfg"
-    qa_cfg.write_text(
-        qa_cfg.read_text(encoding="utf-8")
-        + '\n// Controlled internal QA Windows MCP activation (M6-02A).\n'
-        + 'defaultPref("zoar.mcp.windows.enabled", true);\n',
-        encoding="utf-8",
-    )
+    configure_windows_mcp(stage, runtime, source, mcp_qa)
     copy_docs(payload / "licenses")
+    copy_windows_go_notices(payload / "licenses", source, mcp_qa)
 
     launcher_dir = stage / "launcher"
     launcher_dir.mkdir()
@@ -452,7 +469,8 @@ def package_windows(objdir: pathlib.Path, stage: pathlib.Path, out_dir: pathlib.
          f"/DStageDir={payload}", f"/DOutputDir={stage}", f"/DAppIcon={icon}",
          f"/DWizardPoster={poster}", f"/DWizardLogo={BRANDING / 'default64.png'}",
          str(source / "zoar-setup.iss")])
-    artifact = out_dir / f"zoar-browser-{engine['version']}-windows-x86_64-setup.exe"
+    channel = "" if mcp_qa else "-rc"
+    artifact = out_dir / f"zoar-browser-{engine['version']}-windows-x86_64-setup{channel}.exe"
     build_windows_setup(source, stage, icon, stage / "zoar-install-engine.exe", artifact)
     return artifact, metadata
 
@@ -507,7 +525,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work-dir", required=True, type=pathlib.Path)
     parser.add_argument("--out-dir", required=True, type=pathlib.Path)
+    parser.add_argument("--windows-mcp-qa", action="store_true", help="Include the Windows MCP companion for internal QA")
     args = parser.parse_args()
+    if args.windows_mcp_qa and platform.system() != "Windows":
+        parser.error("--windows-mcp-qa requires Windows")
     work_dir, out_dir = args.work_dir.resolve(), args.out_dir.resolve()
     if out_dir.is_relative_to(PRODUCT_ROOT):
         parser.error("--out-dir must be outside the product repository")
@@ -522,11 +543,13 @@ def main() -> None:
     objdir = work_dir / "obj-zoar-artifact"
     out_dir.mkdir(parents=True, exist_ok=True)
     machine = platform.machine().lower()
+    classification = "qa"
     with tempfile.TemporaryDirectory(prefix="zoar-native-", dir=work_dir) as tmp:
         stage = pathlib.Path(tmp)
         if platform.system() == "Windows" and machine in ("amd64", "x86_64"):
-            artifact, metadata = package_windows(objdir, stage, out_dir, engine)
+            artifact, metadata = package_windows(objdir, stage, out_dir, engine, mcp_qa=args.windows_mcp_qa)
             target = "windows-x86_64"
+            classification = "qa" if args.windows_mcp_qa else "release-candidate"
         elif platform.system() == "Darwin" and machine in ("arm64", "x86_64"):
             artifact, metadata = package_macos(objdir, stage, out_dir, engine, machine)
             target = f"macos-{machine}"
@@ -537,7 +560,7 @@ def main() -> None:
     manifest = {
         **metadata,
         "architecture": target,
-        "classification": "qa",
+        "classification": classification,
         "artifacts": [{"file": artifact.name, "bytes": artifact.stat().st_size, "sha256": sha}],
     }
     (out_dir / "package-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
