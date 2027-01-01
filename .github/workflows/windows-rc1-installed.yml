@@ -18,9 +18,14 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 40
     env:
-      BUILD_RUN: ''
+      BUILD_RUN: '53168198212'
       BASELINE_RUN: '53152506556'
     steps:
+      - name: Preserve approved source bytes on Windows
+        shell: pwsh
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
       - name: Check out validation harness
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

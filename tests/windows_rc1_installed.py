@@ -82,7 +82,9 @@ def release_payload(runtime, product, previous_qa=False):
     licenses = runtime.parent / 'licenses'
     for name in ('LICENSE', 'NOTICE', 'LICENSE-Go', 'LICENSE-feather', 'LICENSE-lucide', 'AUDIO-PROVENANCE.md'):
         assert (licenses / name).stat().st_size > 0, name
-    assert digest(licenses / 'THIRD_PARTY_LICENSES.md') == digest(product / 'THIRD_PARTY_LICENSES.md')
+    installed_notice = digest(licenses / 'THIRD_PARTY_LICENSES.md')
+    approved_notice = digest(product / 'THIRD_PARTY_LICENSES.md')
+    assert installed_notice == approved_notice, (installed_notice, approved_notice)
     remnants = [name for name in ('zoar-mcp-pipe.exe', 'zoar-mcp-sidecar') if (runtime / name).exists()]
     if not previous_qa:
         assert not remnants, remnants
