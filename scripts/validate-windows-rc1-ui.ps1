@@ -248,14 +248,25 @@ if ($Mode -eq 'launch') {
     exit
 }
 
+function Get-Sha256Hex($Path) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        return ([System.BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToUpperInvariant()
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
+}
+
 $reference = Join-Path $Product 'branding\unofficial\firefox.ico'
-$expected = (Get-FileHash $reference -Algorithm SHA256).Hash
+$expected = Get-Sha256Hex $reference
 foreach ($path in $icon, (Join-Path $runtime 'browser\chrome\icons\default\main-window.ico')) {
-    if ((Get-FileHash $path -Algorithm SHA256).Hash -ne $expected) { throw "Wrong Hidden Path artwork in $path" }
+    if ((Get-Sha256Hex $path) -ne $expected) { throw "Wrong Hidden Path artwork in $path" }
 }
 $tile = Join-Path $runtime 'browser\VisualElements\VisualElements_150.png'
 $expectedTile = Join-Path $Product 'branding\unofficial\VisualElements_150.png'
-if ((Get-FileHash $tile -Algorithm SHA256).Hash -ne (Get-FileHash $expectedTile -Algorithm SHA256).Hash) { throw 'Wrong Hidden Path tile art' }
+if ((Get-Sha256Hex $tile) -ne (Get-Sha256Hex $expectedTile)) { throw 'Wrong Hidden Path tile art' }
 [ZoarWindowsInspector]::AssertExeIconsMatchIco($launcher, $icon, @(1))
 [ZoarWindowsInspector]::AssertExeIconsMatchIco((Join-Path $runtime 'firefox.exe'), $icon, @(1, 2, 3, 4, 5, 32512))
 Assert-ZoarShortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Zoar Browser\Zoar Browser.lnk') $launcher $icon

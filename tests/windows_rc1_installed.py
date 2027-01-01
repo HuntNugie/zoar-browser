@@ -59,7 +59,9 @@ def ui(mode, product, output, installer=None):
             '-File', str(UI), '-Mode', mode, '-Output', str(output), '-Product', str(product)]
     if installer:
         args.extend(('-Installer', str(installer)))
-    subprocess.run(args, timeout=360, check=True)
+    # Strip pwsh's inherited PSModulePath so Windows PowerShell 5.1 resolves built-in modules cleanly.
+    env = {k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}
+    subprocess.run(args, env=env, timeout=360, check=True)
 
 
 def application_identity(runtime, expected):
