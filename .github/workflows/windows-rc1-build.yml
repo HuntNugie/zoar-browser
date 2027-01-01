@@ -17,7 +17,6 @@ jobs:
     timeout-minutes: 70
     env:
       APPROVED_PRODUCT: d9b89559cb563c0b74fa1d0a93e46953362c0fef
-      ZOAR_CI_ROOT: ${{ runner.temp }}/zoar-rc1
     steps:
       - name: Preserve upstream file bytes and long paths
         shell: pwsh
@@ -36,6 +35,8 @@ jobs:
           persist-credentials: false
       - name: Build the actual release installer and run browser regressions
         shell: pwsh
+        env:
+          ZOAR_CI_ROOT: ${{ runner.temp }}/zoar-rc1
         run: |
           $ErrorActionPreference = 'Stop'
           $env:ZOAR_CI_ROOT = $env:ZOAR_CI_ROOT.Replace('\', '/')
@@ -59,8 +60,9 @@ jobs:
           & "$env:MOZILLABUILD\start-shell.bat" -no-start -defterm -c 'bash "$ZOAR_RC1_HARNESS"'
           if ($LASTEXITCODE -ne 0) { throw "Windows RC1 build or browser tests failed ($LASTEXITCODE)" }
       - name: Verify and stage the unsigned review artifact
-        if: success()
         shell: pwsh
+        env:
+          ZOAR_CI_ROOT: ${{ runner.temp }}/zoar-rc1
         run: |
           $out = Join-Path $env:ZOAR_CI_ROOT 'artifacts'
           $manifest = Get-Content -Raw (Join-Path $out 'package-manifest.json') | ConvertFrom-Json
