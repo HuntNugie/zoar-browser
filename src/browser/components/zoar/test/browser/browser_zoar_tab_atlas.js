@@ -477,12 +477,11 @@ add_task(
 
     const reopenNested = async () => {
       const opened = await openAtlas(first);
-      for (const name of ["<Case studies>", "Nested"]) {
-        const folder = await TestUtils.waitForCondition(() =>
-          card(opened, name)
-        );
-        await openFolder(first, opened, folder);
-      }
+      Assert.equal(
+        opened.querySelector("[aria-current=location]")?.dataset.atlasFolder,
+        nestedId,
+        "Reopening Atlas reveals the selected tab's nested folder"
+      );
       return opened;
     };
     const reopened = await reopenNested();
@@ -1009,3 +1008,116 @@ add_task(
     }
   }
 );
+
+add_task(async function test_atlas_reveals_selected_tab_across_moves() {
+  const win = await atlasWindow();
+  win.resizeTo(1160, 670);
+  await TestUtils.waitForCondition(() => win.innerWidth >= 1050);
+  const browser = win.gBrowser;
+  const commands = ZoarWindow.getCommands(win);
+  const originalWorkspace = commands.getSnapshot().selectedWorkspaceId;
+  const { id: workspaceId } = await execute(win, {
+    type: "workspace.create",
+    name: "Reveal workspace",
+    color: "#6750aa",
+    order: 12,
+  }, "committed");
+  const createFolder = async (name, parentId = null) =>
+    (await execute(win, {
+      type: "folder.create",
+      name,
+      parentId,
+      workspaceId,
+      order: 0,
+      position: { x: 0, y: 0 },
+    }, "committed")).id;
+  const parentId = await createFolder("Reveal parent");
+  const childId = await createFolder("Reveal child", parentId);
+  const deepestId = await createFolder("Reveal deepest", childId);
+  const active = await BrowserTestUtils.openNewForegroundTab(
+    browser,
+    secureFixture + "?active-reveal"
+  );
+  const tabId = await ownedTabId(win, active);
+  const move = (destination, folderId) =>
+    execute(win, { type: "tab.move", tabId, workspaceId: destination, folderId });
+  await move(workspaceId, deepestId);
+  await execute(win, {
+    type: "tab.setPosition",
+    tabId,
+    position: { x: 1, y: 24 },
+  });
+  const pending = browser.addWebTab(lazyURL + "?reveal-pending", {
+    createLazyBrowser: true,
+  });
+  await execute(win, {
+    type: "tab.move",
+    tabId: await TestUtils.waitForCondition(
+      () => commands.getSnapshot().tabs.find(row => row.url === lazyURL + "?reveal-pending")?.persistentId
+    ),
+    workspaceId,
+    folderId: deepestId,
+  });
+  const initialRequests = requests;
+
+  for (const reducedMotion of [0, 1]) {
+    await SpecialPowers.pushPrefEnv({
+      set: [["ui.prefersReducedMotion", reducedMotion]],
+    });
+    try {
+      const atlas = await openAtlas(win);
+      const highlighted = atlas.querySelector(`[data-atlas-tab="${tabId}"][aria-current="true"]`);
+      Assert.ok(highlighted, "Selected card is accessible and highlighted");
+      Assert.deepEqual(
+        [...atlas.querySelectorAll(".zoar-atlas-crumb")].map(node => node.dataset.atlasFolder),
+        ["", parentId, childId, deepestId],
+        "Atlas opens with the complete active tab breadcrumb"
+      );
+      Assert.equal(commands.getSnapshot().selectedWorkspaceId, originalWorkspace,
+        "Revealing a tab does not persist a workspace change");
+      const scroller = atlas.querySelector(".zoar-atlas-scroll");
+      const insideViewport = () => {
+        const bounds = highlighted.getBoundingClientRect();
+        const viewport = scroller.getBoundingClientRect();
+        return scroller.scrollTop > 0 && bounds.top >= viewport.top &&
+          bounds.bottom <= viewport.bottom + 1;
+      };
+      await TestUtils.waitForCondition(insideViewport, "The off-screen selected card scrolls into view");
+      const parent = atlas.querySelector(`.zoar-atlas-crumb[data-atlas-folder="${childId}"]`);
+      await openFolder(win, atlas, parent);
+      Assert.ok(!highlighted.isConnected, "The parent folder can be browsed normally");
+      await openFolder(win, atlas, atlas.querySelector(".zoar-atlas-crumb[data-atlas-folder='']"));
+      Assert.ok(atlas.querySelector(`.zoar-atlas-card[data-atlas-folder="${parentId}"]`));
+      await chooseWorkspace(win, atlas, originalWorkspace);
+      await TestUtils.waitForCondition(
+        () => !atlas.querySelector(`.zoar-atlas-card[data-atlas-folder="${parentId}"]`),
+        "The workspace picker can return to the stored workspace"
+      );
+      EventUtils.synthesizeKey("KEY_Escape", {}, win);
+      await TestUtils.waitForCondition(() => !panel(win));
+    } finally {
+      await SpecialPowers.popPrefEnv();
+    }
+  }
+
+  const atlas = await openAtlas(win);
+  await move(workspaceId, parentId);
+  await TestUtils.waitForCondition(
+    () => atlas.querySelector("[aria-current=location]")?.dataset.atlasFolder === parentId,
+    "The visible location follows an active tab moved within its workspace"
+  );
+  await move(originalWorkspace, null);
+  await TestUtils.waitForCondition(
+    () => !atlas.querySelector("[aria-current=location]") ||
+      atlas.querySelector("[aria-current=location]").dataset.atlasFolder === "",
+    "Moving the active tab out of its folder reveals the new workspace root"
+  );
+  Assert.ok(atlas.querySelector(`[data-atlas-tab="${tabId}"][aria-current="true"]`));
+  EventUtils.synthesizeKey("KEY_Escape", {}, win);
+  await TestUtils.waitForCondition(() => !panel(win));
+  const reopened = await openAtlas(win);
+  Assert.ok(reopened.querySelector(`[data-atlas-tab="${tabId}"][aria-current="true"]`));
+  Assert.ok(!pending.linkedPanel, "The saved tab was never loaded by Atlas");
+  Assert.equal(requests, initialRequests, "No requests were made for the saved tab");
+  await BrowserTestUtils.closeWindow(win);
+});

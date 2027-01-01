@@ -159,8 +159,8 @@ export class PrivateTabAtlasView {
     }
   }
 
-  focus(selected) {
-    (this.#cards.get(selected) ?? this.newTab).focus({ preventScroll: true });
+  focus(selected, { reveal = false } = {}) {
+    (this.#cards.get(selected) ?? this.newTab).focus({ preventScroll: !reveal });
   }
 
   destroy() {
@@ -301,6 +301,7 @@ export class TabAtlasView {
   #window;
   #document;
   #frame;
+  #revealActiveTab = false;
   #workspace;
   #trail;
   #pinned;
@@ -582,8 +583,11 @@ export class TabAtlasView {
     ).then(() => removeClosingAtlasPanel(panel));
   }
 
-  render(snapshot, folderId, revealLocation, activity) {
+  render(snapshot, folderId, { revealLocation, revealActiveTab, activity }) {
     this.#window.cancelAnimationFrame(this.#frame);
+    if (revealLocation || revealActiveTab !== undefined) {
+      this.#revealActiveTab = !revealLocation && revealActiveTab;
+    }
     const doc = this.#document;
     const focused = doc.activeElement;
     const keepFocus = this.panel.contains(focused);
@@ -640,6 +644,9 @@ export class TabAtlasView {
         const more = lists.map(next => next(CARD_BATCH_SIZE));
         if (more.some(Boolean)) {
           this.#frame = this.#window.requestAnimationFrame(batch);
+        } else if (this.#revealActiveTab) {
+          this.#revealActiveTab = false;
+          this.#scrollActiveTabIntoView();
         }
       } catch (error) {
         this.onFailure(error);
@@ -686,6 +693,24 @@ export class TabAtlasView {
       });
     }
     return projected.folderId;
+  }
+
+  #scrollActiveTabIntoView() {
+    const card = this.#scroll.querySelector('[data-atlas-tab][aria-current="true"]');
+    if (!card) {
+      return;
+    }
+    const { top, bottom } = card.getBoundingClientRect();
+    const viewport = this.#scroll.getBoundingClientRect();
+    // The panel can still be scaled by its entrance animation.
+    const scale = viewport.height / this.#scroll.offsetHeight || 1;
+    const scrollTop = viewport.top + this.#scroll.clientTop * scale;
+    const scrollBottom = scrollTop + this.#scroll.clientHeight * scale;
+    if (top < scrollTop) {
+      this.#scroll.scrollTop += (top - scrollTop) / scale;
+    } else if (bottom > scrollBottom) {
+      this.#scroll.scrollTop += (bottom - scrollBottom) / scale;
+    }
   }
 
   #reconcileCards(container, items, isFolder, allowSpatial, activity) {

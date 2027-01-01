@@ -242,7 +242,7 @@ zoar-radial-hint = Enter to switch · Esc to cancel
 zoar-radial-hint-ctrltab = Release Ctrl to switch · Esc to cancel
 zoar-radial-show-all = All open tabs ({ $count })
 zoar-radial-hide-all = Hide list ({ $count })
-zoar-radial-empty = No open tabs available to switch.
+zoar-radial-empty = No live tabs to switch to.
 zoar-radial-stale = That tab is no longer open in this window.
 
 zoar-settings-category-title = Zoar

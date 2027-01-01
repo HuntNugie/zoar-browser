@@ -349,10 +349,12 @@ export function projectRadialSession(
   activityMap = new Map(),
   ringLimit = DEFAULT_RADIAL_RING_LIMIT
 ) {
-  const candidates = projectOpenTabs(snapshot, activityMap).sort(compareMru);
+  const candidates = projectOpenTabs(snapshot, activityMap)
+    .filter(tab => tab.residency === "inserted" && !tab.pending)
+    .sort(compareMru);
   const clampedLimit = Math.max(1, Math.min(8, Math.floor(ringLimit)));
   const activeId = candidates.find(item => item.selected)?.id ?? null;
-  const initialHighlightIndex = candidates.length >= 2 ? 1 : 0;
+  const initialHighlightIndex = activeId && candidates.length >= 2 ? 1 : 0;
   return {
     candidates,
     ringLimit: clampedLimit,
@@ -363,40 +365,16 @@ export function projectRadialSession(
   };
 }
 
-export function pruneRadialSession(session, snapshot, activityMap = new Map()) {
-  if (!session) {
-    return null;
+export function refreshRadialSession(session, snapshot, activityMap = new Map()) {
+  const next = projectRadialSession(snapshot, activityMap, session.ringLimit);
+  const highlightedId = session.candidates[session.highlightIndex]?.id;
+  const keptIndex = next.candidates.findIndex(item => item.id === highlightedId);
+  if (keptIndex >= 0) {
+    next.highlightIndex = keptIndex;
+  } else if (session.highlightIndex >= 0 && next.candidates.length) {
+    next.highlightIndex = Math.min(session.highlightIndex, next.candidates.length - 1);
   }
-  const liveById = new Map(
-    projectOpenTabs(snapshot, activityMap).map(item => [item.id, item])
-  );
-  const prevHighlightedId = session.candidates[session.highlightIndex]?.id;
-  // Preserve frozen session order; drop only closed/moved tabs and refresh metadata.
-  const remaining = [];
-  for (const candidate of session.candidates) {
-    const live = liveById.get(candidate.id);
-    if (live) {
-      remaining.push(live);
-    }
-  }
-  let nextHighlight = -1;
-  if (remaining.length) {
-    const keptIndex = prevHighlightedId
-      ? remaining.findIndex(item => item.id === prevHighlightedId)
-      : -1;
-    nextHighlight =
-      keptIndex !== -1
-        ? keptIndex
-        : Math.min(Math.max(0, session.highlightIndex), remaining.length - 1);
-  }
-  return {
-    candidates: remaining,
-    ringLimit: session.ringLimit,
-    ring: remaining.slice(0, session.ringLimit),
-    overflow: remaining.slice(session.ringLimit),
-    activeId: remaining.find(item => item.selected)?.id ?? null,
-    highlightIndex: nextHighlight,
-  };
+  return next;
 }
 
 export function resolveNavigationTarget(snapshot, item) {

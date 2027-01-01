@@ -278,6 +278,12 @@ function Test-InstalledPackage {
     } while ([DateTime]::UtcNow -lt $deadline)
     if ($running) { throw 'The isolated browser process group did not exit' }
 
+    # Verify the installed navigation overlays through clean and forced restarts.
+    $navigationTest = Join-Path $env:GITHUB_WORKSPACE 'tests\navigation_session_qa.py'
+    python.exe -u $navigationTest $browser $logs 2>&1 |
+        Tee-Object -FilePath (Join-Path $logs 'windows-navigation-session.log')
+    if ($LASTEXITCODE -ne 0) { throw "Installed navigation recovery validation failed ($LASTEXITCODE)" }
+
     # Run the shared native Windows MCP security, cross-user DACL, sidecar, and packaged G5 suite.
     & (Join-Path $env:GITHUB_WORKSPACE 'scripts\test-windows-mcp.ps1') -PipeHelper $pipeHelper -Launcher $launcher -LogsDir $logs
 

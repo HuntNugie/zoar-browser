@@ -729,6 +729,7 @@ add_task(async function test_workspace_input_stability_and_overlay_isolation() {
   atlasBtn.click();
   await TestUtils.waitForCondition(() => doc.getElementById("zoar-tab-atlas"));
   ctx.panel = doc.getElementById("zoar-tab-atlas");
+  await selectWorkspace(ctx, created.id);
   action(ctx, "workspace");
   operation(ctx, "workspace.delete");
   confirmDelete(ctx);

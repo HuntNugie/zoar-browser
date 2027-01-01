@@ -153,7 +153,9 @@ export class ZoarCommands {
       if (snapshot.revision !== command.expectedRevision) {
         return outcome("stale-revision", { revision: snapshot.revision });
       }
-      if (["tab.select", "tab.close", "tab.pin"].includes(command.type)) {
+      if (
+        ["tab.select", "tab.selectLive", "tab.close", "tab.pin"].includes(command.type)
+      ) {
         if (!authoritative(snapshot)) {
           return outcome(snapshot.health);
         }
@@ -169,7 +171,11 @@ export class ZoarCommands {
         if (command.type === "tab.pin") {
           return outcome(scope.registry.setPinned(row.id, command.pinned).status);
         }
-        return outcome(scope.registry.selectTab(row.id).status);
+        return outcome(
+          scope.registry.selectTab(row.id, {
+            liveOnly: command.type === "tab.selectLive",
+          }).status
+        );
       }
       if (command.type === "tab.unload") {
         const row = scope.registry

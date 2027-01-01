@@ -240,6 +240,25 @@ def run_multi_source_research_assertions(client, fixture_origin: str, workspace_
     tab2 = json.loads(open2["content"][0]["text"])
     tab2_id = tab2["tabId"]
 
+    # Exercise the three scoped metadata tools in addition to the Research workflow.
+    client.tool("folder_list", {"workspaceId": workspace_id, "includeEmpty": True})
+    folders_response = client.read()
+    assert not folders_response.get("isError"), folders_response
+    folders = json.loads(folders_response["content"][0]["text"])
+    assert folders["workspaceId"] == workspace_id and isinstance(folders["folders"], list)
+
+    client.tool("tab_list", {"workspaceId": workspace_id})
+    tabs_response = client.read()
+    assert not tabs_response.get("isError"), tabs_response
+    tabs = json.loads(tabs_response["content"][0]["text"])["tabs"]
+    assert {tab1_id, tab2_id}.issubset({tab["tabId"] for tab in tabs})
+
+    client.tool("tab_get", {"tabId": tab1_id})
+    tab_response = client.read()
+    assert not tab_response.get("isError"), tab_response
+    details = json.loads(tab_response["content"][0]["text"])["tab"]
+    assert details["tabId"] == tab1_id and details["workspaceId"] == workspace_id
+
     # 4. SSRF / unsafe URL rejection on tab_open
     for bad_url in [
         "http://169.254.169.254/latest/meta-data",
@@ -332,6 +351,7 @@ def run_multi_source_research_assertions(client, fixture_origin: str, workspace_
 
     return {
         "toolsAdvertised": len(tool_names),
+        "scopedMetadataToolsVerified": ["folder_list", "tab_list", "tab_get"],
         "searchResults": search_data["total"],
         "screenshotBytes": len(jpeg_bytes),
         "dynamicWaitMs": pw_data["waitedMs"],

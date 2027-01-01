@@ -98,6 +98,21 @@ export function canShowAtlas(snapshot) {
   );
 }
 
+function activeTabLocation(snapshot) {
+  const tab = snapshot.tabs.find(row => row.selected && !row.hidden);
+  const membership = tab?.membership;
+  const workspaceId = snapshot.graph.workspaces.some(
+    workspace => workspace.id === membership?.workspaceId
+  )
+    ? membership.workspaceId
+    : snapshot.selectedWorkspaceId;
+  const folderId = snapshot.graph.folders.find(
+    folder =>
+      folder.id === membership?.folderId && folder.workspaceId === workspaceId
+  )?.id ?? null;
+  return { workspaceId, folderId, tabId: tab?.id };
+}
+
 export class TabAtlasController {
   #window;
   #document;
@@ -265,13 +280,15 @@ export class TabAtlasController {
     );
   }
 
-  open(folderId = null) {
+  open(folderId) {
     const win = this.#window;
     const doc = this.#document;
     if (this.#destroyed || this.#scope || hasNativeOverlay(win)) {
       return false;
     }
     const browserArea = doc.getElementById("browser");
+    const followActive = folderId === undefined;
+    folderId ??= null;
     if (!this.#commands) {
       return (
         folderId === null && Boolean(browserArea) && this.#openPrivate(browserArea)
@@ -318,6 +335,9 @@ export class TabAtlasController {
       lifetime,
       folderId,
       workspaceId: snapshot.selectedWorkspaceId,
+      selectedWorkspaceId: snapshot.selectedWorkspaceId,
+      followActive,
+      activeTabId: null,
       ownedPopups: new Set(),
       lastInternalPointerTarget: null,
       editorTransitioning: false,
@@ -640,7 +660,7 @@ export class TabAtlasController {
     listenForAtlasDrag(
       view,
       signal,
-      () => this.#commands.getSnapshot(),
+      () => this.#viewSnapshot(scope),
       (command, revision) => this.#execute(scope, command, revision),
       (label, error) => view.showStatus(label, error),
       () => this.#cancelArrange(scope, false)
@@ -823,9 +843,16 @@ export class TabAtlasController {
     this.#button.setAttribute("aria-expanded", "true");
     render();
     if (!signal.aborted) {
-      view.focus(browser.selectedTab);
+      view.focus(browser.selectedTab, { reveal: true });
     }
     return !signal.aborted;
+  }
+
+  #viewSnapshot(scope, snapshot = this.#commands.getSnapshot()) {
+    if (!snapshot || snapshot.selectedWorkspaceId === scope.workspaceId) {
+      return snapshot;
+    }
+    return { ...snapshot, selectedWorkspaceId: scope.workspaceId };
   }
 
   #render(scope, revealLocation = false) {
@@ -838,21 +865,47 @@ export class TabAtlasController {
         this.#close();
         return;
       }
-      if (scope.workspaceId !== snapshot.selectedWorkspaceId) {
+      let revealActiveTab = revealLocation ? false : undefined;
+      let workspaceId = scope.workspaceId;
+      let folderId = scope.folderId;
+      if (scope.selectedWorkspaceId !== snapshot.selectedWorkspaceId) {
+        // A workspace picker is an explicit navigation action.
+        scope.selectedWorkspaceId = snapshot.selectedWorkspaceId;
+        scope.followActive = false;
+        workspaceId = snapshot.selectedWorkspaceId;
+        folderId = null;
+        revealActiveTab = false;
+      } else if (scope.followActive) {
+        const active = activeTabLocation(snapshot);
+        workspaceId = active.workspaceId;
+        folderId = active.folderId;
+        if (
+          scope.activeTabId !== active.tabId ||
+          scope.workspaceId !== workspaceId ||
+          scope.folderId !== folderId
+        ) {
+          scope.activeTabId = active.tabId;
+          revealActiveTab = true;
+        }
+      } else if (!snapshot.graph.workspaces.some(workspace => workspace.id === workspaceId)) {
+        workspaceId = snapshot.selectedWorkspaceId;
+        folderId = null;
+        revealLocation = true;
+        revealActiveTab = false;
+      }
+      if (scope.workspaceId !== workspaceId || scope.folderId !== folderId) {
         this.#cancelArrange(scope, false);
         scope.closeEditor?.(false);
         scope.closeEditor = null;
-        scope.workspaceId = snapshot.selectedWorkspaceId;
-        scope.folderId = null;
       }
+      scope.workspaceId = workspaceId;
       scope.reconciling = true;
       try {
-        scope.folderId = scope.view.render(
-          snapshot,
-          scope.folderId,
+        scope.folderId = scope.view.render(this.#viewSnapshot(scope, snapshot), folderId, {
           revealLocation,
-          this.#commands.getTabActivity()
-        );
+          revealActiveTab,
+          activity: this.#commands.getTabActivity(),
+        });
       } finally {
         scope.reconciling = false;
       }
@@ -911,7 +964,7 @@ export class TabAtlasController {
       scope.closeEditor = openAtlasEditor(
         scope.view,
         target,
-        this.#commands.getSnapshot(),
+        this.#viewSnapshot(scope),
         scope.folderId,
         (command, revision) => {
           scope.editorTransitioning = true;
@@ -949,6 +1002,7 @@ export class TabAtlasController {
       scope.closeEditor?.(false);
       scope.closeEditor = null;
       scope.view.clearError();
+      scope.followActive = false;
       scope.folderId = target.dataset.atlasFolder || null;
       this.#render(scope, true);
     } else if (target.dataset.atlasTab) {
@@ -1101,6 +1155,15 @@ export class TabAtlasController {
         this.#close(restoreContentFocus ? "content" : undefined);
         return;
       }
+      const pickedWorkspace =
+        command.type === "workspace.select" &&
+        (status === "applied" || status === "unchanged");
+      if (pickedWorkspace) {
+        scope.followActive = false;
+        scope.selectedWorkspaceId = command.workspaceId;
+        scope.workspaceId = command.workspaceId;
+        scope.folderId = null;
+      }
       if (command.type === "tab.select") {
         scope.view.showError("zoar-atlas-tab-error");
       } else if (status === "applied" && command.type === "tab.close") {
@@ -1116,7 +1179,7 @@ export class TabAtlasController {
       } else {
         showMutationResult(scope.view, result);
       }
-      this.#render(scope);
+      this.#render(scope, pickedWorkspace);
     } catch (error) {
       this.#fallback(error);
     } finally {

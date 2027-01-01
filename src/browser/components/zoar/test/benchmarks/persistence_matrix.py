@@ -336,7 +336,7 @@ def write_prefs(profile, port, **extra):
 
 
 @contextlib.contextmanager
-def browser(binary, output, profile, label, private=False, **prefs):
+def browser(binary, output, profile, label, private=False, *, socket_timeout=None, **prefs):
     port = port_number()
     write_prefs(profile, port, **prefs)
     command = [str(binary), "--new-instance", "--profile", str(profile), "--marionette", "--remote-allow-system-access"]
@@ -349,7 +349,7 @@ def browser(binary, output, profile, label, private=False, **prefs):
         )
         client = None
         try:
-            client = Marionette(port, proc)
+            client = Marionette(port, proc, socket_timeout=socket_timeout)
             yield client, proc
             if proc.poll() is None:
                 with contextlib.suppress(EOFError, BrokenPipeError, ConnectionResetError):

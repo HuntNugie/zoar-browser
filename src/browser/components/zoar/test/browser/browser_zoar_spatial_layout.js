@@ -463,8 +463,13 @@ add_task(async function test_spatial_folder_tab_drag_keyboard_and_separation() {
   );
   ctx.toggle.doCommand();
   ctx.panel = ctx.win.document.getElementById("zoar-tab-atlas");
+  // An ordinary open reveals the active tab's workspace. Navigate to the
+  // fixture workspace explicitly to check its saved arrangement.
+  ctx.panel.querySelector(".zoar-atlas-workspace").click();
+  ctx.panel.querySelector(`[data-atlas-workspace-choice="${ws}"]`).click();
   await TestUtils.waitForCondition(
-    () => itemFor(ctx, "folder", fA)?.dataset.spatialCol === "4"
+    () => itemFor(ctx, "folder", fA)?.dataset.spatialCol === "4",
+    "The selected workspace retains its folder positions on reopen"
   );
   Assert.equal(itemFor(ctx, "tab", tab1.id).dataset.spatialCol, "3");
   Assert.equal(itemFor(ctx, "tab", tab1.id).dataset.spatialRow, "2");

@@ -86,6 +86,9 @@ else
         python3 ./mach mochitest --enable-a11y-checks \
             browser/components/zoar/test/browser/browser_zoar_atlas_interactions.js \
             browser/components/zoar/test/browser/browser_zoar_identity.js \
+            browser/components/zoar/test/browser/browser_zoar_dock_radial.js \
+            browser/components/zoar/test/browser/browser_zoar_spatial_layout.js \
+            browser/components/zoar/test/browser/browser_zoar_aurora_wave.js \
             browser/components/zoar/test/browser/browser_zoar_tab_atlas.js \
             2>&1 | tee "$logs/browser-polish-native.log"
     fi
@@ -104,6 +107,8 @@ if [[ "$RUNNER_OS" == Linux ]]; then
     tar -xJf "$out"/*-linux-x86_64.tar.xz -C "$install_tree"
     xvfb-run -a -s '-screen 0 1600x1000x24' python3 tests/mcp_production_linux.py \
         "$install_tree/zoar-browser/zoar-browser" "$logs" 2>&1 | tee "$logs/mcp-production-g5.log"
+    xvfb-run -a -s '-screen 0 1600x1000x24' python3 -u tests/navigation_session_qa.py \
+        "$install_tree/zoar-browser/lib/firefox" "$logs" 2>&1 | tee "$logs/linux-navigation-session.log"
 else
     python3 -u scripts/package_native.py --work-dir "$work" --out-dir "$out" 2>&1 | tee "$logs/package.log"
     if [[ "$RUNNER_OS" == macOS ]]; then

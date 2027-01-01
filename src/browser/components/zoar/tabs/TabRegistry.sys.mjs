@@ -52,8 +52,8 @@ export class TabRegistry {
     return this.#adapter.openTab(url);
   }
 
-  selectTab(id) {
-    return this.#adapter.selectTab(id);
+  selectTab(id, options) {
+    return this.#adapter.selectTab(id, options);
   }
 
   setPinned(id, pinned) {
