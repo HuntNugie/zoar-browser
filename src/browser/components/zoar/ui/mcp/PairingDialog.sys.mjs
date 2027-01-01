@@ -36,12 +36,6 @@ const HTML_NS = "http://www.w3.org/1999/xhtml";
 const PAIRING_SHEET_URI = "chrome://browser/content/zoar/mcp-pairing.css";
 const mountedSheets = new WeakSet();
 
-const DURATION_OPTIONS = Object.freeze([
-  { ms: 60_000, l10nId: "zoar-mcp-perm-dur-1m" },
-  { ms: 5 * 60_000, l10nId: "zoar-mcp-perm-dur-5m" },
-  { ms: 15 * 60_000, l10nId: "zoar-mcp-perm-dur-15m" },
-]);
-
 const CAPABILITY_LABELS = Object.freeze({
   [CAP_WORKSPACES_READ]: "zoar-mcp-perm-cap-workspaces",
   [CAP_FOLDERS_READ]: "zoar-mcp-perm-cap-folders",
@@ -185,7 +179,6 @@ export function showPairingDialog(
   // Optional unified read-only metadata scope controls (Connect & Allow in one step)
   const capInputs = new Map();
   const wsInputs = new Map();
-  let durSelect = null;
   let scopeContainer = null;
 
   if (hasScope) {
@@ -297,27 +290,7 @@ export function showPairingDialog(
     }
     wsFieldset.append(wsList);
 
-    // 3. Duration
-    const durRow = el(doc, "div", "zoar-mcp-perm-dur-row");
-    const durLabel = el(
-      doc,
-      "label",
-      "zoar-mcp-perm-dur-label",
-      "zoar-mcp-perm-duration-label"
-    );
-    durLabel.setAttribute("for", "zoar-mcp-pairing-duration");
-    durSelect = el(doc, "select", "zoar-mcp-perm-select");
-    durSelect.id = "zoar-mcp-pairing-duration";
-    for (const opt of DURATION_OPTIONS) {
-      const o = el(doc, "option", null, opt.l10nId);
-      o.value = String(opt.ms);
-      if (opt.ms === 5 * 60_000) {
-        o.selected = true;
-      }
-      durSelect.append(o);
-    }
-    durRow.append(durLabel, durSelect);
-    scopeContainer.append(capFieldset, researchFieldset, wsFieldset, durRow);
+    scopeContainer.append(capFieldset, researchFieldset, wsFieldset);
   }
 
   const explain = el(
@@ -430,12 +403,10 @@ export function showPairingDialog(
         if (!capabilities.length || !selectedWorkspaceIds.length) {
           return;
         }
-        const ttlMs = Number(durSelect?.value) || 5 * 60_000;
         settle(true, {
           capabilities,
           selectedWorkspaceIds,
           selectedTabIds: [],
-          ttlMs,
         });
       },
       { signal }

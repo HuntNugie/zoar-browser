@@ -202,29 +202,6 @@
   border: 1px solid rgba(46, 36, 64, 0.09);
 }
 
-.zoar-mcp-perm-dur-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.zoar-mcp-perm-dur-label {
-  font-size: 0.85rem;
-  color: #5a5468;
-  font-weight: 500;
-}
-
-.zoar-mcp-perm-select {
-  font: inherit;
-  font-size: 0.85rem;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(46, 36, 64, 0.16);
-  background-color: #ffffff;
-  color: #1b1724;
-}
-
 .zoar-mcp-pairing-btn[disabled] {
   opacity: 0.45;
   cursor: not-allowed;
@@ -292,7 +269,6 @@
   }
 
   .zoar-mcp-perm-legend,
-  .zoar-mcp-perm-dur-label,
   .zoar-mcp-perm-tabs-summary {
     color: #b4aec2;
   }

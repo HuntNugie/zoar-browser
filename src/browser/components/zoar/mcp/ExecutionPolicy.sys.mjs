@@ -49,6 +49,7 @@ export const P0_IPC_OPERATIONS = Object.freeze(
     "pair.request",
     "connection.status",
     "connection.ping",
+    "connection.rotateCredential",
     "connection.disconnect",
     "permission.request",
     "metadata.workspace_list",

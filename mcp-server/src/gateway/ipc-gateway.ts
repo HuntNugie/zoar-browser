@@ -335,7 +335,6 @@ export class IpcZoarGateway implements ZoarGateway {
 
   async requestMetadataPermission(options: {
     readonly requestedCapabilities: readonly string[];
-    readonly requestedDurationMs?: number;
     readonly signal?: AbortSignal;
     readonly timeoutMs?: number;
   }): Promise<MetadataPermissionGrantResult> {
@@ -344,9 +343,6 @@ export class IpcZoarGateway implements ZoarGateway {
     return await client.requestMetadataPermission({
       requestedCapabilities: options.requestedCapabilities,
       signal,
-      ...(options.requestedDurationMs !== undefined
-        ? { requestedDurationMs: options.requestedDurationMs }
-        : {}),
       ...(options.timeoutMs !== undefined
         ? { timeoutMs: options.timeoutMs }
         : {}),
@@ -386,10 +382,6 @@ export class IpcZoarGateway implements ZoarGateway {
       authorizedCapabilities: Array.isArray(remote.authorizedCapabilities)
         ? [...remote.authorizedCapabilities]
         : [],
-      metadataGrantExpiresAt:
-        typeof remote.metadataGrantExpiresAt === "number"
-          ? remote.metadataGrantExpiresAt
-          : null,
       transport: client.transportLabel,
       sidecarVersion: SIDECAR_VERSION,
       sdkVersion: PINNED_SDK_VERSION,
@@ -397,7 +389,6 @@ export class IpcZoarGateway implements ZoarGateway {
       agentId: remote.agentId,
       claimedLabel: remote.claimedLabel,
       instanceId: remote.instanceId,
-      expiresAt: remote.expiresAt,
       revocationEpoch: remote.revocationEpoch,
       supportedCapabilities: Array.isArray(remote.supportedCapabilities)
         ? [...remote.supportedCapabilities]

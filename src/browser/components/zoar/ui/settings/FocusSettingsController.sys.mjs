@@ -158,16 +158,6 @@ const CAPABILITY_CHIP_L10N = Object.freeze({
   "research.page.screenshot": "zoar-agents-cap-page-screenshot",
 });
 
-function formatRemainingDuration(ms) {
-  const totalSec = Math.max(0, Math.ceil((ms || 0) / 1000));
-  const mins = Math.floor(totalSec / 60);
-  const secs = totalSec % 60;
-  if (mins > 0) {
-    return `${mins}m ${String(secs).padStart(2, "0")}s`;
-  }
-  return `${secs}s`;
-}
-
 function formatAuditTime(ts) {
   try {
     const d = new Date(ts);
@@ -1345,25 +1335,6 @@ export class FocusSettingsController {
 
     const unsubMcp = ZoarMcpGateway.subscribe(() => this.#syncCurrentView());
     signal.addEventListener("abort", unsubMcp, { once: true });
-
-    // Live 1s expiry countdown ONLY while AI & Agents view is open and has active timers.
-    const tickId = this.#window.setInterval(() => {
-      if (this.#route.category !== "ai-agents") {
-        return;
-      }
-      const st = ZoarMcpGateway.getUiState(this.#topChromeWindow());
-      if (
-        st.connectedAgents.length > 0 ||
-        st.pendingPermissions.length > 0
-      ) {
-        this.#syncAiAgentsView();
-      }
-    }, 1000);
-    signal.addEventListener(
-      "abort",
-      () => this.#window.clearInterval(tickId),
-      { once: true }
-    );
 
     this.#refs.isPrivateWindow = isPrivate;
     this.#refs.stopCard = stopCard;
@@ -2593,7 +2564,7 @@ export class FocusSettingsController {
     }
     this.#renderDetectedClients();
 
-    // 3. Connected Agents & Permissions (per-agent claimed label, capabilities, scope, expiry, revoke/disconnect)
+    // 3. Connected Agents & Permissions (per-agent claimed label, capabilities, scope, revoke/disconnect)
     const agentsBox = this.#refs.mcpAgentsBox;
     agentsBox.textContent = "";
     if (eligible && mcpState.connectedAgents.length > 0) {
@@ -2651,18 +2622,6 @@ export class FocusSettingsController {
           }
           info.append(capsRow);
         }
-
-        const expiryEl = el(doc, "span", "zf-agent-expiry");
-        if (agent.metadataGrant) {
-          doc.l10n.setAttributes(expiryEl, "zoar-agents-meta-expires-in", {
-            time: formatRemainingDuration(agent.metadataGrant.remainingMs),
-          });
-        } else {
-          doc.l10n.setAttributes(expiryEl, "zoar-agents-expires-in", {
-            time: formatRemainingDuration(agent.remainingMs),
-          });
-        }
-        info.append(expiryEl);
 
         const actionGroup = el(doc, "div", "zf-mcp-pair-actions");
         if (agent.metadataGrant) {

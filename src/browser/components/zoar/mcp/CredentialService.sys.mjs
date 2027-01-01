@@ -8,14 +8,14 @@
  * Security invariants:
  * - Uses platform CSPRNG (crypto.getRandomValues) and NSS SHA-256 (nsICryptoHash)
  *   with constant-time digest comparison — zero custom cryptographic primitives.
- * - Credentials are short-lived, memory-only (zero disk/pref/SessionStore persistence).
+ * - Credentials rotate within a connection and remain in memory only.
  * - Raw credential bytes are NEVER retained after issuance (only SHA-256 hash stored).
  * - Grants are strictly bound to: agentId, instanceId, profileHash, capabilities,
- *   issuedAt, expiresAt, and revocationEpoch.
+ *   issuedAt and revocationEpoch.
  * - Per-grant bounded replay protection rejects duplicate nonces or request IDs.
  */
 
-const DEFAULT_CREDENTIAL_TTL_MS = 15 * 60 * 1000; // 15 minutes
+export const CREDENTIAL_ROTATION_MS = 5 * 60 * 1000;
 const MAX_REPLAY_WINDOW_ENTRIES = 1024;
 const MAX_CLOCK_SKEW_MS = 60_000;
 
@@ -106,7 +106,6 @@ class BoundedReplaySet {
 export class CredentialService {
   #instanceId;
   #profileHash;
-  #ttlMs;
   #now;
   #revocationEpoch = 1;
   #grants = new Map();
@@ -114,12 +113,10 @@ export class CredentialService {
   constructor({
     instanceId,
     profileHash,
-    ttlMs = DEFAULT_CREDENTIAL_TTL_MS,
     now = () => Date.now(),
   }) {
     this.#instanceId = instanceId;
     this.#profileHash = profileHash;
-    this.#ttlMs = ttlMs;
     this.#now = now;
   }
 
@@ -140,7 +137,7 @@ export class CredentialService {
    * Returns { grantSummary, credential } — caller must hand credential once over
    * the local pairing channel and NEVER persist or log it.
    */
-  issueGrant({ claimedLabel, capabilities = ["connection"], ttlMs = null }) {
+  issueGrant({ claimedLabel, capabilities = ["connection"] }) {
     const allowedCaps = capabilities.filter(c => c === "connection");
     if (allowedCaps.length === 0 || allowedCaps.length !== capabilities.length) {
       throw new Error("M5-02 only permits connection-only capability grants.");
@@ -149,10 +146,6 @@ export class CredentialService {
     const credential = randomHex(32); // 256 bits of CSPRNG entropy
     const credentialHash = sha256Bytes(credential);
     const issuedAt = this.#now();
-    const effectiveTtl =
-      typeof ttlMs === "number" && ttlMs > 0 ? ttlMs : this.#ttlMs;
-    const expiresAt = issuedAt + effectiveTtl;
-
     const record = {
       agentId,
       claimedLabel,
@@ -161,7 +154,6 @@ export class CredentialService {
       profileHash: this.#profileHash,
       capabilities: Object.freeze([...allowedCaps]),
       issuedAt,
-      expiresAt,
       revocationEpoch: this.#revocationEpoch,
       revoked: false,
       seenNonces: new BoundedReplaySet(),
@@ -183,7 +175,6 @@ export class CredentialService {
       profileHash: record.profileHash,
       capabilities: record.capabilities,
       issuedAt: record.issuedAt,
-      expiresAt: record.expiresAt,
       revocationEpoch: record.revocationEpoch,
     });
   }
@@ -226,15 +217,6 @@ export class CredentialService {
     }
 
     const now = this.#now();
-    if (now >= record.expiresAt) {
-      this.#grants.delete(agentId);
-      return {
-        ok: false,
-        code: "APPROVAL_EXPIRED",
-        message: "Agent credential has expired.",
-      };
-    }
-
     const candidateHash = sha256Bytes(credential);
     if (!constantTimeEqual(candidateHash, record.credentialHash)) {
       return {
@@ -292,11 +274,14 @@ export class CredentialService {
     ) {
       return false;
     }
-    if (this.#now() >= record.expiresAt) {
-      this.#grants.delete(agentId);
-      return false;
-    }
     return true;
+  }
+
+  // The gateway calls this only after authenticating on the paired transport.
+  rotateCredential(agentId) {
+    const credential = randomHex(32);
+    this.#grants.get(agentId).credentialHash = sha256Bytes(credential);
+    return credential;
   }
 
   revokeAgent(agentId) {
@@ -324,13 +309,11 @@ export class CredentialService {
   }
 
   listActiveGrants() {
-    const now = this.#now();
     const active = [];
     for (const [agentId, record] of this.#grants.entries()) {
       if (
         record.revoked ||
-        record.revocationEpoch !== this.#revocationEpoch ||
-        now >= record.expiresAt
+        record.revocationEpoch !== this.#revocationEpoch
       ) {
         this.#grants.delete(agentId);
         continue;

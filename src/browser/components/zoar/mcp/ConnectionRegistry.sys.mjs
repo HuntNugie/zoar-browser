@@ -65,7 +65,10 @@ export class ConnectionRegistry {
       clearTimeout(entry.idleTimer);
       entry.idleTimer = null;
     }
-    if (entry.closed || entry.awaitingPairingDecision || this.#idleTimeoutMs <= 0) {
+    if (entry.closed ||
+      entry.awaitingPairingDecision ||
+      entry.agentIds.size ||
+      this.#idleTimeoutMs <= 0) {
       return;
     }
     entry.idleTimer = setTimeout(() => {
@@ -93,6 +96,7 @@ export class ConnectionRegistry {
     const entry = this.#connections.get(connectionId);
     if (entry && !entry.closed) {
       entry.agentIds.add(agentId);
+      this.#refreshIdleTimer(entry);
     }
   }
 

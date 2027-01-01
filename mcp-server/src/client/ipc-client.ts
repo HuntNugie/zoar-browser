@@ -49,7 +49,7 @@ export interface EphemeralGrantState {
   readonly credential: string;
   readonly capabilities: readonly string[];
   readonly issuedAt: number;
-  readonly expiresAt: number;
+  readonly expiresAt?: number; // Pairing with a pre-session-permissions browser.
   readonly revocationEpoch: number;
 }
 
@@ -68,8 +68,6 @@ export interface BrowserConnectionStatus {
   readonly capabilities: readonly string[];
   readonly authorizedCapabilities?: readonly string[];
   readonly supportedCapabilities?: readonly string[];
-  readonly metadataGrantExpiresAt?: number | null;
-  readonly expiresAt: number;
   readonly revocationEpoch: number;
   readonly notice: string;
 }
@@ -82,7 +80,6 @@ export interface MetadataPermissionGrantResult {
   readonly workspaceCount: number;
   readonly tabCount: number;
   readonly issuedAt: number;
-  readonly expiresAt: number;
   readonly revocationEpoch: number;
 }
 
@@ -101,6 +98,9 @@ export class ZoarIpcClient {
   #pending = new Map<string, PendingRpc>();
   #grant: EphemeralGrantState | null = null;
   #closed = false;
+  #rotationIntervalMs = 0;
+  #rotationDueAt = Infinity;
+  #rotation: Promise<void> | null = null;
 
   constructor(options: {
     readonly socketPath?: string;
@@ -133,7 +133,11 @@ export class ZoarIpcClient {
   }
 
   get isPaired(): boolean {
-    return this.#grant !== null && Date.now() < this.#grant.expiresAt;
+    return (
+      this.isConnected &&
+      this.#grant !== null &&
+      (this.#grant.expiresAt === undefined || Date.now() < this.#grant.expiresAt)
+    );
   }
 
   get grantInfo(): Omit<EphemeralGrantState, "credential"> | null {
@@ -142,10 +146,6 @@ export class ZoarIpcClient {
     }
     const { credential: _redacted, ...safe } = this.#grant;
     return safe;
-  }
-
-  clearGrant(): void {
-    this.#grant = null;
   }
 
   async #ensureConnected(signal: AbortSignal): Promise<IpcConnectionHandle> {
@@ -169,8 +169,8 @@ export class ZoarIpcClient {
     }
 
     const handle = await this.#transport.connect(signal);
-    this.#attachConnectionHandlers(handle);
     this.#conn = handle;
+    this.#attachConnectionHandlers(handle);
     return handle;
   }
 
@@ -178,6 +178,9 @@ export class ZoarIpcClient {
     this.#decoder.reset();
 
     conn.onData((chunk: Buffer) => {
+      if (this.#conn !== conn) {
+        return;
+      }
       let messages: unknown[];
       try {
         messages = this.#decoder.push(chunk);
@@ -212,6 +215,9 @@ export class ZoarIpcClient {
     });
 
     conn.onClose(() => {
+      if (this.#conn !== conn) {
+        return;
+      }
       this.#dropConnection(
         new ZoarMcpError(
           "BRIDGE_DISABLED",
@@ -221,6 +227,9 @@ export class ZoarIpcClient {
     });
 
     conn.onError(() => {
+      if (this.#conn !== conn) {
+        return;
+      }
       this.#dropConnection(
         new ZoarMcpError(
           "BRIDGE_DISABLED",
@@ -231,9 +240,9 @@ export class ZoarIpcClient {
   }
 
   #dropConnection(reasonErr: Error): void {
-    if (this.#grant) {
-      this.#grant = null;
-    }
+    this.#grant = null;
+    this.#rotation = null;
+    this.#rotationDueAt = Infinity;
     if (this.#conn) {
       const c = this.#conn;
       this.#conn = null;
@@ -250,11 +259,19 @@ export class ZoarIpcClient {
     }
   }
 
-  async sendRawRequest(
+  async #sendRawRequest(
     payload: Record<string, unknown>,
     options: { readonly signal: AbortSignal; readonly timeoutMs?: number | null }
   ): Promise<Record<string, unknown>> {
     const conn = await this.#ensureConnected(options.signal);
+    return this.#sendOnConnection(conn, payload, options);
+  }
+
+  #sendOnConnection(
+    conn: IpcConnectionHandle,
+    payload: Record<string, unknown>,
+    options: { readonly signal: AbortSignal; readonly timeoutMs?: number | null }
+  ): Promise<Record<string, unknown>> {
     const id =
       typeof payload.id === "string"
         ? payload.id
@@ -262,7 +279,7 @@ export class ZoarIpcClient {
     const frame = encodeIpcFrame({ ...payload, v: IPC_PROTOCOL_VERSION, id });
     const timeoutMs = options.timeoutMs === undefined ? DEFAULT_IPC_TIMEOUT_MS : options.timeoutMs;
 
-    return await new Promise<Record<string, unknown>>((resolve, reject) => {
+    return new Promise<Record<string, unknown>>((resolve, reject) => {
       if (options.signal.aborted) {
         reject(new ZoarMcpError("CANCELLED", "Request cancelled.", true));
         return;
@@ -343,7 +360,7 @@ export class ZoarIpcClient {
       (clearGrantOnAuthFailure &&
         (code === "PERMISSION_DENIED" || code === "APPROVAL_EXPIRED"))
     ) {
-      this.#grant = null;
+      this.#dropConnection(new ZoarMcpError(code, message));
     }
     throw new ZoarMcpError(code, message);
   }
@@ -370,7 +387,7 @@ export class ZoarIpcClient {
 
     let resp;
     try {
-      resp = await this.sendRawRequest(req, {
+      resp = await this.#sendRawRequest(req, {
         signal: options.signal,
         timeoutMs: options.timeoutMs ?? null,
       });
@@ -382,18 +399,30 @@ export class ZoarIpcClient {
     }
     const result = this.#unwrapResponse(resp);
 
+    const rotationMs = result.credentialRotationMs;
+    const sessionCredential = typeof rotationMs === "number" &&
+      Number.isSafeInteger(rotationMs) && rotationMs > 0;
+    const legacyExpiry = result.expiresAt;
     if (
       result.paired !== true ||
       typeof result.agentId !== "string" ||
       typeof result.credential !== "string" ||
       typeof result.instanceId !== "string" ||
-      typeof result.expiresAt !== "number"
+      (!sessionCredential &&
+        (typeof legacyExpiry !== "number" || !Number.isFinite(legacyExpiry))) ||
+      (this.#expectedInstanceId && result.instanceId !== this.#expectedInstanceId) ||
+      !this.isConnected
     ) {
-      throw new ZoarMcpError(
+      const error = new ZoarMcpError(
         "INTERNAL_ERROR",
         "Malformed pairing approval payload from browser."
       );
+      this.#dropConnection(error);
+      throw error;
     }
+
+    this.#rotationIntervalMs = sessionCredential ? rotationMs : 0;
+    this.#rotationDueAt = sessionCredential ? performance.now() + rotationMs : Infinity;
 
     this.#grant = {
       agentId: result.agentId,
@@ -408,7 +437,7 @@ export class ZoarIpcClient {
         : ["connection"],
       issuedAt:
         typeof result.issuedAt === "number" ? result.issuedAt : Date.now(),
-      expiresAt: result.expiresAt,
+      ...(!sessionCredential && typeof legacyExpiry === "number" ? { expiresAt: legacyExpiry } : {}),
       revocationEpoch:
         typeof result.revocationEpoch === "number" ? result.revocationEpoch : 1,
     };
@@ -433,13 +462,78 @@ export class ZoarIpcClient {
     };
   }
 
+  async #rotateCredential(conn: IpcConnectionHandle): Promise<void> {
+    try {
+      // A single rotation services concurrent requests on this connection.
+      const resp = await this.#sendOnConnection(conn, {
+        op: "connection.rotateCredential",
+        auth: this.#buildAuthBlock(),
+      }, { signal: new AbortController().signal });
+      const result = this.#unwrapResponse(resp);
+      if (
+        this.#conn !== conn ||
+        !this.#grant ||
+        typeof result.credential !== "string" ||
+        !/^[0-9a-f]{64}$/.test(result.credential)
+      ) {
+        throw new ZoarMcpError("NOT_PAIRED", "Could not renew the local session credential.");
+      }
+      this.#grant = { ...this.#grant, credential: result.credential };
+      this.#rotationDueAt = performance.now() + this.#rotationIntervalMs;
+    } catch (error) {
+      if (this.#conn === conn && error instanceof ZoarMcpError && error.code === "BUSY") {
+        // The browser rejected rotation before authenticating it. The current
+        // credential is still valid, and a later request can attempt rotation.
+        this.#rotationDueAt = performance.now() + Math.min(1000, this.#rotationIntervalMs);
+        return;
+      }
+      if (this.#conn === conn) {
+        this.#dropConnection(new ZoarMcpError("NOT_PAIRED", "Local session credential renewal failed."));
+      }
+      throw error;
+    } finally {
+      if (this.#conn === conn) {
+        this.#rotation = null;
+      }
+    }
+  }
+
+  async #sendAuthenticated(
+    payload: Record<string, unknown>,
+    options: { readonly signal: AbortSignal; readonly timeoutMs?: number }
+  ): Promise<Record<string, unknown>> {
+    const conn = this.#conn;
+    if (!conn || !this.isPaired) {
+      throw new ZoarMcpError("NOT_PAIRED", "Sidecar is not paired with Zoar Browser.");
+    }
+
+    if (
+      !this.#rotation &&
+      payload.op !== "connection.disconnect" &&
+      !options.signal.aborted &&
+      performance.now() >= this.#rotationDueAt
+    ) {
+      this.#rotation = this.#rotateCredential(conn);
+    }
+    if (this.#rotation) {
+      await this.#rotation;
+    }
+    if (this.#conn !== conn || !this.isPaired) {
+      throw new ZoarMcpError("NOT_PAIRED", "Connection to Zoar Browser ended.");
+    }
+
+    return this.#sendOnConnection(conn, {
+      ...payload,
+      auth: this.#buildAuthBlock(),
+    }, options);
+  }
+
   async getConnectionStatus(
     signal: AbortSignal
   ): Promise<BrowserConnectionStatus> {
-    const resp = await this.sendRawRequest(
+    const resp = await this.#sendAuthenticated(
       {
         op: "connection.status",
-        auth: this.#buildAuthBlock(),
       },
       { signal }
     );
@@ -448,10 +542,9 @@ export class ZoarIpcClient {
   }
 
   async ping(signal: AbortSignal): Promise<Record<string, unknown>> {
-    const resp = await this.sendRawRequest(
+    const resp = await this.#sendAuthenticated(
       {
         op: "connection.ping",
-        auth: this.#buildAuthBlock(),
       },
       { signal }
     );
@@ -460,20 +553,15 @@ export class ZoarIpcClient {
 
   async requestMetadataPermission(options: {
     readonly requestedCapabilities: readonly string[];
-    readonly requestedDurationMs?: number;
     readonly signal: AbortSignal;
     readonly timeoutMs?: number;
   }): Promise<MetadataPermissionGrantResult> {
     const params: Record<string, unknown> = {
       requestedCapabilities: [...options.requestedCapabilities],
     };
-    if (options.requestedDurationMs !== undefined) {
-      params.requestedDurationMs = options.requestedDurationMs;
-    }
-    const resp = await this.sendRawRequest(
+    const resp = await this.#sendAuthenticated(
       {
         op: "permission.request",
-        auth: this.#buildAuthBlock(),
         params,
       },
       {
@@ -500,10 +588,9 @@ export class ZoarIpcClient {
         cleanParams[k] = v;
       }
     }
-    const resp = await this.sendRawRequest(
+    const resp = await this.#sendAuthenticated(
       {
         op,
-        auth: this.#buildAuthBlock(),
         params: cleanParams,
       },
       { signal }
@@ -534,10 +621,9 @@ export class ZoarIpcClient {
         cleanParams[k] = v;
       }
     }
-    const resp = await this.sendRawRequest(
+    const resp = await this.#sendAuthenticated(
       {
         op,
-        auth: this.#buildAuthBlock(),
         params: cleanParams,
       },
       { signal, timeoutMs }
@@ -550,10 +636,9 @@ export class ZoarIpcClient {
       return;
     }
     try {
-      await this.sendRawRequest(
+      await this.#sendAuthenticated(
         {
           op: "connection.disconnect",
-          auth: this.#buildAuthBlock(),
         },
         { signal, timeoutMs: 2_000 }
       );

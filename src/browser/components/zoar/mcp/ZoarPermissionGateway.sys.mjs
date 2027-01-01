@@ -10,7 +10,7 @@
  *
  * Security invariants:
  * - Default-deny: an authenticated agent gets PERMISSION_DENIED on all metadata
- *   operations until the user explicitly approves a scoped, short-lived grant.
+ *   operations until the user explicitly approves a scoped session grant.
  * - Binds every grant strictly to one normal non-private browser window ID.
  * - Never falls back to Private Browsing or unauthorized windows.
  * - Revalidates grant validity & native window state immediately BEFORE releasing
@@ -212,7 +212,6 @@ export class ZoarPermissionGateway {
     selectedWorkspaceIds,
     selectedTabIds = null,
     allowedLocalOrigins = [],
-    ttlMs = undefined,
   }) {
     const resolved = this.#snapshotResolver(windowId);
     if (!resolved) {
@@ -243,7 +242,6 @@ export class ZoarPermissionGateway {
       folderIds: scope.folderIds,
       authorizedTabs: scope.authorizedTabs,
       allowedLocalOrigins: originSet,
-      ttlMs,
     });
   }
 
@@ -259,9 +257,16 @@ export class ZoarPermissionGateway {
       selectedWorkspaceIds,
       selectedTabIds = null,
       allowedLocalOrigins = [],
-      ttlMs = undefined,
     }
   ) {
+    const pending = this.#grantService.getPendingRequest(requestId);
+    if (!pending || pending.windowId !== windowId) {
+      return {
+        ok: false,
+        code: "PERMISSION_DENIED",
+        message: "This permission request does not belong to the approving window.",
+      };
+    }
     const resolved = this.#snapshotResolver(windowId);
     if (!resolved) {
       this.#grantService.denyPending(
@@ -274,6 +279,10 @@ export class ZoarPermissionGateway {
         code: "PERMISSION_DENIED",
         message: "Originating non-private window is no longer available.",
       };
+    }
+
+    if (pending.extendGrantId) {
+      return this.#grantService.approvePending(requestId, { capabilities });
     }
 
     const originSet = new Set(allowedLocalOrigins);
@@ -293,7 +302,6 @@ export class ZoarPermissionGateway {
       folderIds: scope.folderIds,
       authorizedTabs: scope.authorizedTabs,
       allowedLocalOrigins: originSet,
-      ttlMs,
     });
   }
 
@@ -309,7 +317,6 @@ export class ZoarPermissionGateway {
         accessLevel: "connection-only",
         authorizedCapabilities: Object.freeze([]),
         supportedCapabilities: capabilitiesToSupportedTools([]),
-        metadataGrantExpiresAt: null,
       });
     }
     const researchActive = hasResearchCapabilities(summary.capabilities);
@@ -319,7 +326,6 @@ export class ZoarPermissionGateway {
       accessLevel: researchActive ? "research" : "read-only-metadata",
       authorizedCapabilities: summary.capabilities,
       supportedCapabilities: capabilitiesToSupportedTools(summary.capabilities),
-      metadataGrantExpiresAt: summary.expiresAt,
     });
   }
 
@@ -459,7 +465,7 @@ export class ZoarPermissionGateway {
         ok: false,
         code: "PERMISSION_DENIED",
         message:
-          "Metadata authorization was revoked or expired before response delivery.",
+          "Metadata authorization ended before response delivery.",
       };
     }
 
@@ -672,7 +678,7 @@ export class ZoarPermissionGateway {
         ok: false,
         code: "PERMISSION_DENIED",
         message:
-          "Research authorization was revoked or expired before response delivery.",
+          "Research authorization ended before response delivery.",
       };
     }
 

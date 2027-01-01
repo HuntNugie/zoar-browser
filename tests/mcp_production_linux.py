@@ -17,8 +17,10 @@ PRODUCT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PRODUCT / "src/browser/components/zoar/test/benchmarks"))
 from lazy_restore import Marionette, common, port_number, wait_for
 from mcp_research_fixture import (
+    assert_session_ended_on_restart,
     research_fixture_server,
     run_multi_source_research_assertions,
+    run_session_research_assertions,
 )
 
 GATEWAY = common + """
@@ -112,7 +114,7 @@ def state(browser):
     """)
 
 
-def run(launcher, output, *, unhurried=False, without_browser_runtime=False):
+def run(launcher, output, *, unhurried=False, session_soak=False, without_browser_runtime=False):
     port = port_number()
     with tempfile.TemporaryDirectory(prefix="zoar-g5-") as scratch, contextlib.ExitStack() as stack:
         root = Path(scratch)
@@ -146,13 +148,17 @@ def run(launcher, output, *, unhurried=False, without_browser_runtime=False):
         (profile / "user.js").write_text(f'user_pref("marionette.port", {port});\n')
         browser_log = stack.enter_context((output / "production-browser.log").open("w"))
         client_log = stack.enter_context((output / "production-client.log").open("w"))
-        process = stack.enter_context(subprocess.Popen(
-            [str(launcher), "--new-instance", "--marionette", "--remote-allow-system-access"],
-            env=env, stdout=browser_log, stderr=subprocess.STDOUT,
-        ))
-        stack.callback(lambda: process.terminate() if process.poll() is None else None)
-        browser = Marionette(port, process, socket_timeout=25)
-        stack.callback(browser.close)
+        def start_browser():
+            process = stack.enter_context(subprocess.Popen(
+                [str(launcher), "--new-instance", "--marionette", "--remote-allow-system-access"],
+                env=env, stdout=browser_log, stderr=subprocess.STDOUT,
+            ))
+            stack.callback(lambda: process.terminate() if process.poll() is None else None)
+            browser = Marionette(port, process, socket_timeout=25)
+            stack.callback(browser.close)
+            return browser, process
+
+        browser, process = start_browser()
         info = wait_for(lambda: state(browser), "Zoar profile state")
         profile_modes = {p.name: oct(p.stat().st_mode & 0o777) for p in (profile, profile.parent, profile.parent.parent) if p.exists()}
         assert info["eligible"] and info["kind"] == "production", (info, profile_modes)
@@ -255,6 +261,17 @@ def run(launcher, output, *, unhurried=False, without_browser_runtime=False):
               return true;
             """, fixture_origin)
             research_summary = run_multi_source_research_assertions(agent_a, fixture_origin, primary_ws_id)
+            if session_soak:
+                def session_state():
+                    return browser.script(GATEWAY + """
+                      const s = gateway.getUiState(win);
+                      const agentId = s.connectedAgents[0]?.agentId;
+                      const grant = gateway.permissionGateway.grantService.getGrantForAgent(agentId);
+                      return { agentId, grantId: grant?.grantId ?? null,
+                        pending: s.pendingPermissions.length + s.pendingPairings.length };
+                    """)
+
+                run_session_research_assertions(agent_a, fixture_origin, primary_ws_id, session_state)
             browser.script("Services.prefs.clearUserPref('zoar.mcp.search.endpoint'); return true;")
             print(f"PASS M6-02A 16-tool multi-source research workflow on Linux: {json.dumps(research_summary)}", flush=True)
 
@@ -272,6 +289,14 @@ def run(launcher, output, *, unhurried=False, without_browser_runtime=False):
 
         if shutil.which("import"):
             subprocess.run(["import", "-window", "root", str(output / "connected-agents.png")], check=True)
+
+        assert click(browser, "[data-revoke-metadata-agent]")
+        wait_for(lambda: state(browser)["agents"][0][1] == "connection_only", "Agent A permission revoked")
+        agent_a.tool("workspace_list")
+        assert agent_a.read().get("isError"), "Explicit revocation must remove workspace access"
+        agent_a.tool("zoar_status")
+        assert not agent_a.read().get("isError"), "Revocation keeps the agent transport connected"
+        print("PASS explicit revocation removes access while preserving the connection", flush=True)
 
         # 6. Disconnect Agent A from Settings, then RE-PAIR THE SAME RUNNING AGENT A without restarting sidecar!
         assert click(browser, "[data-disconnect-agent]")
@@ -306,13 +331,42 @@ def run(launcher, output, *, unhurried=False, without_browser_runtime=False):
         print("PASS private-window gating, Emergency Stop, and zero credential/ticket leakage", flush=True)
 
 
+        # Approve again, then keep the same sidecar running across a browser restart.
+        browser.script(common + "win.openTrustedLinkIn('about:zoar-settings#ai-agents', 'current');")
+        wait_for(lambda: control(browser, toggle), "bridge toggle after Emergency Stop")
+        assert click(browser, toggle)
+        wait_for(lambda: state(browser)["enabled"] and endpoint.exists(), "bridge re-enabled")
+        assert click(browser, "#zoar-focus-mcp-pair-btn")
+        wait_for(lambda: state(browser)["open"], "pair before browser termination")
+        agent_a.tool("workspace_list")
+        wait_for(lambda: state(browser)["pending"] == 1, "approval before browser termination")
+        assert click(browser, "#zoar-mcp-pairing-connect-allow", chrome=True)
+        assert not agent_a.read().get("isError")
+
+        def check_restarted(restarted):
+            initial = wait_for(lambda: state(restarted), "restarted browser")
+            assert initial["eligible"] and not initial["enabled"] and not initial["agents"], initial
+            restarted.script(common + "win.openTrustedLinkIn('about:zoar-settings#ai-agents', 'current');")
+            wait_for(lambda: control(restarted, toggle), "bridge toggle after restart")
+            assert click(restarted, toggle)
+            wait_for(lambda: state(restarted)["enabled"] and endpoint.exists(), "bridge enabled after restart")
+            assert not state(restarted)["agents"] and not state(restarted)["open"]
+
+        def stop_browser():
+            process.terminate()
+            process.wait(timeout=30)
+
+        assert_session_ended_on_restart(agent_a, stop_browser, lambda: start_browser()[0], check_restarted)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--unhurried", action="store_true")
+    parser.add_argument("--session-soak", action="store_true")
     parser.add_argument("--without-browser-runtime", action="store_true")
     options = parser.parse_args()
     options.output.mkdir(parents=True, exist_ok=True)
     run(options.launcher.resolve(), options.output, unhurried=options.unhurried,
-        without_browser_runtime=options.without_browser_runtime)
+        session_soak=options.session_soak, without_browser_runtime=options.without_browser_runtime)

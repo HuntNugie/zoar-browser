@@ -28,7 +28,7 @@ All input schemas enforce `z.strictObject()` (unexpected keys and unsafe schemes
 
 | # | Tool | Required Capability | Input Schema | Output Summary |
 |---|---|---|---|---|
-| 1 | `zoar_status` | `connection` (paired) | `{}` | Bridge connection status, `accessLevel` (`connection-only` \| `read-only-metadata` \| `research`), `authorizedCapabilities`, `supportedCapabilities`, expiry |
+| 1 | `zoar_status` | `connection` (paired) | `{}` | Bridge connection status, `accessLevel` (`connection-only` \| `read-only-metadata` \| `research`), `authorizedCapabilities`, `supportedCapabilities` |
 | 2 | `workspace_list` | `metadata.workspaces.read` | `{ limit?: 1..50, cursor? }` | Authorized workspaces, scoped counts, `nextCursor` |
 | 3 | `folder_list` | `metadata.folders.read` | `{ workspaceId, parentFolderId?, includeEmpty?, limit?: 1..100, cursor? }` | Authorized root, nested, and empty folders |
 | 4 | `tab_list` | `metadata.tabs.read` | `{ workspaceId?, folderId?, pinned?, residency?, limit?: 1..50, cursor? }` | Authorized tabs with origin-only sanitized URLs (zero lazy wakeups) |
@@ -64,7 +64,7 @@ All input schemas enforce `z.strictObject()` (unexpected keys and unsafe schemes
 
 ## 4. Permission, Privacy & Security Guarantees
 
-1. **Zero-friction Research Scope:** Both the unified Pairing Dialog (`#zoar-mcp-pairing-research-toggle`) and Permission Dialog (`#zoar-mcp-perm-research-toggle`) provide a single **Research mode** toggle alongside granular checkboxes (`Web search`, `Research tabs`, `Page reading`, `Screenshots`) and short-lived duration (`1m`, `5m`, `15m`).
+1. **Zero-friction Research Scope:** Both the unified Pairing Dialog (`#zoar-mcp-pairing-research-toggle`) and Permission Dialog (`#zoar-mcp-perm-research-toggle`) provide a single **Research mode** toggle alongside granular checkboxes (`Web search`, `Research tabs`, `Page reading`, `Screenshots`). Selected permissions last for the connection. Newly requested capabilities require explicit approval.
 2. **Process-Boundary Content Isolation:** `ZoarMcpPage` JSWindowActor registers strictly with `allFrames: false, matches: ["http://*/*", "https://*/*"]`. Gecko prevents it from instantiating on `about:`, `chrome:`, `resource:`, `file:`, `moz-extension:`, `data:`, `javascript:`, or cross-origin iframes.
 3. **Sensitive Data & Prompt-Injection Hygiene:**
    - `<input>`, `<textarea>`, `<select>`, `[contenteditable]`, `autocomplete="cc-*"`, and password fields are completely skipped by `ZoarMcpPageActorChild`.

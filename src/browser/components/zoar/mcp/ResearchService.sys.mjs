@@ -11,7 +11,7 @@
  * - Dynamic content:       page_scroll, page_wait
  *
  * Security & privacy invariants:
- * - Default-deny: every operation requires an active, non-expired grant with the
+ * - Default-deny: every operation requires an active session grant with the
  *   specific M6-02A capability verified in ZoarPermissionGateway.
  * - Strict Private Browsing exclusion: private windows and private tabs are
  *   never queried, opened, switched, closed, or captured.

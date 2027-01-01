@@ -80,11 +80,9 @@ export const ZoarStatusOutputSchema = z.object({
     .enum(["connection-only", "read-only-metadata", "research"])
     .optional(),
   authorizedCapabilities: z.array(z.string()).optional(),
-  metadataGrantExpiresAt: z.number().nullable().optional(),
   agentId: z.string().optional(),
   claimedLabel: z.string().optional(),
   instanceId: z.string().optional(),
-  expiresAt: z.number().optional(),
   revocationEpoch: z.number().int().positive().optional(),
 });
 export type ZoarStatusOutput = z.infer<typeof ZoarStatusOutputSchema>;

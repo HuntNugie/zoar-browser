@@ -19,6 +19,7 @@ import http.server
 import json
 import socketserver
 import threading
+import time
 import urllib.parse
 
 
@@ -357,3 +358,53 @@ def run_multi_source_research_assertions(client, fixture_origin: str, workspace_
         "dynamicWaitMs": pw_data["waitedMs"],
         "scrollY": ps_data["scrollY"],
     }
+
+
+def run_session_research_assertions(client, fixture_origin, workspace_id, session_state):
+    """Keep one real research tab and one approval across the former time limits."""
+    original = session_state()
+    assert original["agentId"] and original["grantId"] and not original["pending"], original
+
+    client.tool("tab_open", {
+        "url": f"{fixture_origin}/source-1",
+        "workspaceId": workspace_id,
+        "active": True,
+        "waitForLoad": True,
+    })
+    response = client.read()
+    assert not response.get("isError"), response
+    tab_id = json.loads(response["content"][0]["text"])["tabId"]
+
+    started = time.monotonic()
+    # Every idle gap exceeds the old two-minute connection timeout. The final
+    # checkpoint also exceeds the longest formerly selectable permission duration.
+    for checkpoint in (0, 135, 315, 625, 915):
+        time.sleep(max(0, started + checkpoint - time.monotonic()))
+        client.tool("page_read", {"tabId": tab_id, "maxChars": 3000})
+        result = client.read()
+        assert not result.get("isError"), result
+        page = json.loads(result["content"][0]["text"])
+        assert "Zoar Pure Focus Architecture" in page["text"], page
+        assert session_state() == original, "Research permission or connection changed"
+        elapsed = time.monotonic() - started
+        print(f"PASS original session read the same research tab after {elapsed:.1f}s", flush=True)
+
+    client.tool("tab_close", {"tabId": tab_id})
+    result = client.read()
+    assert not result.get("isError"), result
+    print("PASS research permission survived more than 15 minutes without another approval", flush=True)
+
+
+def assert_session_ended_on_restart(client, stop_browser, restart_browser, check_restarted):
+    """Terminate only the disposable browser while the external sidecar stays up."""
+    stop_browser()
+
+    client.tool("workspace_list")
+    result = client.read()
+    assert result.get("isError"), "Browser termination must immediately end access"
+    restarted = restart_browser()
+    check_restarted(restarted)
+    client.tool("workspace_list")
+    result = client.read()
+    assert result.get("isError"), "The previous approval must not survive a browser restart"
+    print("PASS browser termination revokes access and restart requires a new pairing", flush=True)

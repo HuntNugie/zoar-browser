@@ -1245,11 +1245,6 @@ body {
   color: var(--zf-ink);
 }
 
-.zf-agent-expiry {
-  font-size: 0.76rem;
-  color: var(--zf-muted);
-}
-
 .zf-activity-header {
   display: flex;
   align-items: center;

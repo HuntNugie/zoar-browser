@@ -24,6 +24,7 @@ const {
 );
 const {
   ALL_METADATA_CAPABILITIES,
+  CAP_PAGE_READ,
 } = ChromeUtils.importESModule(
   "moz-src:///browser/components/zoar/mcp/CapabilityPolicy.sys.mjs"
 );
@@ -310,11 +311,14 @@ add_task(async function test_m503_permission_dialog_scoped_metadata_and_zero_wak
           selectedWorkspaceIds: sel.selectedWorkspaceIds,
           selectedTabIds: sel.selectedTabIds,
           allowedLocalOrigins: [allowedOrigin],
-          ttlMs: sel.ttlMs,
         });
       },
       onDeny: () => {},
     }
+  );
+  Assert.ok(
+    !win.document.getElementById("zoar-mcp-perm-duration"),
+    "Permission approval has no duration selector"
   );
   // Ensure only alphaWsId is checked
   for (const cb of win.document.querySelectorAll("#zoar-mcp-perm-dialog input[data-workspace-id]")) {
@@ -322,6 +326,29 @@ add_task(async function test_m503_permission_dialog_scoped_metadata_and_zero_wak
   }
   win.document.getElementById("zoar-mcp-perm-allow").click();
   Assert.ok(allowedSelection, "Allow access captured selection");
+
+  let additional = null;
+  showPermissionDialog(
+    win,
+    {
+      requestId: "ui-extend-test",
+      agentId,
+      claimedLabel: "M5-03 UI Agent",
+      requestedCapabilities: [CAP_PAGE_READ],
+      extendGrantId: "existing-grant",
+    },
+    ctx,
+    { onAllow: selection => { additional = selection; }, onDeny: () => {} }
+  );
+  const extension = win.document.getElementById("zoar-mcp-perm-dialog");
+  Assert.deepEqual(
+    [...extension.querySelectorAll("input[data-capability]")].map(input => input.value),
+    [CAP_PAGE_READ],
+    "Only the new capability is shown for approval"
+  );
+  Assert.ok(!extension.querySelector("input[data-workspace-id]"), "Existing workspace scope is preserved");
+  extension.querySelector("#zoar-mcp-perm-allow").click();
+  Assert.deepEqual(additional.capabilities, [CAP_PAGE_READ], "The new permission is explicitly approved");
 
   // 4. Verify actual authorized metadata matches native state with ZERO Beta leakage
   const wsList = ZoarMcpGateway.permissionGateway.executeMetadataOp({

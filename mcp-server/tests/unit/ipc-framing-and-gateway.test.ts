@@ -845,3 +845,99 @@ test("M6-02: already-running sidecar supports repeated pairing via internal chal
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
 });
+
+test("session credential rotation keeps concurrent requests on the original transport", async () => {
+  const { ZoarIpcClient } = await import("../../src/client/ipc-client.js");
+  const endpoint = await fs.promises.mkdtemp(path.join(os.tmpdir(), "zoar-rotation-"));
+  const socketPath = process.platform === "win32"
+    ? "\\\\.\\pipe\\" + path.basename(endpoint)
+    : path.join(endpoint, "session.sock");
+  const initialCredential = "a".repeat(64);
+  const rotatedCredential = "b".repeat(64);
+  const activeSockets = new Set<net.Socket>();
+  let rotationAttempts = 0;
+  let connections = 0;
+  let currentCredential = initialCredential;
+  const server = net.createServer(socket => {
+    connections++;
+    activeSockets.add(socket);
+    socket.on("close", () => activeSockets.delete(socket));
+    const decoder = new IpcFrameDecoder(MAX_IPC_FRAME_BYTES);
+    socket.on("data", chunk => {
+      for (const raw of decoder.push(chunk)) {
+        const { op, id, auth } = raw as {
+          op: string;
+          id: string;
+          auth?: { agentId: string; credential: string };
+        };
+        let result: Record<string, unknown> = {};
+        if (op === "pair.request") {
+          result = {
+            paired: true,
+            instanceId: "inst-rotation",
+            agentId: "agent-rotation",
+            credential: initialCredential,
+            credentialRotationMs: 40,
+          };
+        } else if (op === "connection.rotateCredential") {
+          assert.equal(auth?.agentId, "agent-rotation");
+          assert.equal(auth?.credential, initialCredential);
+          if (++rotationAttempts === 1) {
+            socket.write(encodeIpcFrame({
+              v: IPC_PROTOCOL_VERSION,
+              id,
+              ok: false,
+              error: { code: "BUSY", message: "Pending IPC limit reached." },
+            }));
+            continue;
+          }
+          currentCredential = rotatedCredential;
+          result = { credential: rotatedCredential };
+        } else {
+          assert.equal(auth?.agentId, "agent-rotation");
+          assert.equal(auth?.credential, currentCredential);
+          result = { connected: true };
+        }
+        socket.write(encodeIpcFrame({ v: IPC_PROTOCOL_VERSION, id, ok: true, result }));
+      }
+    });
+  });
+
+  const client = new ZoarIpcClient({ socketPath, expectedInstanceId: "inst-rotation" });
+  const signal = new AbortController().signal;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(socketPath, resolve);
+    });
+    const grant = await client.pair({ clientLabel: "Rotation test", clientVersion: "1", signal });
+    assert.equal(grant.expiresAt, undefined);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(client.isPaired, true);
+    assert.deepEqual(await client.ping(signal), { connected: true });
+    assert.equal(rotationAttempts, 1, "A temporarily busy browser preserves the connection");
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const results = await Promise.all([client.ping(signal), client.ping(signal)]);
+    assert.deepEqual(results, [{ connected: true }, { connected: true }]);
+    assert.equal(client.grantInfo?.agentId, grant.agentId);
+    assert.equal(rotationAttempts, 2, "Concurrent requests share a single successful rotation");
+    assert.equal(connections, 1);
+
+    for (const socket of activeSockets) {
+      socket.destroy();
+    }
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    for (let attempt = 0; client.isConnected && attempt < 20; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    await assert.rejects(client.ping(signal), { code: "NOT_PAIRED" });
+    assert.equal(connections, 1);
+  } finally {
+    for (const socket of activeSockets) {
+      socket.destroy();
+    }
+    await client.close();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await fs.promises.rm(endpoint, { recursive: true, force: true });
+  }
+});

@@ -21,11 +21,11 @@ Zoar Browser keeps the MCP bridge **off by default**. A client can discover all 
 1. In **Settings → AI & Agents**, click **Connect**. Keep that settings page open while Zoar waits for the client. **Cancel** ends the wait.
 2. In the client, ask it to **check Zoar Browser’s connection status**. This calls `zoar_status` and opens an approval dialog in Zoar.
 3. Approve the request in Zoar's unified trusted-chrome dialog:
-   - **Connect & Allow:** Connects the agent and grants only the selected short-lived read-only workspace/folder/tab metadata scopes in one step.
+   - **Connect & Allow:** Connects the agent and grants the selected capabilities and workspace scope for the active connection.
    - **Connect only:** Connects with zero metadata access (can be granted or revoked later per agent).
    - **Cancel** (default focus, Escape, outside click): Fails closed immediately.
 4. If the client reports that approval is pending, finish approving in Zoar and ask it to check the connection again. The same running client continues the connection.
-5. After disconnect, revocation, Emergency Stop, or browser restart, an already-running MCP sidecar fails closed with **zero silent background retries** and can pair again cleanly the next time you click **Connect** — no client config edits and no sidecar restarts required.
+5. Access stays active while the approved connection is open. In **AI & Agents**, choose **Revoke access** to remove the agent’s capabilities, **Disconnect** to end that connection, or **Emergency Stop** to close all connections. Browser exit also ends access. To pair again after the connection ends, click **Connect** and approve the new request.
 
 ## Local-First, Remote-Ready Architecture
 
@@ -52,7 +52,7 @@ Run the live packaged Linux G5 + simplified-connection suite against the extract
 xvfb-run -a python3 tests/mcp_production_linux.py /path/to/zoar-browser/zoar-browser /path/to/test-logs --unhurried
 ```
 
-This automated suite uses external test clients. With `--unhurried`, it waits more than a minute both before the first tool call and before approval. It also verifies missing and different client runtime environment values, non-destructive Antigravity configuration generation, zero secrets in JSON, untrusted click rejection, unified `Connect → Approve → Connected`, invalid ticket rejection, multi-agent scope isolation, repeated pairing on an already-running external sidecar without restart, Private Browsing gating, Emergency Stop, and zero credential/ticket leakage in diagnostics.
+This automated suite uses external test clients. Add `--session-soak` to verify the same approval and research tab after more than 15 minutes. With `--unhurried`, it waits more than a minute both before the first tool call and before approval. It also verifies missing and different client runtime environment values, non-destructive Antigravity configuration generation, zero secrets in JSON, untrusted click rejection, unified `Connect → Approve → Connected`, invalid ticket rejection, multi-agent scope isolation, repeated pairing on an already-running external sidecar without restart, Private Browsing gating, Emergency Stop, and zero credential/ticket leakage in diagnostics.
 
 ## Windows Native Named-Pipe Implementation & Feature Gate
 
@@ -70,10 +70,10 @@ Windows MCP remains **disabled by default** (`zoar.mcp.windows.enabled = false` 
 Windows CI (`scripts/ci-windows.ps1`) executes:
 1. `go test -v ./...` in `packaging/windows/mcp-pipe` (protected DACL assertions, PID/creation-time mismatch rejection, remote/malformed pipe rejection, 64 KiB frame cap, concurrent session multiplexing, and reparse/UNC profile checks).
 2. `npm test` in `mcp-server` on native Windows.
-3. `python tests/mcp_production_windows.py` against the installed Windows package (verifying default-disabled fail-closed behavior first, then enabling the test gate on a disposable ordinary Windows Zoar profile to validate live named-pipe pairing, unified approval, multi-agent isolation, repeated zero-restart pairing, and Emergency Stop).
+3. `python tests/mcp_production_windows.py --session-soak` against the installed Windows package (verifying default-disabled fail-closed behavior first, then enabling the test gate on a disposable ordinary Windows Zoar profile to validate live named-pipe pairing, unified approval, multi-agent isolation, repeated zero-restart pairing, and Emergency Stop).
 
 ## Threat Model & Residual Limitations
 
 - Local IPC (`0o700`/`0o600` Unix sockets on Linux; protected interactive-logon DACL named pipes on Windows) isolates against remote/LAN, web-origin, and cross-OS-user attackers, but cannot isolate against a malicious process already executing inside the **same interactive OS user logon session**.
-- Self-reported client names (`clientLabel`) are not cryptographically attested software identities; Zoar therefore enforces explicit per-connection approval, short-lived scoped read-only grants (`1–15 min`), Private Browsing exclusion, and instant Emergency Stop.
+- Self-reported client names (`clientLabel`) are not cryptographically attested software identities; Zoar therefore enforces explicit per-connection approval, connection-scoped grants, Private Browsing exclusion, and instant Emergency Stop.
 - Data already delivered to an external MCP client before revocation cannot be remotely retracted.

@@ -19,7 +19,7 @@
  * - SEC-B3 / SEC-B4: Safe POSIX ownership/mode/confinement/symlink checks and
  *   liveness-verified startup cleanup of dead SIGKILL crash artifacts.
  * - P0 read-only metadata scope: authentication never implies metadata permission;
- *   explicit short-lived user grants are required via ZoarPermissionGateway; page
+ *   explicit session-scoped user grants are required via ZoarPermissionGateway; page
  *   content access and browser mutations remain strictly PERMISSION_DENIED.
  */
 
@@ -30,6 +30,7 @@ import {
   validateIpcRequest,
 } from "moz-src:///browser/components/zoar/mcp/IpcFraming.sys.mjs";
 import {
+  CREDENTIAL_ROTATION_MS,
   CredentialService,
   constantTimeEqual,
   randomHex,
@@ -181,7 +182,7 @@ export class ZoarMcpGatewayController {
   #pairingChallengeTimer = null;
   #pairingChallengePath = null;
   #pendingUnifiedSelection = new Map();
-  #productionAgents = new Map();
+  #connectionAgents = new Map();
   #shuttingDown = false;
   #emergencyStopEpoch = 0;
   #lastEmergencyStopAt = null;
@@ -203,9 +204,6 @@ export class ZoarMcpGatewayController {
     featureFlags = ZoarFeatureFlags,
     prefs = Services.prefs,
     eligibilityEvaluator = evaluateMcpProfileEligibility,
-    credentialTtlMs = undefined,
-    metadataGrantTtlMs = undefined,
-    metadataMinTtlMs = undefined,
     metadataPromptTtlMs = undefined,
     auditMaxEntries = undefined,
     snapshotResolver = undefined,
@@ -226,7 +224,6 @@ export class ZoarMcpGatewayController {
     this.#credentialService = new CredentialService({
       instanceId: this.#instanceId,
       profileHash: this.#profileHash,
-      ttlMs: credentialTtlMs,
     });
     this.#pairingService = new PairingService({
       credentialService: this.#credentialService,
@@ -242,8 +239,6 @@ export class ZoarMcpGatewayController {
       instanceId: this.#instanceId,
       profileHash: this.#profileHash,
       profileDir: this.#profileDir,
-      defaultTtlMs: metadataGrantTtlMs,
-      minTtlMs: metadataMinTtlMs,
       promptTtlMs: metadataPromptTtlMs,
       onStateChange: () => this.#emitChange(),
       snapshotResolver,
@@ -353,21 +348,13 @@ export class ZoarMcpGatewayController {
     const desc = this.#transport?.getDescriptor() ?? null;
     const connectedAgents = Object.freeze(
       grants.map(g => {
-        const metaSummary =
+        const metadataGrant =
           this.#permissionGateway.grantService.getSummaryForAgent(g.agentId);
-        const metadataGrant = metaSummary
-          ? Object.freeze({
-              ...metaSummary,
-              remainingMs: Math.max(0, metaSummary.expiresAt - now),
-            })
-          : null;
         return Object.freeze({
           agentId: g.agentId,
           claimedLabel: g.claimedLabel,
           capabilities: g.capabilities,
           issuedAt: g.issuedAt,
-          expiresAt: g.expiresAt,
-          remainingMs: Math.max(0, g.expiresAt - now),
           status: metadataGrant ? "metadata_active" : "connection_only",
           metadataGrant,
         });
@@ -977,8 +964,8 @@ export class ZoarMcpGatewayController {
         void this.#handleMessage(conn, rawMsg);
       },
       onDisconnect: connId => {
-        const agent = this.#productionAgents.get(connId);
-        this.#productionAgents.delete(connId);
+        const agent = this.#connectionAgents.get(connId);
+        this.#connectionAgents.delete(connId);
         if (agent) {
           this.#credentialService.revokeAgent(agent);
           this.#permissionGateway.revokeAgent(agent);
@@ -1305,7 +1292,6 @@ export class ZoarMcpGatewayController {
             selectedWorkspaceIds: selection.selectedWorkspaceIds,
             selectedTabIds: selection.selectedTabIds,
             allowedLocalOrigins: eligibility.allowedTestOrigins || [],
-            ttlMs: selection.ttlMs,
           });
           if (granted.ok) {
             this.#recordAudit({
@@ -1515,11 +1501,11 @@ export class ZoarMcpGatewayController {
         return;
       }
 
-      if (this.#productionSession && this.#productionAgents.get(conn.connectionId) !== req.auth.agentId) {
+      if (this.#connectionAgents.get(conn.connectionId) !== req.auth.agentId) {
         this.#sendError(conn, req.id, "NOT_PAIRED", "Pair this connection from AI & Agents settings.");
         return;
       }
-      // Authenticated operations: validate credential, instance, expiry, revocation, capability, replay.
+      // Authenticated operations: validate credential, instance, revocation, capability, replay.
       const authResult = this.#credentialService.authenticate({
         agentId: req.auth.agentId,
         credential: req.auth.credential,
@@ -1547,7 +1533,6 @@ export class ZoarMcpGatewayController {
 
       const grant = authResult.grant;
       activeGrant = grant;
-      this.#connectionRegistry.bindAgent(conn.connectionId, grant.agentId);
 
       if (req.op === "permission.request") {
         await this.#handlePermissionRequest(
@@ -1692,6 +1677,10 @@ export class ZoarMcpGatewayController {
   }
 
   async #handlePairingRequest(conn, req, signal, eligibility) {
+    if (this.#connectionAgents.has(conn.connectionId)) {
+      this.#sendError(conn, req.id, "PERMISSION_DENIED", "This connection is already paired.");
+      return;
+    }
     const ticketRequired = this.#productionSession || Boolean(req.pairingTicket);
     if (ticketRequired) {
       const digest = req.pairingTicket && sha256Bytes(req.pairingTicket);
@@ -1699,7 +1688,6 @@ export class ZoarMcpGatewayController {
       const nowWall = Date.now();
       if (
         !digest ||
-        (this.#productionSession && this.#productionAgents.has(conn.connectionId)) ||
         !this.#pairingTickets.some(ticket =>
           ticket.deadline > now && ticket.expiresAt > nowWall &&
             constantTimeEqual(ticket.digest, digest)
@@ -1873,9 +1861,7 @@ export class ZoarMcpGatewayController {
         conn.connectionId,
         outcome.grant.agentId
       );
-      if (this.#productionSession) {
-        this.#productionAgents.set(conn.connectionId, outcome.grant.agentId);
-      }
+      this.#connectionAgents.set(conn.connectionId, outcome.grant.agentId);
       this.#recordAudit({
         action: "pairing.approved",
         outcome: "allowed",
@@ -1885,7 +1871,7 @@ export class ZoarMcpGatewayController {
       });
 
       // If the user chose "Connect & Allow" in the unified dialog, apply their
-      // explicit scoped short-lived read-only metadata grant immediately.
+      // explicit scope for this connection immediately.
       let metadataGranted = false;
       if (unifiedSelection && originWindowId) {
         const granted = this.#permissionGateway.grantFromUserSelection({
@@ -1896,7 +1882,6 @@ export class ZoarMcpGatewayController {
           selectedWorkspaceIds: unifiedSelection.selectedWorkspaceIds,
           selectedTabIds: unifiedSelection.selectedTabIds || [],
           allowedLocalOrigins: postElig.allowedTestOrigins || [],
-          ttlMs: unifiedSelection.ttlMs,
         });
         if (granted.ok) {
           metadataGranted = true;
@@ -1926,9 +1911,9 @@ export class ZoarMcpGatewayController {
           claimedLabel: outcome.grant.claimedLabel,
           instanceId: outcome.grant.instanceId,
           credential: outcome.credential,
+          credentialRotationMs: CREDENTIAL_ROTATION_MS,
           capabilities: outcome.grant.capabilities,
           issuedAt: outcome.grant.issuedAt,
-          expiresAt: outcome.grant.expiresAt,
           revocationEpoch: outcome.grant.revocationEpoch,
         },
       });
@@ -1988,6 +1973,26 @@ export class ZoarMcpGatewayController {
       windowId = "test-window";
     }
 
+    const grantService = this.#permissionGateway.grantService;
+    const current = grantService.getGrantForAgent(authGrant.agentId);
+    const requestedCapabilities = req.params.requestedCapabilities.filter(
+      cap => !current?.capabilities.includes(cap)
+    );
+
+    if (current && !requestedCapabilities.length) {
+      this.#sendPermissionGrant(conn, req.id, current);
+      return;
+    }
+    if (current && current.windowId !== windowId) {
+      this.#sendError(
+        conn,
+        req.id,
+        "PERMISSION_DENIED",
+        "Return to the window that originally granted access to approve additional capabilities."
+      );
+      return;
+    }
+
     const context = this.#permissionGateway.getSelectableContextForWindow(
       windowId,
       new Set(eligibility.allowedTestOrigins || [])
@@ -2010,12 +2015,12 @@ export class ZoarMcpGatewayController {
       return;
     }
 
-    const created = this.#permissionGateway.grantService.createPendingRequest({
+    const created = grantService.createPendingRequest({
       agentId: authGrant.agentId,
       claimedLabel: authGrant.claimedLabel,
       windowId,
-      requestedCapabilities: req.params.requestedCapabilities,
-      requestedDurationMs: req.params.requestedDurationMs,
+      requestedCapabilities,
+      extendGrantId: current?.grantId,
       connectionId: conn.connectionId,
     });
     if (!created.ok) {
@@ -2065,7 +2070,6 @@ export class ZoarMcpGatewayController {
                 selectedWorkspaceIds: selection.selectedWorkspaceIds,
                 selectedTabIds: selection.selectedTabIds,
                 allowedLocalOrigins: eligibility.allowedTestOrigins || [],
-                ttlMs: selection.ttlMs,
               }),
             onDeny: () =>
               this.denyMetadataPermission(
@@ -2141,25 +2145,28 @@ export class ZoarMcpGatewayController {
         },
       });
       this.#emitChange();
-      conn.send({
-        v: IPC_PROTOCOL_VERSION,
-        id: req.id,
-        ok: true,
-        result: {
-          granted: true,
-          grantId: granted.grantId,
-          agentId: granted.agentId,
-          capabilities: granted.capabilities,
-          workspaceCount: granted.workspaceIds.size,
-          tabCount: granted.authorizedTabs.size,
-          issuedAt: granted.issuedAt,
-          expiresAt: granted.expiresAt,
-          revocationEpoch: granted.revocationEpoch,
-        },
-      });
+      this.#sendPermissionGrant(conn, req.id, granted);
     } finally {
       signal.removeEventListener("abort", onAbort);
     }
+  }
+
+  #sendPermissionGrant(conn, id, grant) {
+    conn.send({
+      v: IPC_PROTOCOL_VERSION,
+      id,
+      ok: true,
+      result: {
+        granted: true,
+        grantId: grant.grantId,
+        agentId: grant.agentId,
+        capabilities: grant.capabilities,
+        workspaceCount: grant.workspaceIds.size,
+        tabCount: grant.authorizedTabs.size,
+        issuedAt: grant.issuedAt,
+        revocationEpoch: grant.revocationEpoch,
+      },
+    });
   }
 
   async #runBoundedAuthenticatedOp(req, grant, signal) {
@@ -2182,6 +2189,10 @@ export class ZoarMcpGatewayController {
         throw err;
       }
 
+      if (req.op === "connection.rotateCredential") {
+        return { credential: this.#credentialService.rotateCredential(grant.agentId) };
+      }
+
       if (req.op === "connection.status") {
         const metaStatus = this.#permissionGateway.getStatusSummaryForAgent(
           grant.agentId
@@ -2201,13 +2212,11 @@ export class ZoarMcpGatewayController {
           capabilities: grant.capabilities,
           authorizedCapabilities: metaStatus.authorizedCapabilities,
           supportedCapabilities: metaStatus.supportedCapabilities,
-          metadataGrantExpiresAt: metaStatus.metadataGrantExpiresAt,
-          expiresAt: grant.expiresAt,
           revocationEpoch: grant.revocationEpoch,
           notice: metaStatus.researchToolsEnabled
-            ? "Authenticated IPC active with short-lived scoped Research & Page Understanding permission (M6-02A). Form automation, arbitrary JS, cookies, and Private Browsing remain disabled."
+            ? "Authenticated IPC active with session-scoped scoped Research & Page Understanding permission (M6-02A). Form automation, arbitrary JS, cookies, and Private Browsing remain disabled."
             : metaStatus.metadataToolsEnabled
-              ? "Authenticated IPC active with short-lived scoped read-only metadata permission (M5-03). Page content and mutations remain disabled."
+              ? "Authenticated IPC active with session-scoped scoped read-only metadata permission (M5-03). Page content and mutations remain disabled."
               : "Authenticated connection-only IPC active. Explicit user permission is required before reading workspace metadata or conducting research.",
         };
       }

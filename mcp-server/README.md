@@ -5,7 +5,7 @@ For ordinary Zoar profiles, configure your MCP client from **Settings → AI & A
 > **Scope (16 tools):**
 > - **P0 Read-Only Metadata (5):** `zoar_status`, `workspace_list`, `folder_list`, `tab_list`, `tab_get`.
 > - **M6-02A Research & Page Understanding (11, live IPC only):** `web_search`, `tab_open`, `tab_switch`, `tab_close`, `page_read`, `page_search`, `page_links`, `page_screenshot`, `page_extract`, `page_scroll`, `page_wait`.
-> - Default-off at browser startup, explicit user consent, short-lived scoped grants, Private Browsing exclusion, sensitive form & hidden-content redaction, redacted session audit log, and instant Emergency Stop. Zero arbitrary JS eval, cookie extraction, or form automation.
+> - Default-off at browser startup, explicit user consent, connection-scoped grants, Private Browsing exclusion, sensitive form & hidden-content redaction, redacted session audit log, and instant Emergency Stop. Zero arbitrary JS eval, cookie extraction, or form automation.
 > **Modes:**
 > - **Mock mode (default, `ZOAR_MCP_MODE=mock`):** Synthetic fixtures only (`browserConnected: false`, `realProfileAccessed: false`, `synthetic: true`).
 > - **IPC mode (`ZOAR_MCP_MODE=ipc`):** Authenticated local IPC over Unix domain socket (`stdio+unix-ipc` on Linux) or native hardened named pipe (`stdio+win32-pipe` on Windows via bundled `zoar-mcp-pipe.exe`).

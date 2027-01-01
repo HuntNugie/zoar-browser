@@ -187,6 +187,10 @@ public static class ZoarMcpWinHarness {
     }
 
     public static int RunUnelevated(string commandLine, string workingDir, string logFilePath) {
+        return RunUnelevated(commandLine, workingDir, logFilePath, 600000u);
+    }
+
+    public static int RunUnelevated(string commandLine, string workingDir, string logFilePath, uint timeoutMs) {
         IntPtr curTok = IntPtr.Zero, luaTok = IntPtr.Zero, medSid = IntPtr.Zero;
         IntPtr logHandle = IntPtr.Zero, nulHandle = IntPtr.Zero, labelPtr = IntPtr.Zero;
         IntPtr sdPtr = IntPtr.Zero, daclStructPtr = IntPtr.Zero;
@@ -261,7 +265,10 @@ public static class ZoarMcpWinHarness {
             if (!CreateProcessAsUserW(luaTok, null, commandLine, IntPtr.Zero, IntPtr.Zero, true, 0x08000000 /* CREATE_NO_WINDOW */, IntPtr.Zero, workingDir, ref si, out pi)) {
                 throw new InvalidOperationException("CreateProcessAsUserW failed: " + Marshal.GetLastWin32Error());
             }
-            WaitForSingleObject(pi.hProcess, 600000);
+            uint waitResult = WaitForSingleObject(pi.hProcess, timeoutMs);
+            if (waitResult != 0) {
+                return waitResult == 258 ? 124 : 1;
+            }
             uint exitCode = 1;
             GetExitCodeProcess(pi.hProcess, out exitCode);
             return (int)exitCode;
@@ -564,7 +571,7 @@ try {
     if ($Launcher) {
         $g5Script = Join-Path $repoRoot 'tests\mcp_production_windows.py'
         $g5Log = Join-Path $LogsDir 'windows-mcp-g5.log'
-        $g5Code = [ZoarMcpWinHarness]::RunUnelevated("`"$pyExe`" `"$g5Script`" `"$Launcher`" `"$LogsDir`"", $repoRoot, $g5Log)
+        $g5Code = [ZoarMcpWinHarness]::RunUnelevated("`"$pyExe`" `"$g5Script`" `"$Launcher`" `"$LogsDir`" --session-soak", $repoRoot, $g5Log, [uint32]1500000)
         Get-Content -LiteralPath $g5Log | Write-Output
         if ($g5Code -ne 0) { throw "Unelevated packaged Windows MCP G5 validation failed ($g5Code)" }
         Write-Output "PASS packaged Windows G5 browser & external MCP client suite"

@@ -34,6 +34,7 @@ export const ALLOWED_IPC_OPS = Object.freeze(
     "pair.request",
     "connection.status",
     "connection.ping",
+    "connection.rotateCredential",
     "connection.disconnect",
     "permission.request",
     "metadata.workspace_list",
@@ -547,7 +548,7 @@ function validateOpParams(op, rawParams, id) {
   if (op === "permission.request") {
     const err = rejectUnexpectedKeys(
       p,
-      new Set(["requestedCapabilities", "requestedDurationMs"]),
+      new Set(["requestedCapabilities"]),
       id,
       op
     );
@@ -569,26 +570,10 @@ function validateOpParams(op, rawParams, id) {
         message: "permission.request requires 1..7 requestedCapabilities.",
       };
     }
-    if (
-      p.requestedDurationMs !== undefined &&
-      (typeof p.requestedDurationMs !== "number" ||
-        !Number.isFinite(p.requestedDurationMs) ||
-        p.requestedDurationMs <= 0)
-    ) {
-      return {
-        ok: false,
-        id,
-        code: "INVALID_INPUT",
-        message: "requestedDurationMs must be a positive number.",
-      };
-    }
     return {
       ok: true,
       params: Object.freeze({
         requestedCapabilities: Object.freeze([...p.requestedCapabilities]),
-        ...(p.requestedDurationMs !== undefined
-          ? { requestedDurationMs: p.requestedDurationMs }
-          : {}),
       }),
     };
   }

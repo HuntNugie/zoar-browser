@@ -280,7 +280,7 @@ export class PairingService {
    * Explicitly approves a pending single-use pairing request from trusted chrome.
    * Validates pairing generation & window state, settles exactly once, and closes window.
    */
-  approve(pairingId, { credentialTtlMs = undefined, expectedGeneration = undefined } = {}) {
+  approve(pairingId, { expectedGeneration = undefined } = {}) {
     if (this.#settledIds.has(pairingId)) {
       return {
         ok: false,
@@ -325,7 +325,6 @@ export class PairingService {
     const { grant, credential } = this.#credentialService.issueGrant({
       claimedLabel: session.claimedLabel,
       capabilities: ["connection"],
-      ttlMs: credentialTtlMs,
     });
 
     session.resolveDecision({

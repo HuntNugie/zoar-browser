@@ -18,8 +18,10 @@ PRODUCT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PRODUCT / "src/browser/components/zoar/test/benchmarks"))
 from lazy_restore import Marionette, common, port_number, wait_for
 from mcp_research_fixture import (
+    assert_session_ended_on_restart,
     research_fixture_server,
     run_multi_source_research_assertions,
+    run_session_research_assertions,
 )
 
 GATEWAY = common + """
@@ -138,7 +140,7 @@ def state(browser):
     """)
 
 
-def run(launcher: Path, output: Path, *, unhurried=False):
+def run(launcher: Path, output: Path, *, unhurried=False, session_soak=False):
     port = port_number()
     with tempfile.TemporaryDirectory(prefix="zoar-win-g5-") as scratch, contextlib.ExitStack() as stack:
         root = Path(scratch)
@@ -186,24 +188,28 @@ def run(launcher: Path, output: Path, *, unhurried=False):
 
         # Launch the installed runtime directly with the exact ordinary Zoar profile
         # path used by zoar-browser.exe plus Marionette harness flags.
-        process = stack.enter_context(subprocess.Popen(
-            [
-                str(browser_exe),
-                "-profile",
-                str(profile),
-                "-purgecaches",
-                "--new-instance",
-                "--marionette",
-                "--remote-allow-system-access",
-            ],
-            cwd=str(runtime_dir),
-            env=env,
-            stdout=browser_log,
-            stderr=subprocess.STDOUT,
-        ))
-        stack.callback(lambda: process.terminate() if process.poll() is None else None)
-        browser = Marionette(port, process, socket_timeout=25)
-        stack.callback(browser.close)
+        def start_browser():
+            process = stack.enter_context(subprocess.Popen(
+                [
+                    str(browser_exe),
+                    "-profile",
+                    str(profile),
+                    "-purgecaches",
+                    "--new-instance",
+                    "--marionette",
+                    "--remote-allow-system-access",
+                ],
+                cwd=str(runtime_dir),
+                env=env,
+                stdout=browser_log,
+                stderr=subprocess.STDOUT,
+            ))
+            stack.callback(lambda: process.terminate() if process.poll() is None else None)
+            browser = Marionette(port, process, socket_timeout=25)
+            stack.callback(browser.close)
+            return browser, process
+
+        browser, process = start_browser()
 
         initial = wait_for(lambda: state(browser), "QA Windows profile state")
         # M6-02A controlled QA build enables Windows MCP availability without editing
@@ -325,6 +331,17 @@ def run(launcher: Path, output: Path, *, unhurried=False):
               return true;
             """, fixture_origin)
             research_summary = run_multi_source_research_assertions(client_a, fixture_origin, primary_ws_id)
+            if session_soak:
+                def session_state():
+                    return browser.script(GATEWAY + """
+                      const s = gateway.getUiState(win);
+                      const agentId = s.connectedAgents[0]?.agentId;
+                      const grant = gateway.permissionGateway.grantService.getGrantForAgent(agentId);
+                      return { agentId, grantId: grant?.grantId ?? null,
+                        pending: s.pendingPermissions.length + s.pendingPairings.length };
+                    """)
+
+                run_session_research_assertions(client_a, fixture_origin, primary_ws_id, session_state)
             browser.script("Services.prefs.clearUserPref('zoar.mcp.search.endpoint'); return true;")
             print(f"PASS M6-02A 16-tool multi-source research workflow on Windows: {json.dumps(research_summary)}", flush=True)
 
@@ -339,6 +356,14 @@ def run(launcher: Path, output: Path, *, unhurried=False):
         client_b.tool("workspace_list")
         assert client_b.read()["isError"], "Connection-only Agent B must be denied workspace_list"
         print("PASS Windows named-pipe unified Connect->Approve->Connected and multi-agent isolation", flush=True)
+
+        assert click(browser, "[data-revoke-metadata-agent]")
+        wait_for(lambda: state(browser)["agents"][0][1] == "connection_only", "Agent A permission revoked")
+        client_a.tool("workspace_list")
+        assert client_a.read().get("isError"), "Explicit revocation must remove workspace access"
+        client_a.tool("zoar_status")
+        assert not client_a.read().get("isError"), "Revocation keeps the agent transport connected"
+        print("PASS explicit revocation removes access while preserving the connection", flush=True)
 
         # Disconnect Agent A from Settings, then RE-PAIR THE SAME ALREADY-RUNNING SIDECAR without restart!
         assert click(browser, "[data-disconnect-agent]")
@@ -364,11 +389,45 @@ def run(launcher: Path, output: Path, *, unhurried=False):
         print("PASS Windows Emergency Stop, named-pipe teardown, and zero silent reconnect", flush=True)
 
 
+        # Approve again, then keep the same sidecar running across a browser restart.
+        browser.script(common + "win.openTrustedLinkIn('about:zoar-settings#ai-agents', 'current');")
+        wait_for(lambda: control(browser, toggle), "bridge toggle after Emergency Stop")
+        assert click(browser, toggle)
+        wait_for(lambda: state(browser)["enabled"] and endpoint.exists(), "bridge re-enabled")
+        assert click(browser, "#zoar-focus-mcp-pair-btn")
+        wait_for(lambda: state(browser)["open"], "pair before browser termination")
+        client_a.tool("workspace_list")
+        wait_for(lambda: state(browser)["pending"] == 1, "approval before browser termination")
+        assert click(browser, "#zoar-mcp-pairing-connect-allow", chrome=True)
+        assert not client_a.read().get("isError")
+
+        def check_restarted(restarted):
+            initial = wait_for(lambda: state(restarted), "restarted browser")
+            assert initial["eligible"] and not initial["enabled"] and not initial["agents"], initial
+            restarted.script(common + "win.openTrustedLinkIn('about:zoar-settings#ai-agents', 'current');")
+            wait_for(lambda: control(restarted, toggle), "bridge toggle after restart")
+            assert click(restarted, toggle)
+            wait_for(lambda: state(restarted)["enabled"] and endpoint.exists(), "bridge enabled after restart")
+            assert not state(restarted)["agents"] and not state(restarted)["open"]
+
+        def stop_browser():
+            # Firefox can put the browser behind a waiting Windows launcher process.
+            # Quit the actual browser through its disposable Marionette session.
+            try:
+                browser.call("Marionette:Quit", {"flags": ["eForceQuit"]})
+            except EOFError:
+                pass
+            process.wait(timeout=30)
+
+        assert_session_ended_on_restart(client_a, stop_browser, lambda: start_browser()[0], check_restarted)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--unhurried", action="store_true")
+    parser.add_argument("--session-soak", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    run(args.launcher.resolve(), args.output, unhurried=args.unhurried)
+    run(args.launcher.resolve(), args.output, unhurried=args.unhurried, session_soak=args.session_soak)
