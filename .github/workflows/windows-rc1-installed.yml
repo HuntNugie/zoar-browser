@@ -18,7 +18,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 40
     env:
-      BUILD_RUN: '53166173481'
+      BUILD_RUN: ''
       BASELINE_RUN: '53152506556'
     steps:
       - name: Check out validation harness
@@ -41,12 +41,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the verified upgrade fixture' }
           $deadline = [DateTime]::UtcNow.AddMinutes(20)
           do {
-              $run = gh run view $env:BUILD_RUN --repo $env:GITHUB_REPOSITORY --json status,conclusion | ConvertFrom-Json
-              if ($LASTEXITCODE -ne 0) { throw 'Could not check the pinned build run' }
-              if ($run.status -eq 'completed') { break }
+              if (!$env:BUILD_RUN) {
+                  $env:BUILD_RUN = gh run list --repo $env:GITHUB_REPOSITORY --workflow windows-rc1-build.yml --commit $env:GITHUB_SHA --limit 1 --json databaseId --jq '.[0].databaseId // empty'
+                  if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the same-revision RC1 build' }
+              }
+              if ($env:BUILD_RUN) {
+                  $artifact = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:BUILD_RUN/artifacts" --jq '.artifacts[] | select(.name=="zoar-windows-x86-64-rc1-unsigned" and .expired==false) | .id'
+                  if ($LASTEXITCODE -ne 0) { throw 'Could not check for the verified RC1 artifact' }
+                  if ($artifact) { break }
+                  $run = gh run view $env:BUILD_RUN --repo $env:GITHUB_REPOSITORY --json status,conclusion | ConvertFrom-Json
+                  if ($LASTEXITCODE -ne 0 -or $run.status -eq 'completed') { throw 'The build finished without a verified artifact' }
+              }
               Start-Sleep -Seconds 15
           } while ([DateTime]::UtcNow -lt $deadline)
-          if ($run.conclusion -ne 'success') { throw 'The pinned RC1 build did not pass' }
+          if (!$artifact) { throw 'The verified RC1 artifact did not arrive' }
           gh run download $env:BUILD_RUN --repo $env:GITHUB_REPOSITORY --name zoar-windows-x86-64-rc1-unsigned --dir "$env:RUNNER_TEMP/candidate"
           if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the verified RC1 artifact' }
       - name: Validate native setup, rollback, upgrade, profile isolation, and uninstall

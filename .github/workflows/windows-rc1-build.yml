@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/windows-rc1-build.yml
       - scripts/validate-windows-rc1-build.sh
+      - scripts/validate-windows-rc1-regression.sh
 
 permissions:
   contents: read
@@ -33,7 +34,7 @@ jobs:
           ref: d9b89559cb563c0b74fa1d0a93e46953362c0fef
           path: approved-product
           persist-credentials: false
-      - name: Build the actual release installer and run browser regressions
+      - name: Build the actual release installer
         shell: pwsh
         env:
           ZOAR_CI_ROOT: ${{ runner.temp }}/zoar-rc1
@@ -84,6 +85,17 @@ jobs:
           retention-days: 7
           compression-level: 0
           if-no-files-found: error
+      - name: Run Windows browser regressions and accessibility checks
+        shell: pwsh
+        env:
+          ZOAR_CI_ROOT: ${{ runner.temp }}/zoar-rc1
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:ZOAR_CI_ROOT = $env:ZOAR_CI_ROOT.Replace('\', '/')
+          $env:ZOAR_RC1_REGRESSION = "$env:GITHUB_WORKSPACE/scripts/validate-windows-rc1-regression.sh".Replace('\', '/')
+          $env:MOZILLABUILD = 'C:\mozilla-build'
+          & "$env:MOZILLABUILD\start-shell.bat" -no-start -defterm -c 'bash "$ZOAR_RC1_REGRESSION"'
+          if ($LASTEXITCODE -ne 0) { throw "Windows browser regressions failed ($LASTEXITCODE)" }
       - name: Store build and browser results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

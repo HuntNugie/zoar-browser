@@ -32,26 +32,3 @@ cd "$product"
 # Invoke the exact approved packager with its default release-candidate mode.
 python3 -u scripts/package_native.py --work-dir "$work" --out-dir "$out" 2>&1 | tee "$logs/package.log"
 test -z "$(git status --porcelain)"
-cd "$work/engine"
-python3 ./mach xpcshell-test \
-    browser/components/zoar/test/xpcshell/test_zoar_focus_clock.js \
-    browser/components/zoar/test/xpcshell/test_zoar_navigation_projection.js \
-    browser/components/zoar/test/xpcshell/test_zoar_command_search.js \
-    2>&1 | tee "$logs/xpcshell.log"
-python3 ./mach mochitest --enable-a11y-checks browser/components/zoar/test/browser/browser_zoar_focus_clock.js \
-    2>&1 | tee "$logs/focus-clock-native.log"
-python3 ./mach mochitest --enable-a11y-checks browser/components/zoar/test/browser/browser_zoar_flex_island.js \
-    2>&1 | tee "$logs/flex-island-native.log"
-python3 ./mach mochitest --enable-a11y-checks \
-    browser/components/zoar/test/browser/browser_zoar_atlas_interactions.js \
-    browser/components/zoar/test/browser/browser_zoar_identity.js \
-    browser/components/zoar/test/browser/browser_zoar_dock_radial.js \
-    browser/components/zoar/test/browser/browser_zoar_spatial_layout.js \
-    browser/components/zoar/test/browser/browser_zoar_aurora_wave.js \
-    browser/components/zoar/test/browser/browser_zoar_tab_atlas.js \
-    2>&1 | tee "$logs/browser-polish-native.log"
-python3 ./mach mochitest --enable-a11y-checks \
-    browser/components/zoar/test/browser/browser_zoar_first_paint.js \
-    browser/components/zoar/test/browser/browser_zoar_onboarding.js \
-    browser/components/zoar/test/browser/browser_zoar_zero_tabs.js \
-    2>&1 | tee "$logs/zero-tab-onboarding-native.log"
