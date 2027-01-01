@@ -1,0 +1,71 @@
+name: Windows RC1 installed lifecycle
+
+on:
+  push:
+    branches: [qa/m6-03-windows-rc1-d9b8955]
+    paths:
+      - .github/workflows/windows-rc1-installed.yml
+      - scripts/validate-windows-rc1-ui.ps1
+      - tests/windows_rc1_installed.py
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  windows-rc1-native:
+    if: github.repository == 'HuntNugie/zoar-browser' && toJSON(github.event.repository.private) == 'false'
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      BUILD_RUN: '53166173481'
+      BASELINE_RUN: '53152506556'
+    steps:
+      - name: Check out validation harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check out exact approved product tests and artwork
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d9b89559cb563c0b74fa1d0a93e46953362c0fef
+          path: approved-product
+          persist-credentials: false
+      - name: Fetch the exact verified candidate and prior QA installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh run download $env:BASELINE_RUN --repo $env:GITHUB_REPOSITORY --name zoar-qa-windows-2025 --dir "$env:RUNNER_TEMP/baseline"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the verified upgrade fixture' }
+          $deadline = [DateTime]::UtcNow.AddMinutes(20)
+          do {
+              $run = gh run view $env:BUILD_RUN --repo $env:GITHUB_REPOSITORY --json status,conclusion | ConvertFrom-Json
+              if ($LASTEXITCODE -ne 0) { throw 'Could not check the pinned build run' }
+              if ($run.status -eq 'completed') { break }
+              Start-Sleep -Seconds 15
+          } while ([DateTime]::UtcNow -lt $deadline)
+          if ($run.conclusion -ne 'success') { throw 'The pinned RC1 build did not pass' }
+          gh run download $env:BUILD_RUN --repo $env:GITHUB_REPOSITORY --name zoar-windows-x86-64-rc1-unsigned --dir "$env:RUNNER_TEMP/candidate"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the verified RC1 artifact' }
+      - name: Validate native setup, rollback, upgrade, profile isolation, and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = "$env:RUNNER_TEMP/rc1-native"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          python.exe -u tests/windows_rc1_installed.py --product approved-product --baseline "$env:RUNNER_TEMP/baseline" --candidate "$env:RUNNER_TEMP/candidate" --output $out 2>&1 |
+              Tee-Object -FilePath "$out/windows-rc1-native.log"
+          if ($LASTEXITCODE -ne 0) { throw "Windows RC1 native validation failed ($LASTEXITCODE)" }
+      - name: Store native results and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: zoar-windows-rc1-native-evidence
+          path: |
+            ${{ runner.temp }}/rc1-native/*.log
+            ${{ runner.temp }}/rc1-native/*.json
+            ${{ runner.temp }}/rc1-native/*.png
+          retention-days: 7
+          if-no-files-found: warn
