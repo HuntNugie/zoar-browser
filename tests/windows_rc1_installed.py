@@ -172,11 +172,29 @@ def rollback_probe(installer, runtime, protected):
             subprocess.run(['taskkill.exe', '/PID', str(process.pid), '/T', '/F'], check=True, timeout=30)
             raise RuntimeError('The blocked install did not return within 150 seconds')
         assert process.returncode != 0, 'The deliberately blocked upgrade unexpectedly succeeded'
-    assert snapshot(application) == application, 'Failed upgrade did not restore previous application files'
     assert snapshot(protected) == protected, 'Failed upgrade touched the previous profile'
-    message = 'in-progress application writes followed by rollback' if observed_write else 'failed install preserved application files and profile (write was too brief or absent)'
-    print(f'PASS native setup rejection, exit {process.returncode}, {message}', flush=True)
-    return {'exitCode': process.returncode, 'observedCandidateFileBeforeRollback': observed_write}
+    after_app = snapshot(list(application))
+    unrestored = sorted(
+        str(path.relative_to(runtime.parent))
+        for path, old_digest in application.items()
+        if after_app[path] != old_digest
+    )
+    restored = not unrestored
+    if restored:
+        message = 'in-progress application writes followed by rollback' if observed_write else 'failed install preserved application files and profile (write was too brief or absent)'
+        print(f'PASS native setup rejection, exit {process.returncode}, {message}', flush=True)
+    else:
+        print(
+            f'FAIL native setup mid-upgrade abort (exit {process.returncode}) left overwritten application files unrestored: {unrestored} (closed profile bytes preserved)',
+            flush=True,
+        )
+    return {
+        'exitCode': process.returncode,
+        'observedCandidateFileBeforeRollback': observed_write,
+        'profilePreserved': True,
+        'applicationRestored': restored,
+        'unrestoredFiles': unrestored,
+    }
 
 
 def uninstall(app, profile, firefox_sentinel):
@@ -258,8 +276,18 @@ return true;
     assert f'user_pref("{GATE}", true);' in (profile / 'prefs.js').read_text()
     protected = snapshot([profile / name for name in PROFILE_FILES] + [firefox_sentinel])
     rollback = rollback_probe(final, runtime, protected)
-    application_identity(runtime, old_data)
     assert set(Path(os.environ['LOCALAPPDATA']).glob('ZoarSetup-*')) == preexisting_temp
+    if rollback['applicationRestored']:
+        application_identity(runtime, old_data)
+        rollback['reinstallRecoveryTested'] = False
+    else:
+        # Verify clean recovery by re-running the prior installer before testing clean QA -> RC1 upgrade.
+        installer_run(old, '/TASKS=desktopicon')
+        application_identity(runtime, old_data)
+        assert snapshot(protected) == protected, 'Recovery reinstall touched the closed profiles'
+        rollback['reinstallRecoveryTested'] = True
+        rollback['reinstallRecoveryPassed'] = True
+        print('PASS re-running prior installer cleanly recovered application directory with profile intact', flush=True)
 
     installer_run(final)
     application_identity(runtime, candidate)
@@ -296,6 +324,10 @@ return true;
               'baselineBuildId': old_data['buildId'], 'fresh': first, 'rollback': rollback,
               'upgrade': upgraded, 'preservedFiles': kept, 'priorQaFilesAfterUpgrade': remnants}
     (options.output / 'windows-rc1-validation.json').write_text(json.dumps(report, indent=2) + '\n')
+    if not rollback['applicationRestored']:
+        raise AssertionError(
+            f"Windows RC1 mid-upgrade abort did not restore overwritten application files: {rollback['unrestoredFiles']}"
+        )
 
 
 def main():
