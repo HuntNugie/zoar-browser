@@ -267,8 +267,6 @@ add_task(function test_permission_gateway_default_deny_scope_oracle_and_mutation
     instanceId: "inst-1",
     profileHash: "prof-hash-1",
     profileDir: "/tmp/iso-prof",
-    defaultTtlMs: 300_000,
-    minTtlMs: 50,
     now: () => fakeNow,
     snapshotResolver: winId => (winId === 101 ? currentSnap : null),
   });
@@ -580,25 +578,24 @@ add_task(function test_permission_gateway_default_deny_scope_oracle_and_mutation
   Assert.equal(inFlightRevoked.ok, false);
   Assert.equal(inFlightRevoked.code, "PERMISSION_DENIED", "In-flight revocation blocks release");
 
-  // 7. Expiry returns APPROVAL_EXPIRED
+  // 7. Approved permissions survive the previous maximum duration.
   gw.grantFromUserSelection({
     agentId: "agent-A",
     claimedLabel: "Agent A",
     windowId: 101,
     capabilities: [CAP_WORKSPACES_READ],
     selectedWorkspaceIds: ["ws-alpha"],
-    ttlMs: 100,
   });
-  fakeNow += 200;
-  const expiredRes = gw.executeMetadataOp({
+  fakeNow += 16 * 60_000;
+  const sessionRes = gw.executeMetadataOp({
     op: "metadata.workspace_list",
     params: {},
     agentId: "agent-A",
     browserInstanceId: "inst-1",
     profileHash: "prof-hash-1",
   });
-  Assert.equal(expiredRes.ok, false);
-  Assert.equal(expiredRes.code, "APPROVAL_EXPIRED");
+  Assert.ok(sessionRes.ok, "Metadata remains available beyond 15 minutes");
+  Assert.equal(sessionRes.result.workspaces[0].workspaceId, "ws-alpha", "Scope is preserved");
 });
 
 add_task(function test_pending_permission_queue_anti_spam() {

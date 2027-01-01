@@ -12,8 +12,19 @@ import {
 import { redactDiagnosticText } from "../../src/logging.js";
 import {
   FolderListInputSchema,
+  PageExtractInputSchema,
+  PageLinksInputSchema,
+  PageReadInputSchema,
+  PageScreenshotInputSchema,
+  PageScrollInputSchema,
+  PageSearchInputSchema,
+  PageWaitInputSchema,
+  TabCloseInputSchema,
   TabGetInputSchema,
   TabListInputSchema,
+  TabOpenInputSchema,
+  TabSwitchInputSchema,
+  WebSearchInputSchema,
   WorkspaceListInputSchema,
   ZoarStatusInputSchema,
 } from "../../src/schemas/contracts.js";
@@ -147,6 +158,50 @@ test("P0 input schemas reject missing args, wrong types, oversized inputs, and f
   );
 });
 
+test("M6-02A research input schemas enforce safe http(s) URLs, bounds, and forbid script/cookie/DOM mutation keys", () => {
+  // Valid inputs pass
+  assert.equal(WebSearchInputSchema.safeParse({ query: "gecko fission", limit: 5 }).success, true);
+  assert.equal(TabOpenInputSchema.safeParse({ url: "https://example.org/docs" }).success, true);
+  assert.equal(TabSwitchInputSchema.safeParse({ tabId: "tab-1" }).success, true);
+  assert.equal(TabCloseInputSchema.safeParse({ tabId: "tab-1" }).success, true);
+  assert.equal(PageReadInputSchema.safeParse({ tabId: "tab-1", maxChars: 4000 }).success, true);
+  assert.equal(PageSearchInputSchema.safeParse({ tabId: "tab-1", query: "focus" }).success, true);
+  assert.equal(PageLinksInputSchema.safeParse({ tabId: "tab-1", limit: 20 }).success, true);
+  assert.equal(PageScreenshotInputSchema.safeParse({ tabId: "tab-1", quality: 70 }).success, true);
+  assert.equal(PageExtractInputSchema.safeParse({ tabId: "tab-1", mode: "tables" }).success, true);
+  assert.equal(PageScrollInputSchema.safeParse({ tabId: "tab-1", direction: "down", amountPx: 500 }).success, true);
+  assert.equal(PageWaitInputSchema.safeParse({ tabId: "tab-1", condition: "text", text: "Loaded" }).success, true);
+
+  // Unsafe schemes & embedded credentials rejected
+  for (const badUrl of [
+    "file:///etc/passwd",
+    "javascript:alert(1)",
+    "about:config",
+    "chrome://browser/content/browser.xhtml",
+    "data:text/html,<h1>x</h1>",
+    "https://user:secret@example.org/private",
+  ]) {
+    assert.equal(
+      TabOpenInputSchema.safeParse({ url: badUrl }).success,
+      false,
+      `Must reject unsafe URL: ${badUrl}`
+    );
+  }
+
+  // Condition=text requires text
+  assert.equal(
+    PageWaitInputSchema.safeParse({ tabId: "tab-1", condition: "text" }).success,
+    false
+  );
+  // Bounds and forbidden extra keys rejected
+  assert.equal(WebSearchInputSchema.safeParse({ query: "", limit: 5 }).success, false);
+  assert.equal(WebSearchInputSchema.safeParse({ query: "abc", limit: 11 }).success, false);
+  assert.equal(PageReadInputSchema.safeParse({ tabId: "tab-1", maxChars: 50000 }).success, false);
+  assert.equal(PageReadInputSchema.safeParse({ tabId: "tab-1", includeCookies: true }).success, false);
+  assert.equal(PageExtractInputSchema.safeParse({ tabId: "tab-1", evalJs: "1+1" }).success, false);
+  assert.equal(PageScreenshotInputSchema.safeParse({ tabId: "tab-1", captureChrome: true }).success, false);
+});
+
 test("error normalization and diagnostic redaction never leak stack traces or secrets", () => {
   const err = new Error("Bearer secret_tok_999 failed at /home/user/file.ts:12");
   const normalized = normalizeError(err);
@@ -194,11 +249,12 @@ test("static security boundary: sidecar src/ has zero profile/network/shell/stdo
   > = [
     ["filesystem access", /from\s+["'](?:node:)?fs(?:\/promises)?["']/, ["client/endpoint.ts"]],
     ["filesystem writes", /\b(?:writeFile|appendFile|rmSync|unlinkSync)\b/, []],
-    ["TCP/IPC socket", /from\s+["'](?:node:)?net["']/, ["client/ipc-client.ts"]],
+    ["TCP/IPC socket", /from\s+["'](?:node:)?net["']/, ["client/ipc-transport.ts"]],
     ["listening socket", /\.(?:listen|createServer)\s*\(/, []],
     ["HTTP server/client", /from\s+["'](?:node:)?https?["']/, []],
     ["UDP socket", /from\s+["'](?:node:)?dgram["']/, []],
-    ["child_process shell", /from\s+["'](?:node:)?child_process["']/, []],
+    ["child_process helper", /from\s+["'](?:node:)?child_process["']/, ["client/ipc-transport.ts"]],
+    ["shell execution", /(?:^|[^\w.])(?:exec|execSync|execFile|execFileSync)\s*\(|shell\s*:\s*true/, []],
     ["console.log to stdout", /\bconsole\.log\s*\(/, []],
     ["direct stdout.write", /\bprocess\.stdout\.write\s*\(/, []],
     ["dynamic eval", /\beval\s*\(/, []],

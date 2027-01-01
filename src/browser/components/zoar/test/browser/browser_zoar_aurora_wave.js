@@ -67,6 +67,10 @@ async function waitForAuroraReady(win) {
   };
 }
 
+add_setup(async function setInitialMotionPreference() {
+  await SpecialPowers.pushPrefEnv({ set: [["ui.prefersReducedMotion", 0]] });
+});
+
 add_task(async function test_aurora_wave_placement_lifecycle_and_invariants() {
   const srv = startControlledServer();
   const win = await BrowserTestUtils.openNewBrowserWindow();
@@ -251,12 +255,16 @@ add_task(async function test_aurora_wave_multiwindow_and_private_isolation() {
   const aPriv = await waitForAuroraReady(privWin);
 
   // Loading in win1 MUST NOT activate win2 or privWin
+  await SimpleTest.promiseFocus(win1);
+  await TestUtils.waitForCondition(() => !win1.document.hidden, "Window 1 is visible");
   BrowserTestUtils.startLoadingURIString(win1.gBrowser.selectedBrowser, `${srv.baseUrl}/slow?w1`);
   await TestUtils.waitForCondition(() => a1.navBar.getAttribute("data-zoar-loading") === "true");
   Assert.equal(a2.navBar.hasAttribute("data-zoar-loading"), false, "Window 2 remains idle while Window 1 loads");
   Assert.equal(aPriv.navBar.hasAttribute("data-zoar-loading"), false, "Private window remains isolated and idle");
 
   // Private window can independently animate its own active tab load
+  await SimpleTest.promiseFocus(privWin);
+  await TestUtils.waitForCondition(() => !privWin.document.hidden, "The private window is visible");
   BrowserTestUtils.startLoadingURIString(privWin.gBrowser.selectedBrowser, `${srv.baseUrl}/slow?priv`);
   await TestUtils.waitForCondition(() => aPriv.navBar.getAttribute("data-zoar-loading") === "true");
   Assert.equal(a2.navBar.hasAttribute("data-zoar-loading"), false, "Window 2 still idle");

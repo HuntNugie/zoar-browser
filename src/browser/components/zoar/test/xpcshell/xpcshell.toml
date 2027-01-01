@@ -13,9 +13,13 @@ firefox-appdir = "browser"
 
 ["test_zoar_mcp_audit_stop.js"]
 
+["test_zoar_mcp_client_setup_and_policy.js"]
+
 ["test_zoar_mcp_ipc.js"]
 
 ["test_zoar_mcp_permission_gateway.js"]
+
+["test_zoar_mcp_research.js"]
 
 ["test_zoar_mcp_security_g5.js"]
 
@@ -24,6 +28,8 @@ firefox-appdir = "browser"
 ["test_zoar_settings_shortcuts.js"]
 
 ["test_zoar_spatial_layout.js"]
+
+["test_zoar_startup_recovery.js"]
 
 ["test_zoar_tab_metadata.js"]
 

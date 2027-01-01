@@ -5,17 +5,6 @@
 import { openZoarFocusSettings } from "moz-src:///browser/components/zoar/ZoarAboutSettings.sys.mjs";
 
 const VERTICAL_TABS_PREF = "sidebar.verticalTabs";
-const NATIVE_TAB_EVENTS = [
-  "TabOpen",
-  "TabClose",
-  "TabHide",
-  "TabShow",
-  "TabGrouped",
-  "TabUngrouped",
-  "TabGroupCreate",
-  "SplitViewCreated",
-  "SplitViewRemoved",
-];
 
 export class ZoarTabStrip {
   #window;
@@ -125,9 +114,6 @@ export class ZoarTabStrip {
     }
 
     win.addEventListener("resize", update, { signal });
-    for (const event of NATIVE_TAB_EVENTS) {
-      win.addEventListener(event, update, { signal });
-    }
     Services.prefs.addObserver(VERTICAL_TABS_PREF, update);
     signal.addEventListener(
       "abort",
@@ -162,30 +148,22 @@ export class ZoarTabStrip {
       win.TabBarVisibility.setZoarStripHidden(false);
       return;
     }
-    const nativeTabs = win.gBrowser.openTabs;
     const browserArea = doc.getElementById("browser");
-    const snapshot = this.#commands?.getSnapshot();
-    const unavailableInAtlas = this.#commands
-      ? !snapshot?.tabs.length ||
-        snapshot.tabs.length !== nativeTabs.length ||
-        snapshot.tabs.some(tab => !tab.persistentId || !tab.membership)
-      : !nativeTabs.length;
     const visible = button => {
       const rect = button.getBoundingClientRect();
       return (
         button.isConnected &&
         rect.width > 0 &&
         rect.height > 0 &&
-        rect.left >= 0 &&
-        rect.right <= win.innerWidth
+        rect.left >= -1 &&
+        rect.right <= win.innerWidth + 1
       );
     };
+    const navBar = doc.getElementById("nav-bar");
     const atlasAvailable =
       atlasButton.isConnected &&
       (visible(atlasButton) ||
-        doc.getElementById("nav-bar").matches(
-          "[data-zoar-search], [data-zoar-command]"
-        ) ||
+        navBar?.matches("[data-zoar-search], [data-zoar-command]") ||
         atlasButton.getAnimations().some(
           animation => animation.transitionProperty === "max-inline-size"
         ));
@@ -194,10 +172,6 @@ export class ZoarTabStrip {
       Services.prefs.getBoolPref(VERTICAL_TABS_PREF, false) ||
       !browserArea ||
       browserArea.clientHeight < 160 ||
-      unavailableInAtlas ||
-      nativeTabs.some(
-        tab => tab.hidden || tab.group || tab.splitview || tab.userContextId
-      ) ||
       !atlasAvailable ||
       !visible(this.#menuButton);
     win.TabBarVisibility.setZoarStripHidden(!nativeOnly);

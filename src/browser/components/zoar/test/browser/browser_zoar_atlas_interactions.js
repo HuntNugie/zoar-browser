@@ -502,3 +502,544 @@ add_task(
     await BrowserTestUtils.closeWindow(ctx.win);
   }
 );
+
+add_task(async function test_workspace_input_stability_and_overlay_isolation() {
+  const ctx = await openEditorWindow();
+  const { win } = ctx;
+  const doc = win.document;
+
+  // Add a second tab so Ctrl+Tab Radial Switcher would otherwise be eligible.
+  const secondTab = win.gBrowser.addWebTab(address + "?second", {
+    createLazyBrowser: true,
+    lazyTabTitle: "Second Tab",
+  });
+
+  // 1. Open Create Workspace form via workspace menu button.
+  action(ctx, "workspace");
+  operation(ctx, "workspace.create");
+  const form = editor(ctx);
+  Assert.ok(form, "Create workspace form is open");
+  const input = form.elements.name;
+  Assert.equal(input.type, "text", "Workspace name input uses text type");
+  Assert.equal(
+    input.getAttribute("aria-required"),
+    "true",
+    "Workspace name input exposes aria-required for accessibility"
+  );
+  Assert.equal(
+    doc.activeElement,
+    input,
+    "Workspace name input receives initial focus"
+  );
+
+  // 2. Click inside the input, type, edit, select, delete, and verify Atlas stays open.
+  EventUtils.synthesizeMouseAtCenter(input, {}, win);
+  Assert.ok(
+    doc.getElementById("zoar-tab-atlas"),
+    "Clicking inside workspace input keeps Tab Atlas open"
+  );
+  Assert.equal(doc.activeElement, input, "Input retains focus after click");
+
+  EventUtils.sendString("Research Notes", win);
+  Assert.ok(
+    doc.getElementById("zoar-tab-atlas"),
+    "Typing workspace name keeps Tab Atlas open"
+  );
+  Assert.equal(input.value, "Research Notes", "Typed characters enter input");
+
+  // Delete last characters using Backspace + Shift+ArrowLeft selection + re-type.
+  EventUtils.synthesizeKey("KEY_Backspace", {}, win);
+  EventUtils.synthesizeKey("KEY_ArrowLeft", { shiftKey: true }, win);
+  EventUtils.synthesizeKey("KEY_ArrowLeft", { shiftKey: true }, win);
+  EventUtils.synthesizeKey("KEY_Delete", {}, win);
+  EventUtils.sendString("tes 2", win);
+  Assert.equal(
+    input.value,
+    "Research Notes 2",
+    "Backspace, selection, Delete, and editing work reliably"
+  );
+  Assert.ok(
+    doc.getElementById("zoar-tab-atlas"),
+    "Editing workspace name keeps Tab Atlas open"
+  );
+
+  // 3. Global Zoar shortcuts & Ctrl+Tab must NOT close Tab Atlas while typing.
+  EventUtils.synthesizeKey("A", { altKey: true, shiftKey: true }, win);
+  EventUtils.synthesizeKey("D", { altKey: true, shiftKey: true }, win);
+  EventUtils.synthesizeKey("R", { altKey: true, shiftKey: true }, win);
+  EventUtils.synthesizeKey(" ", { accelKey: true, shiftKey: true }, win);
+  EventUtils.synthesizeKey("KEY_Tab", { ctrlKey: true }, win);
+  Assert.ok(
+    doc.getElementById("zoar-tab-atlas"),
+    "Global Zoar shortcuts and Ctrl+Tab do not close Tab Atlas during text entry"
+  );
+  Assert.ok(
+    !doc.getElementById("zoar-radial-switcher") &&
+      !doc.getElementById("zoar-dynamic-dock") &&
+      !doc.getElementById("zoar-command-center"),
+    "Peer Zoar overlays do not hijack active workspace input"
+  );
+  Assert.equal(
+    input.value,
+    "Research Notes 2",
+    "Unsaved workspace name is preserved after blocked global shortcuts"
+  );
+
+  // 4. Tab / Shift+Tab stays contained inside the active editor popover.
+  input.focus();
+  EventUtils.synthesizeKey("KEY_Tab", {}, win);
+  EventUtils.synthesizeKey("KEY_Tab", {}, win);
+  EventUtils.synthesizeKey("KEY_Tab", {}, win);
+  Assert.ok(
+    doc.getElementById("zoar-tab-atlas"),
+    "Tab cycling inside editor popover does not close Tab Atlas"
+  );
+  Assert.equal(
+    doc.activeElement,
+    input,
+    "Tab wraps cleanly back to the workspace name input"
+  );
+  EventUtils.synthesizeKey("KEY_Tab", { shiftKey: true }, win);
+  Assert.ok(
+    ctx.panel.contains(doc.activeElement),
+    "Shift+Tab stays contained inside the editor popover"
+  );
+  input.focus();
+
+  // 5. Transient focusin on document.body or detached node must NOT close Tab Atlas.
+  doc.body.dispatchEvent(new win.FocusEvent("focusin", { bubbles: true }));
+  Assert.ok(
+    doc.getElementById("zoar-tab-atlas"),
+    "Transient focusin on document.body does not close Tab Atlas"
+  );
+
+  // 6. Owned native text-editing context menu (textbox-contextmenu) keeps Atlas open.
+  const ownedMenu = doc.createXULElement("menupopup");
+  ownedMenu.id = "textbox-contextmenu";
+  ownedMenu.triggerNode = input;
+  doc.documentElement.append(ownedMenu);
+  try {
+    ownedMenu.dispatchEvent(
+      new win.Event("popupshowing", { bubbles: true, cancelable: true })
+    );
+    Assert.ok(
+      doc.getElementById("zoar-tab-atlas"),
+      "Owned textbox-contextmenu popupshowing keeps Tab Atlas open"
+    );
+    Assert.equal(
+      input.value,
+      "Research Notes 2",
+      "Input text survives owned context menu popup"
+    );
+    ownedMenu.dispatchEvent(
+      new win.Event("popuphidden", { bubbles: true, cancelable: true })
+    );
+  } finally {
+    ownedMenu.remove();
+  }
+
+  // 7. Empty/whitespace validation stays inline without closing editor or Atlas.
+  const savedDraft = input.value;
+  input.value = "   ";
+  submit(ctx);
+  await live(ctx, "name");
+  Assert.ok(
+    doc.getElementById("zoar-tab-atlas") && editor(ctx),
+    "Whitespace-only submission keeps editor open with inline validation error"
+  );
+  Assert.equal(doc.activeElement, input, "Invalid name keeps focus in input");
+
+  // 8. Valid workspace creation, rename, and deletion all work end-to-end.
+  input.value = savedDraft;
+  EventUtils.synthesizeKey("KEY_Enter", {}, win);
+  await live(ctx, "saved");
+  const created = await graphRecord(ctx, "workspaces", "Research Notes 2");
+  await selectWorkspace(ctx, created.id);
+
+  action(ctx, "workspace");
+  operation(ctx, "workspace.rename");
+  const renameInput = editor(ctx).elements.name;
+  Assert.equal(doc.activeElement, renameInput);
+  EventUtils.sendString("Research Renamed", win);
+  EventUtils.synthesizeKey("KEY_Enter", {}, win);
+  await live(ctx, "saved");
+  Assert.equal(
+    (await graphRecord(ctx, "workspaces", "Research Renamed")).id,
+    created.id,
+    "Typed rename updates workspace name"
+  );
+
+  // 9. Escape cancels active editor first, then second Escape closes Tab Atlas.
+  action(ctx, "workspace");
+  operation(ctx, "workspace.rename");
+  Assert.ok(editor(ctx), "Rename editor reopened");
+  EventUtils.synthesizeKey("KEY_Escape", {}, win);
+  await live(ctx, "cancelled");
+  Assert.ok(
+    doc.getElementById("zoar-tab-atlas") && !editor(ctx),
+    "First Escape cancels editor while keeping Tab Atlas open"
+  );
+  EventUtils.synthesizeKey("KEY_Escape", {}, win);
+  await TestUtils.waitForCondition(
+    () => !doc.getElementById("zoar-tab-atlas"),
+    "Second Escape intentionally closes Tab Atlas"
+  );
+
+  // 10. Intentional outside click closes Tab Atlas, AND external security popups
+  //     (and unrelated menupopups / select popups) ALWAYS dismiss Tab Atlas.
+  const atlasBtn = doc.getElementById("zoar-atlas-button");
+  atlasBtn.click();
+  await TestUtils.waitForCondition(() => doc.getElementById("zoar-tab-atlas"));
+  ctx.panel = doc.getElementById("zoar-tab-atlas");
+  action(ctx, "workspace");
+  operation(ctx, "workspace.create");
+  const permPopup = doc.getElementById("notification-popup");
+  Assert.ok(permPopup, "Native notification-popup exists");
+  permPopup.dispatchEvent(
+    new win.Event("popupshowing", { bubbles: true, cancelable: true })
+  );
+  await TestUtils.waitForCondition(
+    () => !doc.getElementById("zoar-tab-atlas"),
+    "Native security notification-popup immediately dismisses Tab Atlas even during editing"
+  );
+
+  // Unrelated menupopup with external triggerNode must also dismiss Tab Atlas.
+  atlasBtn.click();
+  await TestUtils.waitForCondition(() => doc.getElementById("zoar-tab-atlas"));
+  ctx.panel = doc.getElementById("zoar-tab-atlas");
+  action(ctx, "workspace");
+  operation(ctx, "workspace.create");
+  const foreignMenu = doc.createXULElement("menupopup");
+  foreignMenu.id = "zoar-test-foreign-menu";
+  foreignMenu.triggerNode = doc.getElementById("nav-bar");
+  doc.documentElement.append(foreignMenu);
+  try {
+    foreignMenu.dispatchEvent(
+      new win.Event("popupshowing", { bubbles: true, cancelable: true })
+    );
+    await TestUtils.waitForCondition(
+      () => !doc.getElementById("zoar-tab-atlas"),
+      "Unrelated external menupopup immediately dismisses Tab Atlas"
+    );
+  } finally {
+    foreignMenu.remove();
+  }
+
+  // Reopen and delete the test workspace cleanly, then verify outside pointerdown closes Atlas.
+  atlasBtn.click();
+  await TestUtils.waitForCondition(() => doc.getElementById("zoar-tab-atlas"));
+  ctx.panel = doc.getElementById("zoar-tab-atlas");
+  await selectWorkspace(ctx, created.id);
+  action(ctx, "workspace");
+  operation(ctx, "workspace.delete");
+  confirmDelete(ctx);
+  await TestUtils.waitForCondition(
+    () =>
+      !ctx.commands
+        .getSnapshot()
+        .graph.workspaces.some(item => item.id === created.id),
+    "Created workspace deleted cleanly"
+  );
+  doc.getElementById("nav-bar").dispatchEvent(
+    new win.PointerEvent("pointerdown", { bubbles: true, cancelable: true })
+  );
+  await TestUtils.waitForCondition(
+    () => !doc.getElementById("zoar-tab-atlas"),
+    "Intentional outside pointerdown dismisses Tab Atlas"
+  );
+
+  if (secondTab.isConnected) {
+    win.gBrowser.removeTab(secondTab, { animate: false });
+  }
+  await BrowserTestUtils.closeWindow(win);
+});
+
+add_task(
+  async function test_atlas_idle_stability_passive_panels_and_background_updates() {
+    const ctx = await openEditorWindow();
+    const { win } = ctx;
+    const doc = win.document;
+    const atlasBtn = doc.getElementById("zoar-atlas-button");
+
+    try {
+      // 1. Passive non-security Firefox panels (confirmation-hint, tab-preview-panel,
+      //    feature-callout, and role="tooltip" panels) must NEVER dismiss Tab Atlas.
+      const passiveIds = [
+        "confirmation-hint",
+        "tab-preview-panel",
+        "feature-callout",
+      ];
+      for (const id of passiveIds) {
+        let node = doc.getElementById(id);
+        let synthetic = false;
+        if (!node) {
+          node = doc.createXULElement("panel");
+          node.id = id;
+          doc.documentElement.append(node);
+          synthetic = true;
+        }
+        try {
+          node.dispatchEvent(
+            new win.Event("popupshowing", { bubbles: true, cancelable: true })
+          );
+          Assert.ok(
+            Boolean(doc.getElementById("zoar-tab-atlas")),
+            `Passive non-security panel #${id} keeps Tab Atlas open`
+          );
+        } finally {
+          if (synthetic) {
+            node.remove();
+          }
+        }
+      }
+
+      const roleTooltipPanel = doc.createXULElement("panel");
+      roleTooltipPanel.id = "zoar-test-tooltip-role-panel";
+      roleTooltipPanel.setAttribute("role", "tooltip");
+      doc.documentElement.append(roleTooltipPanel);
+      try {
+        roleTooltipPanel.dispatchEvent(
+          new win.Event("popupshowing", { bubbles: true, cancelable: true })
+        );
+        Assert.ok(
+          Boolean(doc.getElementById("zoar-tab-atlas")),
+          'Passive role="tooltip" panel keeps Tab Atlas open'
+        );
+      } finally {
+        roleTooltipPanel.remove();
+      }
+
+      // 2. Background tab updates, DOM reconciliation, and workspace editing
+      //    while idle keep Tab Atlas & active editor open without keyset thrash.
+      const initialKeyset = doc.getElementById("zoar-keyset");
+      action(ctx, "workspace");
+      operation(ctx, "workspace.create");
+      const nameInput = editor(ctx).elements.name;
+      Assert.equal(doc.activeElement, nameInput, "Workspace editor input focused");
+      EventUtils.sendString("Idle Draft", win);
+
+      const bgTab = BrowserTestUtils.addTab(
+        win.gBrowser,
+        "data:text/html,<title>Background Idle 1</title>"
+      );
+      await TestUtils.waitForCondition(
+        () =>
+          ctx.commands
+            .getSnapshot()
+            .tabs.some(row => row.title === "Background Idle 1")
+      );
+      bgTab.setAttribute("label", "Background Idle 2");
+      await new Promise(r =>
+        win.requestAnimationFrame(() => win.requestAnimationFrame(r))
+      );
+      Assert.ok(
+        Boolean(doc.getElementById("zoar-tab-atlas")),
+        "Tab Atlas stays open across background tab creation and title updates"
+      );
+      Assert.equal(
+        doc.activeElement,
+        nameInput,
+        "Workspace editor input retains focus during background tab reconciliation"
+      );
+      Assert.equal(
+        nameInput.value,
+        "Idle Draft",
+        "Unsaved workspace name draft survives background tab updates"
+      );
+      Assert.equal(
+        doc.getElementById("zoar-keyset"),
+        initialKeyset,
+        "Background tab updates do not thrash or recreate #zoar-keyset"
+      );
+      BrowserTestUtils.removeTab(bgTab);
+      await new Promise(r =>
+        win.requestAnimationFrame(() => win.requestAnimationFrame(r))
+      );
+      Assert.ok(
+        Boolean(doc.getElementById("zoar-tab-atlas")),
+        "Tab Atlas stays open when a background tab closes"
+      );
+      EventUtils.synthesizeKey("KEY_Escape", {}, win);
+      await live(ctx, "cancelled");
+
+      // 3. Unknown / security / permission panels STILL fail closed and dismiss Tab Atlas.
+      const unknownPanel = doc.createXULElement("panel");
+      unknownPanel.id = "zoar-test-unknown-panel";
+      doc.documentElement.append(unknownPanel);
+      try {
+        unknownPanel.dispatchEvent(
+          new win.Event("popupshowing", { bubbles: true, cancelable: true })
+        );
+        await TestUtils.waitForCondition(
+          () => !doc.getElementById("zoar-tab-atlas"),
+          "Unknown non-allowlisted panel fails closed and dismisses Tab Atlas"
+        );
+      } finally {
+        unknownPanel.remove();
+      }
+
+      // 4. Legitimate security/permission/identity popup still dismisses immediately.
+      atlasBtn.click();
+      await TestUtils.waitForCondition(() => doc.getElementById("zoar-tab-atlas"));
+      const identityPopup =
+        doc.getElementById("identity-popup") ||
+        doc.getElementById("notification-popup");
+      Assert.ok(identityPopup, "Native security/identity popup exists");
+      identityPopup.dispatchEvent(
+        new win.Event("popupshowing", { bubbles: true, cancelable: true })
+      );
+      await TestUtils.waitForCondition(
+        () => !doc.getElementById("zoar-tab-atlas"),
+        "Native security/identity popup immediately dismisses Tab Atlas"
+      );
+    } finally {
+      await BrowserTestUtils.closeWindow(win);
+    }
+  }
+);
+
+add_task(
+  async function test_tab_atlas_mouse_movement_and_nac_tooltip_stability() {
+    const { resolvePopupTarget, isPassiveNonSecurityPopup } =
+      ChromeUtils.importESModule(
+        "moz-src:///browser/components/zoar/ui/chrome/NativeOverlay.sys.mjs"
+      );
+    const ctx = await openEditorWindow();
+    const { win } = ctx;
+    const doc = win.document;
+    try {
+      const panel = await TestUtils.waitForCondition(() =>
+        doc.getElementById("zoar-tab-atlas")
+      );
+
+      // 1. Unit-verify resolvePopupTarget prefers originalTarget for NAC tooltips
+      //    retargeted to <html id="main-window">, while preserving fail-closed
+      //    for security panels.
+      const fakeNacTooltip = doc.createXULElement("tooltip");
+      const retargetedEvent = {
+        target: doc.documentElement,
+        originalTarget: fakeNacTooltip,
+      };
+      Assert.equal(
+        resolvePopupTarget(retargetedEvent),
+        fakeNacTooltip,
+        "resolvePopupTarget resolves native-anonymous tooltip via originalTarget"
+      );
+      Assert.ok(
+        isPassiveNonSecurityPopup(resolvePopupTarget(retargetedEvent)),
+        "Retargeted NAC tooltip is classified as passive non-security popup"
+      );
+      const secPanel = doc.getElementById("notification-popup");
+      Assert.ok(
+        !isPassiveNonSecurityPopup(
+          resolvePopupTarget({ target: secPanel, originalTarget: secPanel })
+        ),
+        "Security panel remains fail-closed in resolvePopupTarget"
+      );
+
+      // 2. Dispatch retargeted popupshowing on documentElement (simulating Gecko's
+      //    default chrome NAC tooltip fired on mouse movement over Tab Atlas).
+      const nacEvent = new win.Event("popupshowing", {
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(nacEvent, "originalTarget", {
+        value: fakeNacTooltip,
+        configurable: true,
+      });
+      doc.documentElement.dispatchEvent(nacEvent);
+      await new Promise(r => win.requestAnimationFrame(r));
+      Assert.ok(
+        Boolean(doc.getElementById("zoar-tab-atlas")),
+        "Retargeted NAC tooltip popupshowing does not close Tab Atlas"
+      );
+
+      // 3. Continuous pointer/mouse movement across Tab Atlas, Flex Island,
+      //    toolbar, and content area must NEVER close Tab Atlas.
+      const targets = [
+        panel,
+        panel.querySelector(".zoar-atlas-card") || panel,
+        doc.getElementById("urlbar"),
+        doc.getElementById("unified-extensions-button"),
+        doc.getElementById("zoar-clock-button"),
+        doc.getElementById("nav-bar"),
+        win.gBrowser.selectedBrowser,
+      ].filter(Boolean);
+
+      for (const el of targets) {
+        const r = el.getBoundingClientRect();
+        const cx = Math.round(r.left + Math.max(2, r.width / 2));
+        const cy = Math.round(r.top + Math.max(2, r.height / 2));
+        for (const type of [
+          "pointerover",
+          "mouseover",
+          "pointermove",
+          "mousemove",
+          "pointerout",
+          "mouseout",
+        ]) {
+          el.dispatchEvent(
+            new win.MouseEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              clientX: cx,
+              clientY: cy,
+            })
+          );
+        }
+      }
+      await new Promise(r =>
+        win.requestAnimationFrame(() => win.requestAnimationFrame(r))
+      );
+      Assert.ok(
+        Boolean(doc.getElementById("zoar-tab-atlas")),
+        "Continuous mouse/pointer movement across Atlas, Flex Island, and content keeps Tab Atlas open"
+      );
+
+      // 4. Repeat while editing a new workspace name — draft and focus must survive.
+      const wsTrigger = panel.querySelector(
+        ".zoar-atlas-workspace-menu, [data-atlas-edit='workspace']"
+      );
+      if (wsTrigger) {
+        wsTrigger.click();
+        const createBtn = panel.querySelector(
+          "[data-atlas-action='create-workspace'], [data-atlas-edit='workspace-create']"
+        );
+        if (createBtn) {
+          createBtn.click();
+          const input = await TestUtils.waitForCondition(() =>
+            panel.querySelector("input")
+          );
+          input.value = "Pointer Safe Draft";
+          input.dispatchEvent(new win.Event("input", { bubbles: true }));
+          doc.documentElement.dispatchEvent(nacEvent);
+          win.gBrowser.selectedBrowser.dispatchEvent(
+            new win.MouseEvent("mousemove", { bubbles: true, clientX: 50, clientY: 400 })
+          );
+          await new Promise(r => win.requestAnimationFrame(r));
+          Assert.ok(
+            Boolean(doc.getElementById("zoar-tab-atlas")),
+            "Tab Atlas stays open during mouse movement while creating a workspace"
+          );
+          Assert.equal(
+            input.value,
+            "Pointer Safe Draft",
+            "Workspace draft text preserved across mouse movement and NAC tooltip events"
+          );
+        }
+      }
+
+      // 5. Intentional Escape still closes Tab Atlas cleanly.
+      EventUtils.synthesizeKey("KEY_Escape", {}, win);
+      if (doc.getElementById("zoar-tab-atlas")) {
+        EventUtils.synthesizeKey("KEY_Escape", {}, win);
+      }
+      await TestUtils.waitForCondition(
+        () => !doc.getElementById("zoar-tab-atlas"),
+        "Intentional Escape closes Tab Atlas after mouse movement checks"
+      );
+    } finally {
+      await BrowserTestUtils.closeWindow(win);
+    }
+  }
+);

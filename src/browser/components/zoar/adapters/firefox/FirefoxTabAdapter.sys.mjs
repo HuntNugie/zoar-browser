@@ -388,10 +388,13 @@ export class FirefoxTabAdapter {
     });
   }
 
-  selectTab(id) {
+  selectTab(id, { liveOnly = false } = {}) {
     return this.#run(browser => {
       const tab = this.#liveTab(browser, id);
-      if (!tab) {
+      if (
+        !tab ||
+        (liveOnly && (!tab.linkedPanel || tab.hasAttribute("pending") || tab.hidden))
+      ) {
         return { status: "invalid-target" };
       }
       browser.selectedTab = tab;

@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-#navigator-toolbox[data-zoar-tab-strip-hidden]:not([data-zoar-show-bookmarks])
+#navigator-toolbox:is([data-zoar-tab-strip-hidden], [data-zoar-chrome], [data-zoar-private-chrome]):not([data-zoar-show-bookmarks])
   > #PersonalToolbar:not(:has(#PlacesToolbarItems > :is(toolbarbutton, toolbarseparator),
                              > :is(toolbarbutton, toolbaritem):not(#personal-bookmarks, #import-button, [hidden]))) {
   display: none;

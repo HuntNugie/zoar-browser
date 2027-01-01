@@ -122,7 +122,6 @@ add_task(async function test_ai_agents_settings_multi_agent_audit_and_emergency_
     selectedWorkspaceIds: [
       ZoarWindow.getCommands(win).getSnapshot().graph.defaultWorkspaceId,
     ],
-    ttlMs: 300_000,
   });
   Assert.ok(grantRes.ok, "Metadata grant issued for Agent One");
   ZoarMcpGateway.auditLog.record({
@@ -149,14 +148,14 @@ add_task(async function test_ai_agents_settings_multi_agent_audit_and_emergency_
     "Both connected agents displayed truthfully"
   );
 
-  // Verify Agent One shows capability pills & expiry countdown; Agent Two shows Connection only
+  // Verify Agent One shows capability pills; Agent Two shows Connection only
   const row1 = doc.querySelector(`[data-agent-id="${a1.grant.agentId}"]`);
   const row2 = doc.querySelector(`[data-agent-id="${a2.grant.agentId}"]`);
   Assert.equal(row1.dataset.agentStatus, "metadata_active");
   Assert.equal(row2.dataset.agentStatus, "connection_only");
   Assert.equal(row1.querySelectorAll(".zf-cap-pill").length, 3, "All 3 read-only capability chips rendered");
-  Assert.ok(row1.querySelector(".zf-agent-expiry"), "Expiry display present on Agent One");
-  Assert.ok(row2.querySelector(".zf-agent-expiry"), "Expiry display present on Agent Two");
+  Assert.ok(!row1.querySelector(".zf-agent-expiry"), "Permission has no countdown");
+  Assert.ok(!row2.querySelector(".zf-agent-expiry"), "Connection has no countdown");
 
   // Per-agent revoke on Agent One drops Agent One to connection-only without affecting Agent Two
   row1.querySelector(`[data-revoke-metadata-agent="${a1.grant.agentId}"]`).click();

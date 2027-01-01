@@ -368,6 +368,28 @@ add_task(async function test_radial_mru_tab_switcher_semantics_and_overflow() {
   const tC = await addLoadedTab(ctx, "laravel", "Laravel Docs");
   const tPending1 = await addLazyTab(ctx, "pending-one", "Pending One");
   const tPending2 = await addLazyTab(ctx, "pending-two", "Pending Two");
+  const { id: workspaceId } = await exec(ctx, "workspace.create", {
+    name: "Radial fixture",
+    color: "#6750aa",
+    order: 10,
+  });
+  const parent = await exec(ctx, "folder.create", {
+    workspaceId,
+    parentId: null,
+    name: "Radial parent",
+    order: 0,
+    position: { x: 0, y: 0 },
+  });
+  const { id: folderId } = await exec(ctx, "folder.create", {
+    workspaceId,
+    parentId: parent.id,
+    name: "Radial child",
+    order: 0,
+    position: { x: 0, y: 0 },
+  });
+  for (const { id } of [tC, tPending1]) {
+    await exec(ctx, "tab.move", { tabId: id, workspaceId, folderId });
+  }
 
   let pending1Ins = 0;
   let pending2Ins = 0;
@@ -413,15 +435,18 @@ add_task(async function test_radial_mru_tab_switcher_semantics_and_overflow() {
     tC.id,
     "ArrowRight advances MRU highlight to Laravel Docs"
   );
-  const pendingNode = radial.querySelector(`[data-radial-tab="${tPending1.id}"]`);
-  pendingNode.dispatchEvent(new ctx.win.PointerEvent("pointerover", { bubbles: true }));
+  const backgroundNode = radial.querySelector(`[data-radial-tab="${tB.id}"]`);
+  backgroundNode.dispatchEvent(new ctx.win.PointerEvent("pointerover", { bubbles: true }));
   Assert.equal(
-    radial.querySelector('[data-radial-highlighted]').dataset.radialTab,
-    tPending1.id,
-    "Pointer hover updates preview highlight"
+    radial.querySelector("[data-radial-highlighted]").dataset.radialTab,
+    tB.id,
+    "Pointer hover updates the live preview highlight"
   );
+  for (const { tab, id } of [tPending1, tPending2]) {
+    Assert.ok(!radial.querySelector(`[data-radial-tab="${id}"]`), "No pending candidate");
+    Assert.ok(!tab.linkedPanel, "Opening and browsing Radial leaves pending tabs unloaded");
+  }
   Assert.equal(ctx.win.gBrowser.selectedTab, tA.tab, "Hover does not switch active tab");
-  Assert.ok(!tPending1.tab.linkedPanel && !tPending2.tab.linkedPanel);
   Assert.equal(pending1Ins, 0);
   Assert.equal(docRequests, docsBefore);
 
@@ -472,7 +497,11 @@ add_task(async function test_radial_mru_tab_switcher_semantics_and_overflow() {
     "Updated MRU puts prior active tab (GitHub) as previous MRU highlight"
   );
 
-  // Close tB while Radial is open -> pruned safely without reshuffling tC/tA.
+  // A real visit remains in Places after the tab closes.
+  const { PlacesTestUtils } = ChromeUtils.importESModule(
+    "resource://testing-common/PlacesTestUtils.sys.mjs"
+  );
+  await PlacesTestUtils.addVisits(tB.url);
   ctx.win.gBrowser.removeTab(tB.tab, { animate: false });
   await TestUtils.waitForCondition(
     () => !radial3.querySelector(`[data-radial-tab="${tB.id}"]`)
@@ -483,32 +512,38 @@ add_task(async function test_radial_mru_tab_switcher_semantics_and_overflow() {
     "Frozen session kept highlight stable after another tab closed"
   );
 
-  // Confirm pending tab via mouse click -> restores ONLY tPending1, NOT tPending2!
-  const loadedPending1 = BrowserTestUtils.browserLoaded(
-    ctx.win.gBrowser.selectedBrowser,
-    false,
-    tPending1.url
-  ).catch(() => {});
-  radial3.querySelector(`[data-radial-tab="${tPending1.id}"]`).click();
+  // Discarding a live tab removes it during the same open switcher session.
+  Assert.ok(ctx.win.gBrowser.discardBrowser(tA.tab, true));
   await TestUtils.waitForCondition(
-    () =>
-      !ctx.win.document.getElementById("zoar-radial-switcher") &&
-      ctx.win.gBrowser.selectedTab === tPending1.tab &&
-      Boolean(tPending1.tab.linkedPanel)
+    () => !radial3.querySelector(`[data-radial-tab="${tA.id}"]`)
   );
-  await BrowserTestUtils.browserLoaded(
-    tPending1.tab.linkedBrowser,
-    false,
-    tPending1.url
-  ).catch(() => {});
-  void loadedPending1;
-  Assert.equal(pending1Ins, 1, "Explicit selection loaded only target pending tab");
-  Assert.equal(pending2Ins, 0, "Other pending tab remained unloaded");
-  Assert.ok(!tPending2.tab.linkedPanel);
+  Assert.ok(!tA.tab.linkedPanel, "Discarded tab remains suspended");
+  const staleSelection = await exec(ctx, "tab.selectLive", { tabId: tA.id });
+  Assert.equal(staleSelection.status, "invalid-target", "A stale selection cannot wake the discarded tab");
+  Assert.equal(ctx.win.gBrowser.selectedTab, tC.tab);
+  Assert.equal(pending1Ins + pending2Ins, 0, "Pending browsers were never inserted");
+  const { PlacesUtils } = ChromeUtils.importESModule(
+    "resource://gre/modules/PlacesUtils.sys.mjs"
+  );
+  Assert.ok(await PlacesUtils.history.fetch(tB.url), "The closed tab remains in history");
+  Assert.ok(!radial3.querySelector(`[data-radial-tab="${tB.id}"]`), "Closed tab stays excluded");
 
-  // Add enough lazy tabs to exceed ring capacity (8) and verify overflow list + narrow fallback.
-  for (let i = 0; i < 6; i++) {
-    await addLazyTab(ctx, `extra-${i}`, `Extra Tab ${i}`);
+  const newURL = baseUrl + "radial-open-live";
+  const newTab = ctx.win.gBrowser.addWebTab(newURL);
+  const newId = await TestUtils.waitForCondition(
+    () => ctx.commands.getSnapshot().tabs.find(row => row.url === newURL)?.persistentId
+  );
+  await TestUtils.waitForCondition(
+    () => radial3.querySelector(`[data-radial-tab="${newId}"]`),
+    "A new live background tab appears in the existing switcher"
+  );
+  Assert.equal(ctx.win.gBrowser.selectedTab, tC.tab);
+  ctx.win.gBrowser.removeTab(newTab, { animate: false });
+  EventUtils.synthesizeKey("KEY_Escape", {}, ctx.win);
+
+  // Ring capacity and narrow overflow are measured against live tabs only.
+  for (let i = 0; i < 8; i++) {
+    await addLoadedTab(ctx, `extra-${i}`, `Extra Tab ${i}`);
   }
   focusChrome(ctx.win);
   EventUtils.synthesizeKey("R", { altKey: true, shiftKey: true }, ctx.win);
@@ -537,8 +572,8 @@ add_task(async function test_radial_mru_tab_switcher_semantics_and_overflow() {
   );
   Assert.equal(
     radialOverflow.querySelectorAll(".zoar-radial-row").length,
-    ctx.win.gBrowser.openTabs.length,
-    "Narrow list fallback makes every open tab reachable"
+    ctx.win.gBrowser.openTabs.filter(tab => tab.linkedPanel && !tab.hasAttribute("pending")).length,
+    "Narrow list fallback makes every live tab reachable"
   );
   EventUtils.synthesizeKey("KEY_Escape", {}, ctx.win);
   await TestUtils.waitForCondition(
@@ -641,7 +676,9 @@ add_task(async function test_radial_mru_tab_switcher_semantics_and_overflow() {
     () => ctx.win.document.getElementById("zoar-radial-switcher"),
     "Ctrl+Shift+Tab opens Radial Switcher in reverse"
   );
-  const lastIdx = String(ctx.win.gBrowser.openTabs.length - 1);
+  const lastIdx = String(
+    ctx.win.gBrowser.openTabs.filter(tab => tab.linkedPanel && !tab.hasAttribute("pending")).length - 1
+  );
   Assert.equal(
     radialRev.querySelector("[data-radial-highlighted]")?.dataset.radialIndex,
     lastIdx,
@@ -741,4 +778,37 @@ add_task(async function test_radial_mru_tab_switcher_semantics_and_overflow() {
   await BrowserTestUtils.closeWindow(privWin);
   await BrowserTestUtils.closeWindow(otherWin);
   await BrowserTestUtils.closeWindow(ctx.win);
+});
+
+add_task(async function test_radial_ctrl_tab_preserves_a_single_live_tab() {
+  await SpecialPowers.pushPrefEnv({ set: [["ui.prefersReducedMotion", 1]] });
+  const ctx = await openNavWindow();
+  const browser = ctx.win.gBrowser;
+  const active = browser.selectedTab;
+  try {
+    const pending = await addLazyTab(ctx, "single-live-pending", "Saved");
+    let insertions = 0;
+    pending.tab.addEventListener("TabBrowserInserted", () => insertions++);
+    focusChrome(ctx.win);
+    EventUtils.synthesizeKey("KEY_Tab", { ctrlKey: true }, ctx.win);
+    await new Promise(resolve => ctx.win.requestAnimationFrame(resolve));
+    Assert.ok(!ctx.win.document.getElementById("zoar-radial-switcher"),
+      "Ctrl+Tab is a no-op when there is no other live tab");
+    Assert.equal(browser.selectedTab, active);
+    Assert.equal(insertions, 0);
+
+    EventUtils.synthesizeKey("R", { altKey: true, shiftKey: true }, ctx.win);
+    const radial = await TestUtils.waitForCondition(
+      () => ctx.win.document.getElementById("zoar-radial-switcher")
+    );
+    Assert.equal(radial.querySelectorAll('[data-radial-tab]').length, 1);
+    Assert.equal(ctx.win.getComputedStyle(radial).animationName, "none");
+    EventUtils.synthesizeKey("KEY_Enter", {}, ctx.win);
+    await TestUtils.waitForCondition(() => !radial.isConnected);
+    Assert.equal(browser.selectedTab, active);
+    Assert.ok(!pending.tab.linkedPanel);
+  } finally {
+    await SpecialPowers.popPrefEnv();
+    await BrowserTestUtils.closeWindow(ctx.win);
+  }
 });

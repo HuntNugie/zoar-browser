@@ -430,7 +430,6 @@ add_task(async function test_5d_5e_multi_agent_isolation_anti_drift_and_selectiv
     capabilities: [CAP_WORKSPACES_READ, CAP_FOLDERS_READ, CAP_TABS_READ],
     selectedWorkspaceIds: ["ws-alpha"],
     selectedTabIds: null,
-    ttlMs: 120_000,
   });
   Assert.ok(grantA.ok, "Grant A succeeded");
 
@@ -441,7 +440,6 @@ add_task(async function test_5d_5e_multi_agent_isolation_anti_drift_and_selectiv
     capabilities: [CAP_WORKSPACES_READ, CAP_TABS_READ],
     selectedWorkspaceIds: ["ws-beta"],
     selectedTabIds: null,
-    ttlMs: 120_000,
   });
   Assert.ok(grantB.ok, "Grant B succeeded");
 

@@ -113,10 +113,10 @@ async function ensureOwnedEndpointDir(profileDir) {
 
 /**
  * Atomically creates a fresh 0o700 `zm-*` runtime directory inside a verified
- * safe runtime root ($XDG_RUNTIME_DIR or sticky /tmp) with sun_path <= 96 bytes.
+ * shared runtime root (/run/user/<uid> or sticky /tmp) with sun_path <= 96 bytes.
  */
 async function createManagedRuntimeDir(shortId) {
-  const roots = getSafeRuntimeRoots();
+  const roots = getSafeRuntimeRoots({ includeLegacyXdg: false });
   for (const rootDir of roots) {
     const sampleSock = PathUtils.join(
       rootDir,
@@ -273,12 +273,17 @@ export async function cleanupStaleRuntimeFiles(profileDir) {
 
   report.checked = true;
 
-  // Sweep any leftover non-symlink owned temp files inside zoar-mcp/.
+  // Sweep any leftover non-symlink owned temp files or stale pairing challenge inside zoar-mcp/.
   try {
     const children = await IOUtils.getChildren(endpointDir);
     for (const child of children) {
       const name = PathUtils.filename(child);
-      if (name.startsWith("endpoint.tmp") || name === "endpoint.json.tmp") {
+      if (
+        name.startsWith("endpoint.tmp") ||
+        name === "endpoint.json.tmp" ||
+        name === "pairing-challenge.json" ||
+        name.startsWith("challenge.tmp")
+      ) {
         safeUnlinkOwnedLeafSync(child, "file");
       }
     }

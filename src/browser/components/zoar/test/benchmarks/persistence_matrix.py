@@ -336,7 +336,7 @@ def write_prefs(profile, port, **extra):
 
 
 @contextlib.contextmanager
-def browser(binary, output, profile, label, private=False, **prefs):
+def browser(binary, output, profile, label, private=False, *, socket_timeout=None, **prefs):
     port = port_number()
     write_prefs(profile, port, **prefs)
     command = [str(binary), "--new-instance", "--profile", str(profile), "--marionette", "--remote-allow-system-access"]
@@ -349,7 +349,7 @@ def browser(binary, output, profile, label, private=False, **prefs):
         )
         client = None
         try:
-            client = Marionette(port, proc)
+            client = Marionette(port, proc, socket_timeout=socket_timeout)
             yield client, proc
             if proc.poll() is None:
                 with contextlib.suppress(EOFError, BrokenPipeError, ConnectionResetError):
@@ -476,6 +476,76 @@ def matrix(binary, output, server, selected):
             results[phase] = restored
         print("PASS abrupt restart", phase, flush=True)
 
+    if "watchdog" in selected:
+        profile = output / "profile-watchdog"
+        copy_profile(original, profile)
+        with browser(binary, output, profile, "watchdog-launch") as (client, proc):
+            state(client, base)
+            script(client, base, "const task = checkpoint; begin(); return true;")
+            result(client, base)
+            crash_browser(proc, binary, profile)
+
+        watchdog_prefs = {
+            "browser.startup.page": 1,
+            "browser.sessionstore.max_resumed_crashes": 0,
+            "browser.sessionstore.restore_on_demand": False,
+            "browser.sessionstore.restore_pinned_tabs_on_demand": False,
+        }
+        server_before = server.counts("/w")["documents"]
+        with browser(binary, output, profile, "watchdog-relaunch", **watchdog_prefs) as (client, _):
+            restored = state(client, base)
+            geometry = script(client, base, """
+const { SessionStartup } = ChromeUtils.importESModule("resource:///modules/sessionstore/SessionStartup.sys.mjs");
+return {
+  crashDetected: SessionStartup.willRestoreAsCrashed(),
+  windows: normal.map(win => ({
+    selected: win.gBrowser.currentURI.spec,
+    stripHeight: win.document.getElementById("TabsToolbar").getBoundingClientRect().height,
+    pending: win.gBrowser.openTabs.filter(tab => urlOf(tab)?.startsWith(base))
+      .map(tab => tab.hasAttribute("pending")),
+    legacy: win.gBrowser.openTabs.some(tab => urlOf(tab)?.startsWith("about:sessionrestore")),
+  })),
+};
+""")
+            require(geometry["crashDetected"], "Gecko detected the forced termination")
+            for win in geometry["windows"]:
+                require(win == {
+                    "selected": "about:blank", "stripHeight": 0,
+                    "pending": [True, True], "legacy": False,
+                }, "Watchdog held restored tabs without opening a legacy page", win)
+            require(server.counts("/w")["documents"] == server_before,
+                    "No restored document loaded before being selected")
+            require(restored["graph"] == seeded["graph"], "Watchdog kept the workspace graph")
+            for before, after in zip(seeded["windows"], restored["windows"], strict=True):
+                require(after["selectedWorkspaceId"] == before["selectedWorkspaceId"],
+                        "Watchdog kept the selected workspace")
+                for old, new in zip(before["tabs"], after["tabs"], strict=True):
+                    require(new == {**old, "selected": False, "lazy": new["lazy"]},
+                            "Watchdog kept history, membership, and native tab data", new)
+
+            anchor = find(restored, "/w0/selected")
+            script(client, base, """
+const win = normal.find(w => w.gBrowser.openTabs.some(tab => native(tab)?.id === params[0]));
+win.document.getElementById("zoar-atlas-button").click();
+return true;
+""", anchor["metadata"]["id"])
+            wait_for(lambda: script(client, base, """
+for (const win of normal) {
+  const card = win.document.querySelector(`[data-atlas-tab="${params[0]}"]`);
+  if (card) {
+    card.click();
+    return true;
+  }
+}
+return false;
+""", anchor["metadata"]["id"]), "Recovered tab card in Atlas")
+            wait_for(lambda: script(client, base, """
+return normal.some(win => win.gBrowser.currentURI.spec === params[0] &&
+  !win.gBrowser.selectedTab.hasAttribute("pending"));
+""", anchor["url"]), "Atlas selected and loaded the recovered tab")
+            results["watchdog"] = {"session": restored, "startup": geometry}
+        print("PASS watchdog suspended recovered tabs and Atlas reopened a tab", flush=True)
+
     if "recovery" in selected:
         profile = output / "profile-recovery"
         copy_profile(original, profile)
@@ -595,7 +665,7 @@ def main():
     parser.add_argument("--output", required=True, type=pathlib.Path)
     parser.add_argument("--cases", nargs="+", default=[
         "clean", "graph-only", "before-save", "after-save", "graph-write",
-        "reconcile", "recovery", "privacy", "prefs",
+        "reconcile", "watchdog", "recovery", "privacy", "prefs",
     ])
     args = parser.parse_args()
     output = args.output.resolve()

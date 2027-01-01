@@ -6,22 +6,16 @@
  * Parent-process fail-closed profile eligibility enforcement for local MCP IPC (SEC-B1).
  *
  * Security invariants:
- * - Local MCP IPC is strictly prohibited on ordinary/daily profiles and when the
- *   latched Zoar master switch (`zoar.enabled`) is disabled.
- * - Requires ALL of:
+ * - Production IPC is limited to owner-only profiles in Zoar's installed Linux
+ *   profile namespace. The Settings controller obtains fresh session consent.
+ * - The isolated development route keeps its original provisioning checks.
+ * - Both routes require:
  *   1. Latched `ZoarFeatureFlags.enabled === true`.
  *   2. Non-private window context (when window is supplied).
  *   3. Valid, non-symlink, owner-UID profile directory that is NOT the registered
  *      default Firefox profile (`nsIToolkitProfileService.defaultProfile`).
- *   4. Explicit pref opt-in `zoar.mcp.isolatedTestProfile === true` (default false;
- *      NEVER auto-set by Zoar production code).
- *   5. Explicit, non-symlink, owner-UID, restrictive-mode (`0o600`), bounded
- *      provisioning marker file `<profileDir>/zoar-mcp-isolated.json` whose
- *      `profilePath` strictly matches the exact canonical `profileDir` (preventing
- *      blindly copied markers from authorizing another profile).
- * - Threat-model honesty: profile provisioning prevents accidental activation on
- *   ordinary/daily profiles; it is NOT an OS-level isolation boundary against a
- *   malicious process already executing under the same OS user UID.
+ * - Neither profile route is an OS isolation boundary against another process
+ *   executing as the same OS user.
  */
 
 import { ZoarFeatureFlags } from "moz-src:///browser/components/zoar/ZoarFeatureFlags.sys.mjs";
@@ -30,6 +24,13 @@ import {
   verifyNoSymlinkAncestors,
   verifyOwnedNonSymlink,
 } from "moz-src:///browser/components/zoar/mcp/PosixPathSafety.sys.mjs";
+import {
+  installedWindowsPipeHelperPath,
+  installedWindowsSidecarPath,
+  isWindowsPlatform,
+  isWindowsZoarManagedProfile,
+  verifyWindowsNonSymlinkPath,
+} from "moz-src:///browser/components/zoar/mcp/WindowsPathSafety.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -37,10 +38,42 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 
 export const ISOLATED_PROFILE_PREF = "zoar.mcp.isolatedTestProfile";
+export const WINDOWS_MCP_ENABLED_PREF = "zoar.mcp.windows.enabled";
 export const ISOLATED_PROFILE_MARKER_NAME = "zoar-mcp-isolated.json";
 const MAX_MARKER_BYTES = 2048;
 const ALLOWED_TEST_ORIGIN_RE = /^http:\/\/(?:127\.0\.0\.1|localhost):\d{2,5}$/;
 const MAX_ALLOWED_TEST_ORIGINS = 8;
+
+export function installedSidecarPath() {
+  if (isWindowsPlatform()) {
+    return installedWindowsSidecarPath();
+  }
+  try {
+    const file = Services.dirsvc.get("GreD", Ci.nsIFile);
+    for (const part of ["zoar-mcp-sidecar", "dist", "src", "index.js"]) {
+      file.append(part);
+    }
+    return file.isFile() && verifyNoSymlinkAncestors(file.path, "/").ok
+      ? file.path : null;
+  } catch {
+    return null;
+  }
+}
+
+function isZoarManagedProfile(profileDir) {
+  try {
+    const dataDir = Services.env.get("XDG_DATA_HOME") || PathUtils.join(
+      Services.dirsvc.get("Home", Ci.nsIFile).path, ".local", "share"
+    );
+    if (!dataDir.startsWith("/")) {
+      return false;
+    }
+    const root = PathUtils.normalize(PathUtils.join(dataDir, "zoar-browser", "profiles"));
+    return PathUtils.parent(profileDir) === root;
+  } catch {
+    return false;
+  }
+}
 
 function isRegisteredDefaultProfile(normalizedProfileDir) {
   try {
@@ -131,6 +164,156 @@ export function evaluateMcpProfileEligibility({
     });
   }
 
+  // 2a. Native Windows MCP eligibility path (gated OFF by default until Windows
+  // G5 native security validation passes and Product Owner approves enabling).
+  if (isWindowsPlatform()) {
+    let winEnabled = false;
+    try {
+      winEnabled = prefs.getBoolPref(WINDOWS_MCP_ENABLED_PREF, false) === true;
+    } catch {
+      winEnabled = false;
+    }
+    if (!winEnabled) {
+      return Object.freeze({
+        eligible: false,
+        code: "PERMISSION_DENIED",
+        reason: "windows_mcp_disabled_pending_validation",
+        message:
+          "Windows local MCP Bridge is disabled pending native Windows security validation.",
+      });
+    }
+
+    const winProfileCheck = verifyWindowsNonSymlinkPath(profileDir, {
+      expectedType: "dir",
+    });
+    if (!winProfileCheck.ok) {
+      return Object.freeze({
+        eligible: false,
+        code: "PERMISSION_DENIED",
+        reason: `unsafe_profile_dir:${winProfileCheck.reason}`,
+        message:
+          "Local MCP IPC refused an unsafe or symlinked Windows profile directory.",
+      });
+    }
+    const normalizedWinProfile = PathUtils.normalize(winProfileCheck.path);
+    if (isRegisteredDefaultProfile(normalizedWinProfile)) {
+      return Object.freeze({
+        eligible: false,
+        code: "PERMISSION_DENIED",
+        reason: "default_profile_forbidden",
+        message:
+          "Local MCP IPC cannot be enabled on the default Firefox profile.",
+      });
+    }
+
+    const pipeHelper = installedWindowsPipeHelperPath();
+    const sidecarPath = installedWindowsSidecarPath();
+    if (!pipeHelper || !sidecarPath) {
+      return Object.freeze({
+        eligible: false,
+        code: "PERMISSION_DENIED",
+        reason: !pipeHelper
+          ? "missing_windows_pipe_helper"
+          : "missing_installed_sidecar",
+        message: "The installed Zoar Windows MCP companion is unavailable.",
+      });
+    }
+
+    if (isWindowsZoarManagedProfile(normalizedWinProfile)) {
+      return Object.freeze({
+        eligible: true,
+        profileKind: "production",
+        reason: "zoar_managed_windows_profile",
+        message: "Local Windows Zoar profile, current browser session only",
+        sidecarPath,
+        pipeHelperPath: pipeHelper,
+        allowedTestOrigins: Object.freeze([]),
+      });
+    }
+
+    let optInPref = false;
+    try {
+      optInPref = prefs.getBoolPref(ISOLATED_PROFILE_PREF, false) === true;
+    } catch {
+      optInPref = false;
+    }
+    if (!optInPref) {
+      return Object.freeze({
+        eligible: false,
+        code: "PERMISSION_DENIED",
+        reason: "profile_not_provisioned",
+        message:
+          "Local MCP IPC requires an installed Zoar profile or an explicitly provisioned isolated test profile.",
+      });
+    }
+    const markerPath = PathUtils.join(
+      normalizedWinProfile,
+      ISOLATED_PROFILE_MARKER_NAME
+    );
+    const markerCheck = verifyWindowsNonSymlinkPath(markerPath, {
+      expectedType: "file",
+    });
+    if (!markerCheck.ok) {
+      return Object.freeze({
+        eligible: false,
+        code: "PERMISSION_DENIED",
+        reason: `invalid_isolation_marker:${markerCheck.reason}`,
+        message:
+          "Isolated test profile provisioning marker is missing or invalid.",
+      });
+    }
+    const readRes = readLocalFileUtf8Sync(markerPath, MAX_MARKER_BYTES);
+    if (!readRes.ok) {
+      return Object.freeze({
+        eligible: false,
+        code: "PERMISSION_DENIED",
+        reason: readRes.reason,
+        message:
+          "Isolated test profile provisioning marker could not be read safely.",
+      });
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(readRes.text);
+    } catch {
+      return Object.freeze({
+        eligible: false,
+        code: "PERMISSION_DENIED",
+        reason: "malformed_isolation_marker",
+        message:
+          "Isolated test profile provisioning marker contains malformed JSON.",
+      });
+    }
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed) ||
+      parsed.version !== 1 ||
+      parsed.isolatedTestProfile !== true ||
+      typeof parsed.profilePath !== "string" ||
+      PathUtils.normalize(parsed.profilePath).toLowerCase() !==
+        normalizedWinProfile.toLowerCase()
+    ) {
+      return Object.freeze({
+        eligible: false,
+        code: "PERMISSION_DENIED",
+        reason: "copied_or_mismatched_marker",
+        message:
+          "Isolated test profile marker is invalid or bound to a different profile directory.",
+      });
+    }
+    return Object.freeze({
+      eligible: true,
+      code: null,
+      reason: "verified_isolated_test_profile",
+      profileDir: normalizedWinProfile,
+      sidecarPath,
+      pipeHelperPath: pipeHelper,
+      allowedTestOrigins: Object.freeze([]),
+      message: "Verified isolated Windows test profile",
+    });
+  }
+
   // 2b. Verified Linux x86-64 glibc ABI guard (fail closed on unsupported OS/arch/libc
   // without interfering with normal browsing).
   const platformSupport = getPosixPlatformSupport();
@@ -140,7 +323,7 @@ export function evaluateMcpProfileEligibility({
       code: "PERMISSION_DENIED",
       reason: `unsupported_platform_abi:${platformSupport.reason}`,
       message:
-        "Local MCP IPC is only supported on verified Linux x86-64 glibc systems in this milestone.",
+        "The local MCP Bridge is available on supported Linux x86-64 installations.",
     });
   }
 
@@ -180,6 +363,33 @@ export function evaluateMcpProfileEligibility({
       reason: "default_profile_forbidden",
       message:
         "Local MCP IPC cannot be enabled on the default browser profile.",
+    });
+  }
+
+  if (isZoarManagedProfile(normalizedProfileDir)) {
+    const sidecarPath = installedSidecarPath();
+    const profiles = PathUtils.parent(normalizedProfileDir);
+    const profileRoot = verifyOwnedNonSymlink(profiles, {
+      expectedType: "dir", requireRestrictiveMode: false,
+    });
+    // Older launchers created the intermediate profiles directory with the
+    // user's umask. Its enclosing Zoar data directory must fence all access.
+    const dataRoot = verifyOwnedNonSymlink(PathUtils.parent(profiles), { expectedType: "dir" });
+    const safe = dataRoot.ok && profileRoot.ok &&
+      (profileDirCheck.stat.perms & 0o077) === 0;
+    return Object.freeze(sidecarPath && safe ? {
+      eligible: true,
+      profileKind: "production",
+      reason: "zoar_managed_profile",
+      message: "Local Zoar profile, current browser session only",
+      sidecarPath,
+      allowedTestOrigins: Object.freeze([]),
+    } : {
+      eligible: false,
+      code: "PERMISSION_DENIED",
+      reason: safe ? "missing_installed_sidecar" : "unsafe_profile_dir",
+      message: safe ? "The installed Zoar MCP companion is unavailable." :
+        "The local MCP Bridge requires a private, user-owned Zoar profile.",
     });
   }
 

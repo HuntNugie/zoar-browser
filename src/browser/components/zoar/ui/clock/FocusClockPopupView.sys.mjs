@@ -273,24 +273,22 @@ export class FocusClockPopupView {
 
     // Keyboard dismissal (Escape) — yield when a native select/picker dropdown
     // belonging to this popup is open so Escape only closes that dropdown first.
-    root.addEventListener(
-      "keydown",
-      event => {
-        if (event.key === "Escape") {
-          if (
-            event.defaultPrevented ||
-            event.isComposing ||
-            this.#hasOwnedPopupOpen()
-          ) {
-            return;
-          }
-          event.preventDefault();
-          event.stopPropagation();
-          this.#onClose({ restoreFocus: true });
-        }
-      },
-      { signal }
-    );
+    const dismissOnEscape = event => {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        this.#hasOwnedPopupOpen()
+      ) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      this.#onClose({ restoreFocus: true });
+    };
+    root.addEventListener("keydown", dismissOnEscape, { signal });
+    // A second native click can return keyboard focus to the trigger.
+    anchorBtn.addEventListener("keydown", dismissOnEscape, { signal });
 
     // Mount into #browser host so it sits cleanly above web content & below Flex Island
     const host = doc.getElementById("browser") || doc.documentElement;

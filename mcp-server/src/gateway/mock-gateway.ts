@@ -384,6 +384,47 @@ export class MockZoarGateway implements ZoarGateway {
     };
   }
 
+  #rejectLiveOnlyResearchTool(toolName: string): never {
+    throw new ZoarMcpError(
+      "BRIDGE_DISABLED",
+      `${toolName} requires a live authenticated Zoar Browser IPC connection; mock or simulated research results are not supported.`
+    );
+  }
+
+  async webSearch() {
+    return this.#rejectLiveOnlyResearchTool("web_search");
+  }
+  async openTab() {
+    return this.#rejectLiveOnlyResearchTool("tab_open");
+  }
+  async switchTab() {
+    return this.#rejectLiveOnlyResearchTool("tab_switch");
+  }
+  async closeTab() {
+    return this.#rejectLiveOnlyResearchTool("tab_close");
+  }
+  async readPage() {
+    return this.#rejectLiveOnlyResearchTool("page_read");
+  }
+  async searchPage() {
+    return this.#rejectLiveOnlyResearchTool("page_search");
+  }
+  async listPageLinks() {
+    return this.#rejectLiveOnlyResearchTool("page_links");
+  }
+  async screenshotPage() {
+    return this.#rejectLiveOnlyResearchTool("page_screenshot");
+  }
+  async extractPage() {
+    return this.#rejectLiveOnlyResearchTool("page_extract");
+  }
+  async scrollPage() {
+    return this.#rejectLiveOnlyResearchTool("page_scroll");
+  }
+  async waitPage() {
+    return this.#rejectLiveOnlyResearchTool("page_wait");
+  }
+
   async close(): Promise<void> {
     this.#closed = true;
   }

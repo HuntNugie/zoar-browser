@@ -10,7 +10,7 @@ import {
 } from "moz-src:///browser/components/zoar/ui/chrome/NativeOverlay.sys.mjs";
 import {
   projectRadialSession,
-  pruneRadialSession,
+  refreshRadialSession,
   resolveNavigationTarget,
 } from "moz-src:///browser/components/zoar/ui/navigation/NavigationProjection.sys.mjs";
 import {
@@ -29,6 +29,18 @@ function isShortcutCaptureFocused(win) {
   const contentActive =
     win.gBrowser?.selectedBrowser?.contentDocument?.activeElement;
   return Boolean(contentActive?.dataset?.zoarShortcutCapture);
+}
+
+function isZoarChromeInputFocused(win) {
+  const active = win.document?.activeElement;
+  if (!active || !active.matches?.("input, textarea, select")) {
+    return false;
+  }
+  return Boolean(
+    active.closest?.(
+      "[data-zoar-atlas], #zoar-clock-popup, #zoar-command-center"
+    )
+  );
 }
 
 export class RadialSwitcherController {
@@ -103,6 +115,11 @@ export class RadialSwitcherController {
     if (ShortcutUtils.getSystemActionForEvent(event) !== ShortcutUtils.CYCLE_TABS) {
       return;
     }
+    if (isZoarChromeInputFocused(win)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (
       win.fullScreen ||
       win.PointerLock?.isActive ||
@@ -147,6 +164,10 @@ export class RadialSwitcherController {
     if (!browserArea || browserArea.clientHeight < 160) {
       return false;
     }
+    const session = projectRadialSession(snapshot, this.#commands.getTabActivity());
+    if (ctrlTabMode && session.candidates.length < 2) {
+      return false;
+    }
     try {
       const origin = doc.activeElement;
       const closeSelf = () => this.close(false);
@@ -155,10 +176,6 @@ export class RadialSwitcherController {
       view.setCtrlTabMode(Boolean(ctrlTabMode));
       const lifetime = new win.AbortController();
       const { signal } = lifetime;
-      const session = projectRadialSession(
-        snapshot,
-        this.#commands.getTabActivity()
-      );
       if (reverse && session.candidates.length >= 2) {
         session.highlightIndex = session.candidates.length - 1;
       }
@@ -278,7 +295,7 @@ export class RadialSwitcherController {
         listen
       );
 
-      // Keep frozen candidate ordering; safely prune any tab closed while open.
+      // Refresh the live MRU list when tabs open, close, unload, or restore.
       const unsubscribe = this.#commands.subscribe(() => {
         if (scope !== this.#scope || scope.selectingTab) {
           return;
@@ -288,7 +305,7 @@ export class RadialSwitcherController {
           this.close(false);
           return;
         }
-        scope.session = pruneRadialSession(
+        scope.session = refreshRadialSession(
           scope.session,
           current,
           this.#commands.getTabActivity()
@@ -454,15 +471,20 @@ export class RadialSwitcherController {
       return;
     }
     const candidate = scope.session.candidates[scope.session.highlightIndex];
+    if (!candidate) {
+      this.close(true);
+      return;
+    }
     const snapshot = this.#commands.getSnapshot();
-    const target = resolveNavigationTarget(snapshot, candidate);
+    scope.session = refreshRadialSession(
+      scope.session,
+      snapshot,
+      this.#commands.getTabActivity()
+    );
+    const target = scope.session.candidates.some(item => item.id === candidate.id)
+      ? resolveNavigationTarget(snapshot, candidate)
+      : null;
     if (!target) {
-      // Target was closed or moved; never recreate or open old URL.
-      scope.session = pruneRadialSession(
-        scope.session,
-        snapshot,
-        this.#commands.getTabActivity()
-      );
       scope.view.showStatus("zoar-radial-stale", true);
       scope.view.render(scope.session);
       return;
@@ -479,7 +501,7 @@ export class RadialSwitcherController {
     scope.view.clearStatus();
     try {
       const result = await this.#commands.execute(
-        target.command,
+        { ...target.command, type: "tab.selectLive" },
         scope.lifetime.signal
       );
       if (scope !== this.#scope) {
@@ -491,7 +513,7 @@ export class RadialSwitcherController {
           this.#window.gBrowser.selectedBrowser?.focus();
         }
       } else {
-        scope.session = pruneRadialSession(
+        scope.session = refreshRadialSession(
           scope.session,
           this.#commands.getSnapshot(),
           this.#commands.getTabActivity()

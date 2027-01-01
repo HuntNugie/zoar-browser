@@ -1,0 +1,20 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Zoar Browser
+Source: https://github.com/HuntNugie/zoar-browser
+
+Files: *
+Copyright: 2026 Zoar Browser Contributors (Product Owner: Nugie Kurniawan)
+License: MPL-2.0
+ Zoar Browser product source, branding assets, original Focus Clock audio assets,
+ and packaging scripts are licensed under the Mozilla Public License Version 2.0.
+ On Debian/Ubuntu systems, see /usr/share/doc/zoar-browser/LICENSE and
+ /usr/share/doc/zoar-browser/THIRD_PARTY_LICENSES.md, or visit
+ https://mozilla.org/MPL/2.0/.
+
+Files: opt/zoar-browser/lib/*
+Copyright: Mozilla Contributors
+License: MPL-2.0
+ Built on Mozilla Firefox ESR 153.9.0 / Gecko
+ (commit ddb95fa1bb32e33d7ed8c6b615d83b0fb18eadd1).
+ Mozilla trademarks (including Firefox name and logo) are not claimed.
+ See https://www.mozilla.org/foundation/licensing.html.

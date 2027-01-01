@@ -26,18 +26,22 @@ python3 scripts/bootstrap.py --work-dir ../zoar-work
 
 # 4. Launch Zoar on an isolated test profile
 ./scripts/run.sh --work-dir ../zoar-work
+
+# 5. Build distributable Linux x86-64 packages (.tar.xz, .deb, and graphical Zoar Setup .run)
+python3 scripts/package.py --work-dir ../zoar-work --out-dir ../zoar-dist
 ```
 
 ## Directory Layout
 
 - `engine/manifest.json` — Pinned Firefox ESR version, commit SHA, artifact revision, overlay map, and SHA-256 patch manifest.
 - `src/` — Zoar native browser component (`browser/components/zoar/`) and Fluent locale (`browser/locales/en-US/browser/zoar.ftl`).
-- `branding/unofficial/` — Hidden Path SVG/PNG branding assets, chrome manifest, and brand strings.
+- `branding/unofficial/` — Hidden Path primary colored SVG/PNG branding assets (`#403858`, `#A99CD0`), contrast fallbacks, chrome manifest, branding prefs, and brand strings.
 - `patches/` — Deterministic ordered upstream Firefox integration patches (`0001`–`0006` + `series`).
+- `packaging/` — Reproducible Linux `.tar.xz` / `.deb` / graphical Zoar Setup `.run` packaging assets, desktop entry, profile-isolated launcher, policies, and M6-02 Windows/macOS templates.
 - `mcp-server/` — TypeScript MCP stdio sidecar (P0 read-only metadata, default-off).
 - `config/` — Artifact build `mozconfig` template.
-- `scripts/` — Reproducible `bootstrap.py`, `build.sh`, `run.sh`, `verify-parity.py`, and `extract-patches.py`.
+- `scripts/` — Reproducible `bootstrap.py`, `build.sh`, `package.py`, `run.sh`, `verify-parity.py`, and `extract-patches.py`.
 - `tests/` — Test suite guide and entrypoint index (native xpcshell/browser-chrome tests live inside `src/browser/components/zoar/test/` so `./mach test` resolves them natively).
-- `docs/` — Architecture, development guide, upstream update workflow, and proposed migration plan.
+- `docs/` — Architecture, development guide, packaging guide, upstream update workflow, and migration record.
 
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for complete details.
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/PACKAGING.md](docs/PACKAGING.md), and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for complete details.

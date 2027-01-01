@@ -41,10 +41,49 @@
   display: none;
 }
 
+@media (-moz-platform: windows) {
+  /* In a maximized client-side frame the hidden tab strip leaves the nav bar
+     against the work-area edge. Give that layout the same breathing room in
+     CSS pixels at every display scale. */
+  :root[customtitlebar][sizemode="maximized"]:not([inFullscreen], [inDOMFullscreen], [customizing])
+    #navigator-toolbox:is([data-zoar-chrome], [data-zoar-private-chrome])[data-zoar-tab-strip-hidden] {
+    padding-block-start: 4px;
+  }
+
+  /* Gecko maps draggable regions to HTCAPTION before delivering DOM events.
+     Keep controls in the client region and leave the empty toolbar and native
+     caption buttons under the existing title bar rules. */
+  #navigator-toolbox:is([data-zoar-chrome], [data-zoar-private-chrome]) > #nav-bar {
+    > #nav-bar-customization-target :is(#urlbar-container, toolbarbutton, button),
+    > #PanelUI-button toolbarbutton {
+      -moz-window-dragging: no-drag;
+    }
+  }
+
+  @media (max-width: 620px) {
+    /* Keep a drag handle in compact windows and give the countdown room
+       alongside the native menu and caption controls. */
+    :root[customtitlebar] #navigator-toolbox[data-zoar-tab-strip-hidden] > #nav-bar > .titlebar-spacer {
+      width: 16px;
+    }
+  }
+}
+
 @supports (inset-inline-start: anchor(--zoar-address start)) {
   #navigator-toolbox:is([data-zoar-chrome], [data-zoar-private-chrome]) > #nav-bar:has(> #zoar-flex-island-surface) {
     --zoar-island-track: clamp(340px, 50vw, 720px);
     --zoar-island-height: calc(var(--urlbar-min-height) + 4px);
+    --zoar-island-inner-height: calc(var(--zoar-island-height) - 2px);
+    --zoar-island-inner-radius: calc(var(--zoar-island-height) / 2 - 1px);
+    --zoar-island-badge-inner-radius: 6px;
+    --zoar-island-edge-top-radius: var(--zoar-island-inner-radius);
+    --zoar-island-edge-bottom-radius: var(--zoar-island-inner-radius);
+    --zoar-island-badge-pad-start: 12px;
+    --zoar-island-badge-pad-end: 10px;
+    --zoar-island-icon-badge-pad-start: 10px;
+    --zoar-island-icon-badge-pad-end: 8px;
+    --zoar-island-badge-gap: 6px;
+    --zoar-island-action-size: 28px;
     --zoar-island-outline: color-mix(in srgb, var(--zoar-color-primary) 34%, transparent);
     isolation: isolate;
 
@@ -164,6 +203,10 @@
       color-scheme: dark;
       --toolbar-field-text-color: var(--zoar-flex-island-ink);
       --toolbar-field-text-color-focus: var(--zoar-flex-island-ink);
+      --urlbar-height: var(--zoar-island-inner-height);
+      --urlbar-min-height: var(--zoar-island-inner-height);
+      --urlbar-basic-component-size: var(--zoar-island-inner-height);
+      --urlbar-inner-border-radius: var(--zoar-island-badge-inner-radius);
       --urlbar-background-background-color: transparent;
       --urlbar-background-background-color-focused: transparent;
       --urlbar-background-border: none;
@@ -171,19 +214,195 @@
       --urlbar-background-outline-focused: none;
       --urlbar-background-box-shadow-breakout: none;
       --urlbar-background-box-shadow-breakout-compact: none;
-      --urlbar-input-container-border: var(--urlbar-input-container-border-width) solid transparent;
+      --urlbar-input-container-border: 0px solid transparent;
+      --urlbar-input-container-padding: 0px;
       --urlbar-box-background-color: color-mix(in srgb, currentColor 16%, transparent);
       --urlbar-box-background-color-focus: var(--urlbar-box-background-color);
       --urlbar-box-background-color-hover: color-mix(in srgb, currentColor 22%, transparent);
       --urlbar-box-background-color-active: color-mix(in srgb, currentColor 28%, transparent);
+      min-height: var(--zoar-island-inner-height);
+      padding-inline-start: 1px;
+      box-sizing: border-box;
 
       &[breakout] {
         /* Keep native controls clickable as the address container resizes. */
         width: anchor-size(--zoar-address inline, var(--urlbar-width));
       }
 
+      &:not([open][breakout-extend]:not([noresults])) {
+        height: var(--zoar-island-inner-height);
+      }
+
       > .urlbar-input-container {
+        height: var(--zoar-island-inner-height);
+        padding-block: 0;
+        padding-inline-start: 0;
+        border-width: 0;
+        border-start-start-radius: var(--zoar-island-edge-top-radius);
+        border-end-start-radius: var(--zoar-island-edge-bottom-radius);
         outline-color: transparent;
+
+        /* Shared full-height geometry for edge-attached Search Engine Selector */
+        > .searchmode-switcher:not([offscreen]) {
+          height: 100%;
+          min-height: 100%;
+          align-self: stretch;
+          display: inline-flex;
+          align-items: center;
+          margin-block: 0;
+          margin-inline: 0 var(--zoar-island-badge-gap);
+          --button-min-height: 100%;
+          --button-padding: 0 var(--zoar-island-badge-pad-end) 0 var(--zoar-island-badge-pad-start);
+          --button-border-radius: var(--zoar-island-edge-top-radius) var(--zoar-island-badge-inner-radius) var(--zoar-island-badge-inner-radius) var(--zoar-island-edge-bottom-radius);
+
+          &:dir(rtl) {
+            --button-border-radius: var(--zoar-island-badge-inner-radius) var(--zoar-island-edge-top-radius) var(--zoar-island-edge-bottom-radius) var(--zoar-island-badge-inner-radius);
+          }
+
+          > .searchmode-switcher-content {
+            display: inline-flex;
+            align-items: center;
+            line-height: 1;
+          }
+        }
+
+        /* Shared full-height geometry for Trust / Tracking Protection edge-attached badges */
+        > :is(#trust-icon-container, #tracking-protection-icon-container) {
+          height: 100%;
+          min-height: 100%;
+          align-self: stretch;
+          align-items: center;
+          justify-content: center;
+          margin-block: 0;
+          margin-inline: 0 2px;
+          padding-inline: var(--zoar-island-icon-badge-pad-start) var(--zoar-island-icon-badge-pad-end);
+          border-start-start-radius: var(--zoar-island-edge-top-radius);
+          border-end-start-radius: var(--zoar-island-edge-bottom-radius);
+          border-start-end-radius: var(--zoar-island-badge-inner-radius);
+          border-end-end-radius: var(--zoar-island-badge-inner-radius);
+        }
+
+        > #trust-icon-container.insecure {
+          padding-inline: var(--zoar-island-badge-pad-start) var(--zoar-island-badge-pad-end);
+          gap: 6px;
+          margin-inline-end: var(--zoar-island-badge-gap);
+
+          > #trust-label {
+            margin: 0;
+            line-height: 1;
+          }
+        }
+
+        /* Shared full-height geometry for Identity block (Zoar internal pages, Extensions, HTTP/HTTPS).
+           Never override display here so Firefox's [pageproxystate="invalid"] and trustPanel visibility rules stay intact. */
+        > #identity-box {
+          height: 100%;
+          min-height: 100%;
+          align-self: stretch;
+          align-items: stretch;
+          margin-block: 0;
+
+          &[pageproxystate="valid"]:is(.chromeUI, .extensionPage, .notSecureText) {
+            margin-inline-end: var(--zoar-island-badge-gap);
+          }
+
+          > #identity-icon-box {
+            height: 100%;
+            min-height: 100%;
+            align-self: stretch;
+            align-items: center;
+            margin-block: 0;
+            padding-inline: var(--zoar-island-icon-badge-pad-start) var(--zoar-island-icon-badge-pad-end);
+            border-start-start-radius: var(--zoar-island-edge-top-radius);
+            border-end-start-radius: var(--zoar-island-edge-bottom-radius);
+            border-start-end-radius: var(--zoar-island-badge-inner-radius);
+            border-end-end-radius: var(--zoar-island-badge-inner-radius);
+
+            &:not(:focus-visible) {
+              outline-color: transparent;
+            }
+
+            > #identity-icon-label {
+              padding-inline-start: 6px;
+              margin: 0;
+              line-height: 1;
+            }
+          }
+
+          &[pageproxystate="valid"]:is(.chromeUI, .extensionPage, .notSecureText) > #identity-icon-box {
+            padding-inline: var(--zoar-island-badge-pad-start) var(--zoar-island-badge-pad-end);
+          }
+
+          /* Secondary permission & notification indicators keep distinct inner geometry */
+          > #identity-permission-box {
+            height: 100%;
+            align-self: stretch;
+            align-items: center;
+            margin-block: 0;
+            margin-inline-start: 2px;
+            padding-inline: 6px;
+            border-radius: var(--zoar-island-badge-inner-radius);
+          }
+
+          > #notification-popup-box {
+            height: 100%;
+            align-self: stretch;
+            align-items: center;
+            margin-block: 0;
+            border-radius: var(--zoar-island-badge-inner-radius);
+          }
+        }
+
+        /* When Tracking Protection precedes #identity-box (trustPanel disabled), keep #identity-icon-box inner-rounded */
+        @media not -moz-pref("browser.urlbar.trustPanel.featureGate") {
+          &[pageproxystate="valid"] > #tracking-protection-icon-container:not(.chromeUI) ~ #identity-box > #identity-icon-box {
+            padding-inline: 8px;
+            border-radius: var(--zoar-island-badge-inner-radius);
+          }
+        }
+
+        /* Shared full-height geometry for URLbar label & search-mode indicator chips */
+        > :is(#urlbar-label-box, #urlbar-search-mode-indicator) {
+          height: 100%;
+          min-height: 100%;
+          align-self: stretch;
+          align-items: center;
+          margin-block: 0;
+          margin-inline: 0 var(--zoar-island-badge-gap);
+          padding-inline: var(--zoar-island-badge-pad-start) var(--zoar-island-badge-pad-end);
+          border-start-start-radius: var(--zoar-island-edge-top-radius);
+          border-end-start-radius: var(--zoar-island-edge-bottom-radius);
+          border-start-end-radius: var(--zoar-island-badge-inner-radius);
+          border-end-end-radius: var(--zoar-island-badge-inner-radius);
+        }
+
+        /* Preserve compact vertically-centered trailing page action / go / revert / remote-control controls */
+        > #remote-control-box {
+          width: var(--zoar-island-action-size);
+          height: 100%;
+          align-items: center;
+          justify-content: center;
+          padding-inline-start: 4px;
+        }
+
+        > #urlbar-revert-button-container,
+        > .urlbar-go-button,
+        > #page-action-buttons > .urlbar-page-action {
+          width: var(--zoar-island-action-size);
+          height: var(--zoar-island-action-size);
+          box-sizing: border-box;
+          border-radius: var(--zoar-island-badge-inner-radius);
+        }
+
+        > .urlbar-go-button {
+          padding: 6px;
+        }
+
+        > #page-action-buttons {
+          align-items: center;
+          gap: 2px;
+          padding-inline-end: 2px;
+        }
       }
 
       #star-button-box {
@@ -207,6 +426,8 @@
       }
 
       &[open][breakout-extend]:not([noresults]) {
+        --zoar-island-edge-top-radius: 17px;
+        --zoar-island-edge-bottom-radius: var(--zoar-island-badge-inner-radius);
         --urlbar-background-inset-breakout: 0px;
         --urlbar-background-border-radius: 18px;
         --urlbar-background-border-top-radius-breakout-compact: 18px;
@@ -215,6 +436,8 @@
         --urlbarview-text-color-selected: var(--zoar-flex-island-ink);
         --urlbarview-text-color-action: #d0c7df;
         --urlbarview-separator-color: #393243;
+        padding-inline: 1px;
+        padding-block-start: 1px;
 
         > .urlbar-background {
           background-color: var(--zoar-flex-island-surface);

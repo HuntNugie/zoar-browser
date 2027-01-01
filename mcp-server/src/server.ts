@@ -39,7 +39,7 @@ export function createZoarMcpServer(
       },
       instructions:
         mode === "ipc"
-          ? "Zoar Browser authenticated local IPC sidecar (P0 read-only metadata scope: explicit user pairing and short-lived metadata grant required; page content and browser mutations are disabled)."
+          ? "Zoar Browser authenticated local IPC sidecar (P0 read-only metadata scope: explicit user pairing and session-scoped metadata grant required; page content and browser mutations are disabled)."
           : "Zoar Browser mock MCP sidecar (read-only synthetic fixtures). No real browser profile or IPC connection is attached.",
     }
   );

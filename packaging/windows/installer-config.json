@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "status": "prepared-for-ci-and-native-review",
+  "validatedOnWindows": false,
+  "productName": "Zoar Browser",
+  "tagline": "Pure Focus",
+  "engineVersion": "153.9.0",
+  "appUserModelId": "ZoarBrowser.PureFocus",
+  "executableName": "zoar-browser.exe",
+  "primaryLogoSource": "branding/unofficial/content/zoar-hidden-path-color.svg",
+  "primaryColors": {
+    "deepPurple": "#403858",
+    "lavender": "#A99CD0"
+  },
+  "installDir": "%LOCALAPPDATA%\\Programs\\Zoar Browser",
+  "isolatedProfileDir": "%APPDATA%\\Zoar Browser\\Profiles\\default",
+  "policiesTemplate": "packaging/linux/distribution/policies.json",
+  "autoconfigPrefTemplate": "packaging/linux/defaults/pref/autoconfig.js",
+  "autoconfigCfgTemplate": "packaging/linux/zoar.cfg",
+  "appUpdateEnabled": false,
+  "notes": "Per-user Inno Setup package for Windows x86-64 review. Native Product Owner validation is pending."
+}

@@ -207,12 +207,11 @@ add_task(async function test_sec_b1_profile_eligibility_and_master_switch() {
   Services.prefs.clearUserPref(ISOLATED_PROFILE_PREF);
 });
 
-add_task(async function test_credential_lifecycle_expiry_replay_and_revocation() {
+add_task(async function test_session_credential_rotation_replay_and_revocation() {
   let fakeNow = 1_700_000_000_000;
   const creds = new CredentialService({
     instanceId: "inst-alpha",
     profileHash: "prof-hash-1",
-    ttlMs: 10_000,
     now: () => fakeNow,
   });
 
@@ -264,16 +263,30 @@ add_task(async function test_credential_lifecycle_expiry_replay_and_revocation()
     false
   );
 
-  // Expiry enforced
-  fakeNow += 10_001;
-  const expired = creds.authenticate({
+  fakeNow += 16 * 60_000;
+  const sessionAuth = {
     agentId: issued.grant.agentId,
     credential: issued.credential,
     instanceId: "inst-alpha",
     nonce: "nonce-6",
     requestId: "req-6",
-  });
-  Assert.equal(expired.code, "APPROVAL_EXPIRED");
+    timestamp: fakeNow,
+  };
+  Assert.ok(creds.authenticate(sessionAuth).ok, "Session remains authenticated beyond 15 minutes");
+  const rotated = creds.rotateCredential(issued.grant.agentId);
+  const next = { ...sessionAuth, nonce: "nonce-7", requestId: "req-7" };
+  Assert.ok(!creds.authenticate(next).ok, "Rotation invalidates the previous credential");
+  Assert.ok(!creds.authenticate({ ...sessionAuth, credential: rotated }).ok, "Rotation preserves replay protection");
+  Assert.ok(!creds.authenticate({ ...next, credential: rotated, timestamp: fakeNow - 61_000 }).ok,
+    "Rotation preserves timestamp checks");
+  Assert.ok(creds.authenticate({ ...next, credential: rotated }).ok, "Rotation preserves the paired identity");
+  Assert.ok(creds.revokeAgent(issued.grant.agentId));
+  Assert.ok(!creds.authenticate({
+    ...next,
+    credential: rotated,
+    nonce: "nonce-8",
+    requestId: "req-8",
+  }).ok, "Explicit revocation invalidates the rotated credential");
 
   // Revocation bumps epoch and invalidates all active grants
   const issued2 = creds.issueGrant({ claimedLabel: "Second Agent" });
@@ -289,11 +302,11 @@ add_task(async function test_sec_b2_user_initiated_pairing_window_and_single_pen
     instanceId: "inst-pair",
     profileHash: "prof-pair",
   });
+  let now = 1_000;
   const pairing = new PairingService({
     credentialService: creds,
-    ttlMs: 5000,
-    windowTtlMs: 60_000,
     maxAttemptsPerWindow: 6,
+    now: () => now,
   });
 
   // 1. Pairing window is CLOSED by default -> unsolicited request denied silently
@@ -306,7 +319,7 @@ add_task(async function test_sec_b2_user_initiated_pairing_window_and_single_pen
   Assert.equal(unsolicited.code, "PERMISSION_DENIED");
 
   // 2. Open user-initiated window -> 1st request succeeds, 2nd concurrent request gets BUSY
-  const w1 = pairing.openPairingWindow({ durationMs: 60_000, contextId: "win-1" });
+  const w1 = pairing.openPairingWindow({ contextId: "win-1" });
   Assert.equal(w1.ok, true);
   Assert.equal(pairing.getWindowState().open, true);
 
@@ -335,12 +348,17 @@ add_task(async function test_sec_b2_user_initiated_pairing_window_and_single_pen
   Assert.equal(pairing.getWindowState().open, false, "Window closed after settlement");
 
   // 4. Fresh window -> approve -> immediately closes window & rejects replay
-  const w2 = pairing.openPairingWindow({ durationMs: 60_000, contextId: "win-1" });
+  const w2 = pairing.openPairingWindow({ contextId: "win-1" });
+  now += 120_001;
+  Assert.ok(pairing.getWindowState().open, "Waiting for a client has no deadline");
   const reqApprove = pairing.createPairingRequest({
     clientLabel: "Approved Client",
     connectionId: "c3",
   });
   Assert.equal(reqApprove.ok, true);
+  now += 120_001;
+  Assert.equal(pairing.listPending().length, 1, "Waiting for approval has no deadline");
+  Assert.equal(creds.listActiveGrants().length, 0, "Waiting grants no access");
   const appRes = pairing.approve(reqApprove.pairing.pairingId, {
     expectedGeneration: w2.generation,
   });

@@ -7,6 +7,18 @@ obj-*/
 profiles/
 logs/
 *.log
+/.artifacts/
+/build/
+/dist/
+*.deb
+*.dmg
+*.exe
+*.msi
+*.run
+*.tar.xz
+profiles.ini
+installs.ini
+places.sqlite*
 
 # MCP sidecar local dependencies and build output
 mcp-server/node_modules/
@@ -20,3 +32,7 @@ __pycache__/
 *.swp
 .env
 .env.*
+.aws/
+.ssh/
+.netrc
+.npmrc

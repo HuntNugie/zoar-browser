@@ -52,6 +52,7 @@ export class ConnectionRegistry {
       agentIds: new Set(),
       pendingControllers: new Set(),
       idleTimer: null,
+      awaitingPairingDecision: false,
       closed: false,
     };
     this.#connections.set(connectionId, entry);
@@ -64,7 +65,10 @@ export class ConnectionRegistry {
       clearTimeout(entry.idleTimer);
       entry.idleTimer = null;
     }
-    if (entry.closed || this.#idleTimeoutMs <= 0) {
+    if (entry.closed ||
+      entry.awaitingPairingDecision ||
+      entry.agentIds.size ||
+      this.#idleTimeoutMs <= 0) {
       return;
     }
     entry.idleTimer = setTimeout(() => {
@@ -79,10 +83,20 @@ export class ConnectionRegistry {
     }
   }
 
+  // Called only for the single pending trusted-chrome pairing prompt.
+  setAwaitingPairingDecision(connectionId, awaiting) {
+    const entry = this.#connections.get(connectionId);
+    if (entry && !entry.closed) {
+      entry.awaitingPairingDecision = awaiting;
+      this.#refreshIdleTimer(entry);
+    }
+  }
+
   bindAgent(connectionId, agentId) {
     const entry = this.#connections.get(connectionId);
     if (entry && !entry.closed) {
       entry.agentIds.add(agentId);
+      this.#refreshIdleTimer(entry);
     }
   }
 

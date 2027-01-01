@@ -34,7 +34,11 @@ async function waitForStrip(win, hidden) {
     () => isHidden(win) === hidden,
     `The Zoar strip policy becomes ${hidden ? "hidden" : "native"}`
   );
-  Assert.equal(win.document.getElementById("TabsToolbar").collapsed, hidden);
+  const toolbar = win.document.getElementById("TabsToolbar");
+  Assert.equal(toolbar.collapsed, hidden);
+  if (hidden) {
+    Assert.equal(toolbar.getBoundingClientRect().height, 0, "The strip reserves no space");
+  }
 }
 
 async function openWindow(options) {
@@ -185,7 +189,7 @@ add_task(async function test_alternate_navigation_uses_native_tabs() {
   await BrowserTestUtils.closeWindow(win);
 });
 
-add_task(async function test_native_modes_are_scoped_to_the_affected_window() {
+add_task(async function test_tab_types_keep_zero_tabs_and_native_modes_stay_local() {
   await SpecialPowers.pushPrefEnv({
     set: [
       ["browser.tabs.splitview.hasUsed", true],
@@ -206,26 +210,61 @@ add_task(async function test_native_modes_are_scoped_to_the_affected_window() {
   const second = BrowserTestUtils.addTab(gb, "about:blank");
   await waitForStrip(win, true);
 
+  // Verify TabOpen / TabClose never transiently drop data-zoar-tab-strip-hidden
+  let transientDrops = 0;
+  const dropObs = new win.MutationObserver(() => {
+    if (!isHidden(win)) {
+      transientDrops++;
+    }
+  });
+  dropObs.observe(win.gNavToolbox, {
+    attributes: true,
+    attributeFilter: [HIDDEN],
+  });
+  const ephemeral = BrowserTestUtils.addTab(gb, "about:blank");
+  await TestUtils.waitForCondition(
+    () =>
+      ZoarWindow.getCommands(win).getSnapshot().tabs.length ===
+      gb.openTabs.length
+  );
+  BrowserTestUtils.removeTab(ephemeral);
+  await TestUtils.waitForCondition(
+    () =>
+      ZoarWindow.getCommands(win).getSnapshot().tabs.length ===
+      gb.openTabs.length
+  );
+  dropObs.disconnect();
+  Assert.equal(
+    transientDrops,
+    0,
+    "TabOpen and TabClose never transiently reveal the native tab bar or bookmarks bar"
+  );
+
   const group = gb.addTabGroup([first, second]);
-  await waitForStrip(win, false);
+  await waitForStrip(win, true);
   Assert.equal(first.group, group, "Native grouping remains functional");
   Assert.ok(isHidden(other), "Other window keeps its Atlas presentation");
   group.ungroupTabs();
   await waitForStrip(win, true);
 
   const split = gb.addTabSplitView([first, second]);
-  await waitForStrip(win, false);
+  await waitForStrip(win, true);
   Assert.equal(first.splitview, split, "Native split view remains functional");
   split.unsplitTabs();
   await waitForStrip(win, true);
 
   await SpecialPowers.pushPrefEnv({ set: [["privacy.userContext.enabled", true]] });
   const container = gb.addWebTab("about:blank", { userContextId: 1 });
-  await waitForStrip(win, false);
+  await waitForStrip(win, true);
   Assert.equal(container.userContextId, 1, "Native container identity is unchanged");
   BrowserTestUtils.removeTab(container);
   await waitForStrip(win, true);
   await SpecialPowers.popPrefEnv();
+
+  gb.hideTab(second, "zoar-test");
+  await waitForStrip(win, true);
+  Assert.ok(second.hidden, "The background tab remains hidden");
+  gb.showTab(second);
 
   const lockTab = await BrowserTestUtils.openNewForegroundTab(
     gb,

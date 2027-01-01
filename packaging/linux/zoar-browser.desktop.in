@@ -1,0 +1,23 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Zoar Browser
+GenericName=Web Browser
+Comment=Pure Focus — Minimalist web browser built on Firefox ESR
+Exec=@ZOAR_EXEC@ %u
+Icon=zoar-browser
+Terminal=false
+StartupNotify=true
+StartupWMClass=zoar-browser
+Categories=Network;WebBrowser;
+Keywords=Internet;WWW;Browser;Web;Focus;Zoar;
+MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;application/x-xpinstall;application/pdf;
+Actions=new-window;new-private-window;
+
+[Desktop Action new-window]
+Name=Open a New Window
+Exec=@ZOAR_EXEC@ --new-window %u
+
+[Desktop Action new-private-window]
+Name=Open a New Private Window
+Exec=@ZOAR_EXEC@ --private-window %u

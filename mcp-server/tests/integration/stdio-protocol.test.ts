@@ -17,7 +17,11 @@ import {
   ZoarStatusOutputSchema,
 } from "../../src/schemas/contracts.js";
 import { createZoarMcpServer } from "../../src/server.js";
-import { P0_TOOL_NAMES } from "../../src/tools/register.js";
+import {
+  ALL_TOOL_NAMES,
+  P0_TOOL_NAMES,
+  RESEARCH_TOOL_NAMES,
+} from "../../src/tools/register.js";
 import { createStdioTransport } from "../../src/transport/stdio.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -73,16 +77,33 @@ test("stdio subprocess: official SDK client initialize, listTools, call all 5 P0
     const capabilities = client.getServerCapabilities();
     assert.ok(capabilities?.tools !== undefined, "Tools capability advertised");
 
-    // 2. Tool discovery: strictly the 5 P0 read-only tools
+    // 2. Tool discovery: strictly the 16 approved tools (5 P0 + 11 M6-02A Research)
     const listed = await client.listTools();
     const names = listed.tools.map(t => t.name).sort();
-    assert.deepEqual(names, [...P0_TOOL_NAMES].sort());
+    assert.equal(ALL_TOOL_NAMES.length, 16);
+    assert.equal(P0_TOOL_NAMES.length, 5);
+    assert.equal(RESEARCH_TOOL_NAMES.length, 11);
+    assert.deepEqual(names, [...ALL_TOOL_NAMES].sort());
     for (const tool of listed.tools) {
-      assert.equal(tool.annotations?.readOnlyHint, true);
-      assert.equal(tool.annotations?.destructiveHint, false);
+      if (tool.name === "tab_close") {
+        assert.equal(tool.annotations?.destructiveHint, true);
+      } else {
+        assert.equal(tool.annotations?.destructiveHint, false);
+      }
       assert.ok(tool.inputSchema, `${tool.name} exposes inputSchema`);
       assert.ok(tool.outputSchema, `${tool.name} exposes outputSchema`);
     }
+
+    // 2b. Live-only research tools fail closed in mock mode (zero mock/simulated results)
+    const mockSearchRes = await client.callTool({
+      name: "web_search",
+      arguments: { query: "zoar browser" },
+    });
+    assert.equal(mockSearchRes.isError, true);
+    const mockSearchBody = JSON.parse(
+      (mockSearchRes.content as Array<{ text: string }>)[0]!.text
+    );
+    assert.equal(mockSearchBody.error.code, "BRIDGE_DISABLED");
 
     // 3. Call all 5 P0 tools and validate structured output
     const statusRes = await client.callTool({ name: "zoar_status", arguments: {} });
@@ -130,10 +151,11 @@ test("stdio subprocess: official SDK client initialize, listTools, call all 5 P0
     );
 
     // 4. Negative tests over actual stdio protocol
-    // 4a. Unknown / mutation tool names
+    // 4a. Unknown / forbidden interaction & mutation tool names
     for (const forbiddenTool of [
-      "tab_close",
       "page_click",
+      "page_type",
+      "form_fill",
       "read_cookies",
       "execute_script",
     ]) {
@@ -333,10 +355,20 @@ test("protocol negotiation supports older revision 2025-03-26 and graceful SIGTE
   }
   child.kill("SIGTERM");
 
-  const exitCode = await new Promise<number | null>(resolve => {
-    child.once("exit", code => resolve(code));
+  const exited = await new Promise<{
+    code: number | null;
+    signal: NodeJS.Signals | null;
+  }>(resolve => {
+    child.once("exit", (code, signal) => resolve({ code, signal }));
   });
-  assert.equal(exitCode, 0, "Sidecar exits cleanly on SIGTERM");
+  if (process.platform === "win32") {
+    assert.ok(
+      exited.code === 0 || exited.signal === "SIGTERM",
+      `Sidecar terminated cleanly on Windows (code=${exited.code}, signal=${exited.signal})`
+    );
+  } else {
+    assert.equal(exited.code, 0, "Sidecar exits cleanly on SIGTERM");
+  }
   assert.equal(await waitUntilExited(pid, 2000), true, "Zero orphan process after SIGTERM");
 
   const initResp = stdoutLines

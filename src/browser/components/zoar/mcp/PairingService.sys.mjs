@@ -3,28 +3,25 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * Explicit user-initiated bounded pairing state machine for Zoar MCP (SEC-B2 / SEC-B5).
+ * Explicit user-initiated pairing state machine for Zoar MCP (SEC-B2 / SEC-B5).
  *
  * Security invariants:
  * - Pairing window is CLOSED by default even when local IPC is enabled.
- * - Only an explicit trusted user action (`openPairingWindow`) opens a bounded
- *   60-second window with a monotonic `generation` bound to the originating
+ * - Only an explicit trusted user action (`openPairingWindow`) opens a window
+ *   with a monotonic `generation` bound to the originating
  *   non-private browser window.
  * - Unsolicited `pair.request` calls while window is closed fail closed silently
  *   with PERMISSION_DENIED and ZERO modal popups.
  * - Strict `MAX_PENDING_PAIRINGS = 1`: a 2nd concurrent request is rejected with
  *   BUSY without replacing or disturbing the active confirmation dialog.
  * - Every pending pairing settles EXACTLY ONCE, and settling (Connect, Cancel,
- *   timeout, window close, private foreground, disconnect, or disable) immediately
+ *   window close, private foreground, disconnect, or disable) immediately
  *   closes the pairing window and advances `generation` so late approvals fail closed.
  * - Sliding rate limit (10 attempts / 60s) and settled-ID replay set remain enforced.
  */
 
-import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 import { randomHex } from "moz-src:///browser/components/zoar/mcp/CredentialService.sys.mjs";
 
-export const DEFAULT_PAIRING_TTL_MS = 60_000;
-export const DEFAULT_PAIRING_WINDOW_TTL_MS = 60_000;
 export const MAX_PENDING_PAIRINGS = 1;
 export const MAX_PAIRING_ATTEMPTS_PER_WINDOW = 10;
 export const PAIRING_RATE_WINDOW_MS = 60_000;
@@ -32,48 +29,34 @@ const MAX_SETTLED_REPLAY_IDS = 256;
 
 export class PairingService {
   #credentialService;
-  #ttlMs;
-  #windowTtlMs;
   #maxPending;
   #maxAttemptsPerWindow;
   #rateWindowMs;
   #now;
-  #scheduleTimer;
-  #cancelTimer;
   #pending = new Map();
   #settledIds = new Set();
   #settledQueue = [];
   #attemptTimestamps = [];
   #onStateChange;
 
-  // Bounded user-initiated pairing window state (default CLOSED).
+  // User-initiated pairing window state (default CLOSED).
   #windowOpen = false;
   #windowGeneration = 0;
-  #windowExpiresAt = 0;
-  #windowTimerId = null;
   #windowContextId = null;
 
   constructor({
     credentialService,
-    ttlMs = DEFAULT_PAIRING_TTL_MS,
-    windowTtlMs = DEFAULT_PAIRING_WINDOW_TTL_MS,
     maxPending = MAX_PENDING_PAIRINGS,
     maxAttemptsPerWindow = MAX_PAIRING_ATTEMPTS_PER_WINDOW,
     rateWindowMs = PAIRING_RATE_WINDOW_MS,
     now = () => Date.now(),
-    scheduleTimer = (fn, ms) => setTimeout(fn, ms),
-    cancelTimer = id => clearTimeout(id),
     onStateChange = () => {},
   }) {
     this.#credentialService = credentialService;
-    this.#ttlMs = ttlMs;
-    this.#windowTtlMs = windowTtlMs;
     this.#maxPending = Math.min(1, Math.max(1, maxPending));
     this.#maxAttemptsPerWindow = maxAttemptsPerWindow;
     this.#rateWindowMs = rateWindowMs;
     this.#now = now;
-    this.#scheduleTimer = scheduleTimer;
-    this.#cancelTimer = cancelTimer;
     this.#onStateChange = onStateChange;
   }
 
@@ -82,63 +65,38 @@ export class PairingService {
   }
 
   getWindowState() {
-    const now = this.#now();
-    const isOpen = this.#windowOpen && now < this.#windowExpiresAt;
     return Object.freeze({
-      open: isOpen,
+      open: this.#windowOpen,
       generation: this.#windowGeneration,
-      expiresAt: isOpen ? this.#windowExpiresAt : 0,
-      remainingMs: isOpen ? Math.max(0, this.#windowExpiresAt - now) : 0,
-      contextId: isOpen ? this.#windowContextId : null,
+      contextId: this.#windowContextId,
     });
   }
 
   /**
-   * Opens a bounded user-initiated pairing window (default 60s).
+   * Opens a user-initiated pairing window until approval or cancellation.
    * Cancels any stale previous window/pending pairing cleanly before opening.
    */
-  openPairingWindow({ durationMs = this.#windowTtlMs, contextId = null } = {}) {
+  openPairingWindow({ contextId = null } = {}) {
     if (this.#windowOpen || this.#pending.size > 0) {
       this.closePairingWindow(
         "CANCELLED",
         "Previous pairing window was replaced."
       );
     }
-    const clampedMs = Math.max(
-      1,
-      Math.min(DEFAULT_PAIRING_WINDOW_TTL_MS, Number(durationMs) || this.#windowTtlMs)
-    );
-    const now = this.#now();
     this.#windowGeneration += 1;
     this.#windowOpen = true;
-    this.#windowExpiresAt = now + clampedMs;
     this.#windowContextId = contextId;
-    const myGen = this.#windowGeneration;
-    this.#windowTimerId = this.#scheduleTimer(() => {
-      if (this.#windowOpen && this.#windowGeneration === myGen) {
-        this.closePairingWindow(
-          "APPROVAL_EXPIRED",
-          "Pairing window timed out."
-        );
-      }
-    }, clampedMs);
     this.#onStateChange();
     return Object.freeze({
       ok: true,
       generation: this.#windowGeneration,
-      expiresAt: this.#windowExpiresAt,
       contextId: this.#windowContextId,
     });
   }
 
   #clearWindowState({ bumpGeneration = true } = {}) {
-    if (this.#windowTimerId !== null) {
-      this.#cancelTimer(this.#windowTimerId);
-      this.#windowTimerId = null;
-    }
     const wasOpen = this.#windowOpen;
     this.#windowOpen = false;
-    this.#windowExpiresAt = 0;
     this.#windowContextId = null;
     if (bumpGeneration) {
       this.#windowGeneration += 1;
@@ -187,7 +145,7 @@ export class PairingService {
   }
 
   /**
-   * Begins a bounded single-use pairing request awaiting explicit user decision.
+   * Begins a single-use pairing request awaiting explicit user decision.
    * Requires an open user-initiated pairing window (`MAX_PENDING_PAIRINGS = 1`).
    */
   createPairingRequest({
@@ -242,13 +200,7 @@ export class PairingService {
     this.#attemptTimestamps.push(now);
 
     // SEC-B2: Pairing window MUST be explicitly opened by the user first!
-    if (!this.#windowOpen || now >= this.#windowExpiresAt) {
-      if (this.#windowOpen) {
-        this.closePairingWindow(
-          "APPROVAL_EXPIRED",
-          "Pairing window timed out."
-        );
-      }
+    if (!this.#windowOpen) {
       return {
         ok: false,
         code: "PERMISSION_DENIED",
@@ -267,9 +219,6 @@ export class PairingService {
     }
 
     const pairingId = `pair-${randomHex(12)}`;
-    const remainingWindowMs = Math.max(1, this.#windowExpiresAt - now);
-    const effectiveTtlMs = Math.min(this.#ttlMs, remainingWindowMs);
-    const expiresAt = now + effectiveTtlMs;
     const generation = this.#windowGeneration;
     const contextId = this.#windowContextId;
 
@@ -277,10 +226,6 @@ export class PairingService {
     const decisionPromise = new Promise(resolve => {
       resolveDecision = resolve;
     });
-
-    const timerId = this.#scheduleTimer(() => {
-      this.deny(pairingId, "APPROVAL_EXPIRED", "Pairing confirmation timed out.");
-    }, effectiveTtlMs);
 
     const session = {
       pairingId,
@@ -291,9 +236,7 @@ export class PairingService {
       requestedCapabilities: Object.freeze([...requestedCapabilities]),
       connectionId,
       createdAt: now,
-      expiresAt,
       settled: false,
-      timerId,
       resolveDecision,
     };
 
@@ -310,7 +253,6 @@ export class PairingService {
         clientVersion,
         requestedCapabilities: session.requestedCapabilities,
         createdAt: now,
-        expiresAt,
       }),
       decisionPromise,
     };
@@ -327,7 +269,6 @@ export class PairingService {
             claimedLabel: session.claimedLabel,
             clientVersion: session.clientVersion,
             createdAt: session.createdAt,
-            expiresAt: session.expiresAt,
           })
         );
       }
@@ -339,7 +280,7 @@ export class PairingService {
    * Explicitly approves a pending single-use pairing request from trusted chrome.
    * Validates pairing generation & window state, settles exactly once, and closes window.
    */
-  approve(pairingId, { credentialTtlMs = undefined, expectedGeneration = undefined } = {}) {
+  approve(pairingId, { expectedGeneration = undefined } = {}) {
     if (this.#settledIds.has(pairingId)) {
       return {
         ok: false,
@@ -375,18 +316,7 @@ export class PairingService {
       };
     }
 
-    const now = this.#now();
-    if (now >= session.expiresAt || now >= this.#windowExpiresAt) {
-      this.deny(pairingId, "APPROVAL_EXPIRED", "Pairing confirmation timed out.");
-      return {
-        ok: false,
-        code: "APPROVAL_EXPIRED",
-        message: "Pairing confirmation has expired.",
-      };
-    }
-
     session.settled = true;
-    this.#cancelTimer(session.timerId);
     this.#pending.delete(pairingId);
     this.#recordSettled(pairingId);
     // Single-use window closes immediately upon settlement!
@@ -395,7 +325,6 @@ export class PairingService {
     const { grant, credential } = this.#credentialService.issueGrant({
       claimedLabel: session.claimedLabel,
       capabilities: ["connection"],
-      ttlMs: credentialTtlMs,
     });
 
     session.resolveDecision({
@@ -431,7 +360,6 @@ export class PairingService {
     }
 
     session.settled = true;
-    this.#cancelTimer(session.timerId);
     this.#pending.delete(pairingId);
     this.#recordSettled(pairingId);
     if (closeWindow) {

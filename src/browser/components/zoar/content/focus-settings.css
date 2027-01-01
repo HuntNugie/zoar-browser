@@ -117,6 +117,32 @@ body {
   gap: 4px;
 }
 
+.zf-overview-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.zf-overview-logo {
+  display: block;
+  flex: 0 0 auto;
+  inline-size: 40px;
+  block-size: 40px;
+  padding: 5px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background-color: light-dark(#ffffff, rgba(246, 242, 255, 0.96));
+  border: 1px solid light-dark(rgba(64, 56, 88, 0.12), rgba(169, 156, 208, 0.32));
+  box-shadow: light-dark(0 2px 8px rgba(64, 56, 88, 0.08), 0 4px 12px rgba(0, 0, 0, 0.28));
+  object-fit: contain;
+}
+
+.zf-overview-brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .zf-overview-title {
   margin: 0;
   font-size: 1.9rem;
@@ -1083,6 +1109,98 @@ body {
   font-size: 0.85rem;
 }
 
+/* M6-02 Simplified Connect -> Approve -> Connected strip & Client Setup */
+.zf-mcp-flow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.zf-mcp-flow-step {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--zf-border);
+  background-color: var(--zf-surface);
+  color: var(--zf-muted);
+  font-size: 0.8rem;
+  font-weight: 550;
+  text-align: center;
+}
+
+.zf-mcp-flow-step[data-state="active"] {
+  border-color: var(--zf-accent-border);
+  background-color: var(--zf-accent-soft);
+  color: var(--zf-accent);
+  font-weight: 650;
+}
+
+.zf-mcp-flow-step[data-state="done"] {
+  border-color: var(--zf-ok-border);
+  background-color: var(--zf-ok-bg);
+  color: var(--zf-ok-ink);
+}
+
+.zf-mcp-clients {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zf-mcp-client-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--zf-border);
+  background-color: var(--zf-surface);
+}
+
+.zf-mcp-client-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.zf-mcp-client-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.zf-client-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border: 1px solid var(--zf-border);
+  color: var(--zf-muted);
+}
+
+.zf-client-pill[data-status="configured"] {
+  background-color: var(--zf-ok-bg);
+  color: var(--zf-ok-ink);
+  border-color: var(--zf-ok-border);
+}
+
+.zf-client-pill[data-status="needs_update"] {
+  background-color: var(--zf-accent-soft);
+  color: var(--zf-accent);
+  border-color: var(--zf-accent-border);
+}
+
+.zf-client-pill[data-status="config_error"] {
+  background-color: var(--zf-danger-bg);
+  color: var(--zf-danger-ink);
+  border-color: var(--zf-danger-border);
+}
+
 .zf-agent-header {
   display: flex;
   align-items: center;
@@ -1125,11 +1243,6 @@ body {
   background-color: var(--zf-accent-soft);
   border: 1px solid var(--zf-accent-border);
   color: var(--zf-ink);
-}
-
-.zf-agent-expiry {
-  font-size: 0.76rem;
-  color: var(--zf-muted);
 }
 
 .zf-activity-header {
@@ -1229,8 +1342,13 @@ body {
 }
 
 @media (max-width: 620px) {
+  .zf-mcp-flow {
+    grid-template-columns: 1fr;
+  }
+
   .zf-agents-stop-card,
   .zf-mcp-pair-row,
+  .zf-mcp-client-row,
   .zf-mcp-agent-row,
   .zf-activity-item,
   .zf-activity-header {

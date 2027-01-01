@@ -1,8 +1,8 @@
 diff --git a/browser/extensions/newtab/css/activity-stream.css b/browser/extensions/newtab/css/activity-stream.css
-index 5f86582a57..9fc91f2082 100644
+index 5f86582a57..b6c6c3f010 100644
 --- a/browser/extensions/newtab/css/activity-stream.css
 +++ b/browser/extensions/newtab/css/activity-stream.css
-@@ -1067,9 +1067,20 @@ main.newtab-main section {
+@@ -1067,9 +1067,41 @@ main.newtab-main section {
    display: inline-block;
    height: 64px;
    width: 64px;
@@ -12,23 +12,44 @@ index 5f86582a57..9fc91f2082 100644
  }
 +@media (prefers-color-scheme: dark) {
 +  .logo-and-wordmark .logo {
-+    background-image: url("chrome://branding/content/zoar-hidden-path-white.svg");
++    background-image: url("chrome://branding/content/zoar-hidden-path-color.svg");
++    background-color: rgba(247, 245, 252, 0.96);
++    background-size: 48px;
++    border-radius: 18px;
++    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
 +  }
 +}
 +.lightWallpaper .logo-and-wordmark .logo {
 +  background-image: url("chrome://branding/content/zoar-hidden-path-color.svg");
++  background-color: transparent;
++  background-size: 64px;
++  border-radius: 0;
++  box-shadow: none;
 +}
 +.darkWallpaper .logo-and-wordmark .logo {
-+  background-image: url("chrome://branding/content/zoar-hidden-path-white.svg");
++  background-image: url("chrome://branding/content/zoar-hidden-path-color.svg");
++  background-color: rgba(247, 245, 252, 0.96);
++  background-size: 48px;
++  border-radius: 18px;
++  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
++}
++@media (forced-colors: active) {
++  .logo-and-wordmark .logo {
++    background-image: url("chrome://branding/content/zoar-hidden-path-white.svg");
++    background-color: transparent;
++    background-size: 64px;
++    border-radius: 0;
++    box-shadow: none;
++  }
 +}
  .logo-and-wordmark .wordmark {
    background: url("chrome://branding/content/firefox-wordmark.svg") no-repeat center center;
    background-size: 105px;
 diff --git a/browser/extensions/newtab/css/nova/activity-stream.css b/browser/extensions/newtab/css/nova/activity-stream.css
-index ebfc9c81df..72c5fdb2e8 100644
+index ebfc9c81df..510b433535 100644
 --- a/browser/extensions/newtab/css/nova/activity-stream.css
 +++ b/browser/extensions/newtab/css/nova/activity-stream.css
-@@ -1449,9 +1449,20 @@ main.newtab-main section {
+@@ -1449,9 +1449,41 @@ main.newtab-main section {
    display: inline-block;
    height: 64px;
    width: 64px;
@@ -38,20 +59,41 @@ index ebfc9c81df..72c5fdb2e8 100644
  }
 +@media (prefers-color-scheme: dark) {
 +  .logo-and-wordmark .logo {
-+    background-image: url("chrome://branding/content/zoar-hidden-path-white.svg");
++    background-image: url("chrome://branding/content/zoar-hidden-path-color.svg");
++    background-color: rgba(247, 245, 252, 0.96);
++    background-size: 48px;
++    border-radius: 18px;
++    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
 +  }
 +}
 +.lightWallpaper .logo-and-wordmark .logo {
 +  background-image: url("chrome://branding/content/zoar-hidden-path-color.svg");
++  background-color: transparent;
++  background-size: 64px;
++  border-radius: 0;
++  box-shadow: none;
 +}
 +.darkWallpaper .logo-and-wordmark .logo {
-+  background-image: url("chrome://branding/content/zoar-hidden-path-white.svg");
++  background-image: url("chrome://branding/content/zoar-hidden-path-color.svg");
++  background-color: rgba(247, 245, 252, 0.96);
++  background-size: 48px;
++  border-radius: 18px;
++  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
++}
++@media (forced-colors: active) {
++  .logo-and-wordmark .logo {
++    background-image: url("chrome://branding/content/zoar-hidden-path-white.svg");
++    background-color: transparent;
++    background-size: 64px;
++    border-radius: 0;
++    box-shadow: none;
++  }
 +}
  .logo-and-wordmark .wordmark {
    background: url("chrome://branding/content/firefox-wordmark.svg") no-repeat center center;
    background-size: 105px;
 diff --git a/browser/themes/shared/privatebrowsing/aboutPrivateBrowsing.css b/browser/themes/shared/privatebrowsing/aboutPrivateBrowsing.css
-index ea502238aa..42b118119f 100644
+index ea502238aa..88b62c50e5 100644
 --- a/browser/themes/shared/privatebrowsing/aboutPrivateBrowsing.css
 +++ b/browser/themes/shared/privatebrowsing/aboutPrivateBrowsing.css
 @@ -6,14 +6,14 @@
@@ -77,17 +119,34 @@ index ea502238aa..42b118119f 100644
  
      color-scheme: dark;
    }
-@@ -63,8 +63,7 @@ p {
+@@ -63,23 +63,36 @@ p {
  }
  
  .logo {
 -  background: image-set(url("chrome://branding/content/about-logo-private.png"), url("chrome://branding/content/about-logo-private@2x.png") 2x) no-repeat center
 -    center;
-+  background: url("chrome://branding/content/zoar-hidden-path-white.svg") no-repeat center center;
-   background-size: var(--size-image-xxlarge);
+-  background-size: var(--size-image-xxlarge);
++  background: url("chrome://branding/content/zoar-hidden-path-color.svg") no-repeat center center;
++  background-color: rgba(247, 245, 252, 0.96);
++  background-size: 74%;
++  border-radius: 22px;
++  border: 1px solid rgba(169, 156, 208, 0.36);
++  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
    display: inline-block;
    height: var(--size-image-xxlarge);
-@@ -74,12 +73,12 @@ p {
+   width: var(--size-image-xxlarge);
+ }
+ 
++@media (forced-colors: active) {
++  .logo {
++    background-image: url("chrome://branding/content/zoar-hidden-path-white.svg");
++    background-color: transparent;
++    background-size: var(--size-image-xxlarge);
++    border: none;
++    box-shadow: none;
++  }
++}
++
  .wordmark {
    display: inline-block;
    background: url("chrome://branding/content/firefox-wordmark.svg") no-repeat center center;
@@ -105,7 +164,7 @@ index ea502238aa..42b118119f 100644
  }
  
  .search-inner-wrapper {
-@@ -153,15 +152,15 @@ p {
+@@ -153,15 +166,15 @@ p {
  }
  
  content-search-handoff-ui {
@@ -130,7 +189,7 @@ index ea502238aa..42b118119f 100644
    --content-search-handoff-ui-engine-icon: url(chrome://global/skin/icons/search-glass.svg);
  
    @media (forced-colors) {
-@@ -222,31 +221,31 @@ content-search-handoff-ui {
+@@ -222,31 +235,31 @@ content-search-handoff-ui {
  }
  
  .info-border {
@@ -175,7 +234,7 @@ index ea502238aa..42b118119f 100644
    }
  }
  
-@@ -341,22 +340,22 @@ content-search-handoff-ui {
+@@ -341,22 +354,22 @@ content-search-handoff-ui {
    margin: 8px 0;
    font-weight: var(--font-weight-semibold);
    cursor: pointer;
@@ -205,7 +264,7 @@ index ea502238aa..42b118119f 100644
  }
  
  @media (prefers-contrast) {
-@@ -454,7 +453,7 @@ content-search-handoff-ui {
+@@ -454,7 +467,7 @@ content-search-handoff-ui {
  
  @media not (prefers-contrast) {
    html.private {
@@ -214,7 +273,7 @@ index ea502238aa..42b118119f 100644
    }
  }
  
-@@ -479,12 +478,7 @@ content-search-handoff-ui {
+@@ -479,12 +492,7 @@ content-search-handoff-ui {
      }
  
      html.private body::before {

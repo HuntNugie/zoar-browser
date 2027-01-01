@@ -120,6 +120,9 @@ async function main(): Promise<void> {
     });
 
   const desc = loadIpcEndpointDescriptor(endpointPath);
+  if (desc.transport !== "unix") {
+    throw new Error(`Expected unix transport for security-negative-probe, got ${desc.transport}`);
+  }
   const sockPath = desc.socketPath;
   const results: Record<string, unknown> = {};
 
@@ -137,6 +140,9 @@ async function main(): Promise<void> {
   // Pair #3 (optional): short-TTL browser gateway for genuine live expiration over Unix socket
   if (shortTtlEndpointPath) {
     const shortDesc = loadIpcEndpointDescriptor(shortTtlEndpointPath);
+    if (shortDesc.transport !== "unix") {
+      throw new Error(`Expected unix transport for short-TTL probe, got ${shortDesc.transport}`);
+    }
     const shortGrant = await pairInMemory(shortDesc.socketPath, "SecProbe-ShortTTL");
     await sleep(120);
     results.expiredCredential = codeOf(

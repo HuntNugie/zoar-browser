@@ -43,6 +43,17 @@ export const AUDIT_ACTIONS = Object.freeze(
     "tool.folder_list",
     "tool.tab_list",
     "tool.tab_get",
+    "tool.web_search",
+    "tool.tab_open",
+    "tool.tab_switch",
+    "tool.tab_close",
+    "tool.page_read",
+    "tool.page_search",
+    "tool.page_links",
+    "tool.page_screenshot",
+    "tool.page_extract",
+    "tool.page_scroll",
+    "tool.page_wait",
     "ipc.rejected",
   ])
 );

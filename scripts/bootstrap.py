@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -102,6 +103,10 @@ def prepare_upstream(engine_dir: pathlib.Path, upstream_url: str, tag: str, comm
             "--branch",
             tag,
             "--single-branch",
+            "--config",
+            "core.longpaths=true",
+            "--config",
+            "core.autocrlf=false",
             upstream_url,
             str(engine_dir),
         ])
@@ -153,7 +158,7 @@ def apply_patches(engine_dir: pathlib.Path, patch_files: list[pathlib.Path]):
 def write_mozconfig(work_dir: pathlib.Path, objdir: pathlib.Path, jobs: int) -> pathlib.Path:
     tpl = (PRODUCT_ROOT / "config" / "mozconfig.artifact").read_text(encoding="utf-8")
     rendered = (
-        tpl.replace("@ZOAR_OBJDIR@", str(objdir.resolve()))
+        tpl.replace("@ZOAR_OBJDIR@", shlex.quote(objdir.resolve().as_posix()))
         .replace("@ZOAR_JOBS@", str(jobs))
     )
     out_path = work_dir / "mozconfig"

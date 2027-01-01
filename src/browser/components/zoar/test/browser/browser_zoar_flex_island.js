@@ -620,6 +620,140 @@ add_task(async function test_flex_island_viewport_centering_and_import_button_hi
       "Tab Atlas button never overlaps PanelUI button at 500px"
     );
 
+    // 4. Unified Flex Island edge-attached badge geometry:
+    //    Search Engine Selector, Zoar chromeUI identity badge (about:zoar-settings),
+    //    and HTTPS Trust / Identity badge all share full internal height & matched capsule curvature.
+    win.resizeTo(1280, 760);
+    await TestUtils.waitForCondition(() => win.innerWidth >= 1100);
+    const assertFlushBadgeGeometry = (el, label, { requireLeftCurve = true } = {}) => {
+      const shell = win.document
+        .getElementById("zoar-flex-island-surface")
+        .getBoundingClientRect();
+      const rect = el.getBoundingClientRect();
+      Assert.greater(rect.height, 28, `${label} fills Flex Island internal height`);
+      Assert.lessOrEqual(
+        Math.abs(rect.top - (shell.top + 1)),
+        1.5,
+        `${label} top sits flush inside Flex Island border (top=${rect.top.toFixed(1)}, shellInnerTop=${(shell.top + 1).toFixed(1)})`
+      );
+      Assert.lessOrEqual(
+        Math.abs(shell.bottom - 1 - rect.bottom),
+        1.5,
+        `${label} bottom sits flush inside Flex Island border (bottom=${rect.bottom.toFixed(1)}, shellInnerBottom=${(shell.bottom - 1).toFixed(1)})`
+      );
+      if (requireLeftCurve) {
+        const st = win.getComputedStyle(el);
+        Assert.greaterOrEqual(
+          parseFloat(st.borderTopLeftRadius),
+          12,
+          `${label} top-left radius matches Flex Island capsule curvature (${st.borderTopLeftRadius})`
+        );
+        Assert.greaterOrEqual(
+          parseFloat(st.borderBottomLeftRadius),
+          12,
+          `${label} bottom-left radius matches Flex Island capsule curvature (${st.borderBottomLeftRadius})`
+        );
+      }
+      return rect;
+    };
+
+    const newTab = BrowserTestUtils.addTab(win.gBrowser, "about:blank");
+    win.gBrowser.selectedTab = newTab;
+    try {
+      await new Promise(r =>
+        win.requestAnimationFrame(() => win.requestAnimationFrame(r))
+      );
+      const switcher = win.document.querySelector(
+        "#urlbar > .urlbar-input-container > .searchmode-switcher"
+      );
+      if (switcher && !switcher.hasAttribute("offscreen")) {
+        const bg =
+          switcher.shadowRoot?.querySelector(".button-background") || switcher;
+        const bgRect = assertFlushBadgeGeometry(bg, "Search Engine Selector");
+        const drop = switcher.querySelector(".searchmode-switcher-dropmarker");
+        if (drop) {
+          const dr = drop.getBoundingClientRect();
+          const midDelta = Math.abs(
+            dr.top + dr.height / 2 - (bgRect.top + bgRect.height / 2)
+          );
+          Assert.lessOrEqual(
+            midDelta,
+            2,
+            "Search Engine Selector dropmarker is vertically centered"
+          );
+        }
+      }
+    } finally {
+      BrowserTestUtils.removeTab(newTab);
+    }
+
+    // 4b. Zoar internal page (about:zoar-settings) chromeUI "Zoar" identity badge
+    const settingsTab = await BrowserTestUtils.openNewForegroundTab(
+      win.gBrowser,
+      "about:zoar-settings"
+    );
+    try {
+      await new Promise(r =>
+        win.requestAnimationFrame(() => win.requestAnimationFrame(r))
+      );
+      const idIconBox = win.document.getElementById("identity-icon-box");
+      const idRect = assertFlushBadgeGeometry(idIconBox, "Zoar chromeUI identity badge");
+      const idStyle = win.getComputedStyle(idIconBox);
+      Assert.notEqual(
+        idStyle.backgroundColor,
+        "rgba(0, 0, 0, 0)",
+        "Zoar chromeUI identity badge paints a visible background directly on #identity-icon-box"
+      );
+      Assert.equal(
+        idStyle.marginTop,
+        "0px",
+        "Zoar identity badge has 0px top margin"
+      );
+      Assert.equal(
+        idStyle.marginBottom,
+        "0px",
+        "Zoar identity badge has 0px bottom margin"
+      );
+      Assert.equal(
+        idStyle.outlineColor,
+        "rgba(0, 0, 0, 0)",
+        "Unfocused Zoar identity badge paints no stray outline border"
+      );
+      const idIcon = win.document.getElementById("identity-icon");
+      if (idIcon) {
+        const iconRect = idIcon.getBoundingClientRect();
+        Assert.lessOrEqual(
+          Math.abs(iconRect.top + iconRect.height / 2 - (idRect.top + idRect.height / 2)),
+          2,
+          "Zoar identity icon is vertically centered inside badge"
+        );
+      }
+    } finally {
+      BrowserTestUtils.removeTab(settingsTab);
+    }
+
+    // 4c. Ordinary HTTPS page trust/identity indicator
+    const httpsTab = await BrowserTestUtils.openNewForegroundTab(
+      win.gBrowser,
+      securePage
+    );
+    try {
+      await new Promise(r =>
+        win.requestAnimationFrame(() => win.requestAnimationFrame(r))
+      );
+      const trustBadge = win.document.getElementById("trust-icon-container");
+      const tpBadge = win.document.getElementById("tracking-protection-icon-container");
+      const activeBadge =
+        trustBadge && trustBadge.getBoundingClientRect().width > 0
+          ? trustBadge
+          : tpBadge;
+      if (activeBadge && activeBadge.getBoundingClientRect().width > 0) {
+        assertFlushBadgeGeometry(activeBadge, "HTTPS Trust/Protection badge");
+      }
+    } finally {
+      BrowserTestUtils.removeTab(httpsTab);
+    }
+
     // 4. Private window centering at 1280px & zero overflow at 500px
     priv = await BrowserTestUtils.openNewBrowserWindow({ private: true });
     await TestUtils.waitForCondition(

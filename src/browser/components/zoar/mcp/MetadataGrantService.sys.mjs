@@ -9,13 +9,12 @@
  * - Strictly separated from connection authentication (CredentialService).
  *   An authenticated agent holds NO metadata grant until the user explicitly
  *   approves a scoped grant in trusted browser chrome.
- * - Every grant is short-lived (default 5 minutes, clamped 1..15 minutes in
- *   production), ephemeral (memory-only, NEVER persisted to disk/SessionStore),
- *   and bound to exact:
+ * - Every grant lives for the approved connection and stays in memory.
+ *   Each grant is bound to exact:
  *     agentId, browserInstanceId, profileHash, profileDir, normal windowId,
  *     explicit workspaceIds, explicit folderIds, explicit authorizedTabs
  *     (persistentId -> { workspaceId, origin }), capabilities, issuedAt,
- *     expiresAt, revocationEpoch.
+ *     revocationEpoch.
  * - Zero automatic scope expansion: newly created tabs, tabs moved from another
  *   workspace, or tabs whose origin changes after approval are NOT authorized.
  * - Anti-spam pending permission request queue: MAX_PENDING_PERMISSION_REQUESTS = 1,
@@ -25,13 +24,12 @@
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 import { randomHex } from "moz-src:///browser/components/zoar/mcp/CredentialService.sys.mjs";
 import {
+  CAP_TABS_MANAGE,
   grantHasCapability,
+  hasResearchCapabilities,
   validateRequestedMetadataCapabilities,
 } from "moz-src:///browser/components/zoar/mcp/CapabilityPolicy.sys.mjs";
 
-export const DEFAULT_METADATA_GRANT_TTL_MS = 5 * 60 * 1000; // 5 minutes
-export const MIN_METADATA_GRANT_TTL_MS = 60 * 1000; // 1 minute
-export const MAX_METADATA_GRANT_TTL_MS = 15 * 60 * 1000; // 15 minutes
 export const DEFAULT_PERMISSION_PROMPT_TTL_MS = 60 * 1000; // 60 seconds
 export const MAX_PENDING_PERMISSION_REQUESTS = 1;
 export const MAX_PERMISSION_REQUESTS_PER_WINDOW = 5;
@@ -41,15 +39,13 @@ export class MetadataGrantService {
   #instanceId;
   #profileHash;
   #profileDir;
-  #defaultTtlMs;
-  #minTtlMs;
-  #maxTtlMs;
   #promptTtlMs;
   #now;
   #onStateChange;
 
   #revocationEpoch = 1;
   #grantsByAgent = new Map(); // agentId -> frozen grant
+  #agentOpenedTabsByAgent = new Map(); // agentId -> Set<tabId>
   #pendingRequests = new Map(); // requestId -> pending record
   #attemptTimestampsByAgent = new Map(); // agentId -> number[]
 
@@ -57,9 +53,6 @@ export class MetadataGrantService {
     instanceId,
     profileHash,
     profileDir = "",
-    defaultTtlMs = DEFAULT_METADATA_GRANT_TTL_MS,
-    minTtlMs = MIN_METADATA_GRANT_TTL_MS,
-    maxTtlMs = MAX_METADATA_GRANT_TTL_MS,
     promptTtlMs = DEFAULT_PERMISSION_PROMPT_TTL_MS,
     now = () => Date.now(),
     onStateChange = null,
@@ -67,9 +60,6 @@ export class MetadataGrantService {
     this.#instanceId = instanceId;
     this.#profileHash = profileHash;
     this.#profileDir = profileDir;
-    this.#defaultTtlMs = defaultTtlMs;
-    this.#minTtlMs = minTtlMs;
-    this.#maxTtlMs = maxTtlMs;
     this.#promptTtlMs = promptTtlMs;
     this.#now = now;
     this.#onStateChange = onStateChange;
@@ -77,13 +67,6 @@ export class MetadataGrantService {
 
   get revocationEpoch() {
     return this.#revocationEpoch;
-  }
-
-  #clampTtl(rawMs) {
-    if (typeof rawMs !== "number" || !Number.isFinite(rawMs)) {
-      return this.#defaultTtlMs;
-    }
-    return Math.min(this.#maxTtlMs, Math.max(this.#minTtlMs, Math.round(rawMs)));
   }
 
   #emitChange() {
@@ -97,7 +80,7 @@ export class MetadataGrantService {
   }
 
   /**
-   * Issues an explicit, short-lived, scoped metadata grant for an already-authenticated
+   * Issues an explicit, session-scoped metadata grant for an already-authenticated
    * agent after explicit user approval in trusted chrome.
    */
   issueGrant({
@@ -109,7 +92,6 @@ export class MetadataGrantService {
     folderIds = [],
     authorizedTabs = new Map(),
     allowedLocalOrigins = [],
-    ttlMs = undefined,
   }) {
     if (!agentId || typeof agentId !== "string") {
       return {
@@ -167,8 +149,6 @@ export class MetadataGrantService {
     }
 
     const issuedAt = this.#now();
-    const clampedTtl = this.#clampTtl(ttlMs);
-    const expiresAt = issuedAt + clampedTtl;
     // Bump revocation epoch whenever a grant replaces a prior grant so old cursors die.
     if (this.#grantsByAgent.has(agentId)) {
       this.#revocationEpoch += 1;
@@ -190,13 +170,77 @@ export class MetadataGrantService {
         [...allowedLocalOrigins].filter(o => typeof o === "string" && o.length > 0)
       ),
       issuedAt,
-      expiresAt,
       revocationEpoch: this.#revocationEpoch,
     });
 
     this.#grantsByAgent.set(agentId, grant);
+    this.#agentOpenedTabsByAgent.set(agentId, new Set());
     this.#emitChange();
     return { ok: true, grant };
+  }
+
+  /**
+   * Counts how many research tabs this agent has opened under its active grant.
+   */
+  countAgentOpenedTabs(agentId) {
+    return this.#agentOpenedTabsByAgent.get(agentId)?.size ?? 0;
+  }
+
+  /**
+   * Registers an explicitly agent-opened research tab into the active grant's
+   * authorized tab scope (requires CAP_TABS_MANAGE and authorized workspace).
+   */
+  registerAgentOpenedTab(agentId, grantId, tabId, { workspaceId, origin }) {
+    const grant = this.getGrantForAgent(agentId);
+    if (!grant || grant.grantId !== grantId) {
+      return {
+        ok: false,
+        code: "PERMISSION_DENIED",
+        message: "Active research grant is no longer valid.",
+      };
+    }
+    if (!grantHasCapability(grant, CAP_TABS_MANAGE)) {
+      return {
+        ok: false,
+        code: "PERMISSION_DENIED",
+        message: "Agent does not hold tab management capability.",
+      };
+    }
+    if (!grant.workspaceIds.has(workspaceId)) {
+      return {
+        ok: false,
+        code: "PERMISSION_DENIED",
+        message: "Target workspace is outside authorized scope.",
+      };
+    }
+    let openedSet = this.#agentOpenedTabsByAgent.get(agentId);
+    if (!openedSet) {
+      openedSet = new Set();
+      this.#agentOpenedTabsByAgent.set(agentId, openedSet);
+    }
+    openedSet.add(tabId);
+    grant.authorizedTabs.set(
+      tabId,
+      Object.freeze({
+        workspaceId,
+        origin,
+        agentOpened: true,
+      })
+    );
+    this.#emitChange();
+    return { ok: true };
+  }
+
+  /**
+   * Removes a closed tab from the agent's tracked research tabs.
+   */
+  unregisterAgentOpenedTab(agentId, grantId, tabId) {
+    const grant = this.#grantsByAgent.get(agentId);
+    if (grant && grant.grantId === grantId) {
+      grant.authorizedTabs.delete(tabId);
+    }
+    this.#agentOpenedTabsByAgent.get(agentId)?.delete(tabId);
+    this.#emitChange();
   }
 
   /**
@@ -231,18 +275,6 @@ export class MetadataGrantService {
       };
     }
 
-    const now = this.#now();
-    if (now >= grant.expiresAt) {
-      this.#grantsByAgent.delete(agentId);
-      this.#revocationEpoch += 1;
-      this.#emitChange();
-      return {
-        ok: false,
-        code: "APPROVAL_EXPIRED",
-        message: "Metadata permission grant has expired. Request new user approval.",
-      };
-    }
-
     if (grant.browserInstanceId !== this.#instanceId || grant.profileHash !== this.#profileHash) {
       this.#grantsByAgent.delete(agentId);
       this.#emitChange();
@@ -266,17 +298,11 @@ export class MetadataGrantService {
 
   /**
    * Pre-release revalidation guard called immediately before delivering any
-   * metadata response to defend against in-flight revoke, expiry, or replacement.
+   * metadata response to defend against in-flight revocation or replacement.
    */
   isGrantCurrentlyValid(agentId, grantId, revocationEpoch) {
     const grant = this.#grantsByAgent.get(agentId);
     if (!grant) {
-      return false;
-    }
-    if (this.#now() >= grant.expiresAt) {
-      this.#grantsByAgent.delete(agentId);
-      this.#revocationEpoch += 1;
-      this.#emitChange();
       return false;
     }
     return (
@@ -288,17 +314,11 @@ export class MetadataGrantService {
   }
 
   /**
-   * Returns active metadata grant for a given agent (or null if missing/expired).
+   * Returns active metadata grant for a given agent (or null if missing).
    */
   getGrantForAgent(agentId) {
     const grant = this.#grantsByAgent.get(agentId);
     if (!grant) {
-      return null;
-    }
-    if (this.#now() >= grant.expiresAt) {
-      this.#grantsByAgent.delete(agentId);
-      this.#revocationEpoch += 1;
-      this.#emitChange();
       return null;
     }
     return grant;
@@ -317,24 +337,17 @@ export class MetadataGrantService {
       agentId: grant.agentId,
       windowId: grant.windowId,
       capabilities: grant.capabilities,
+      hasResearch: hasResearchCapabilities(grant.capabilities),
       workspaceCount: grant.workspaceIds.size,
       tabCount: grant.authorizedTabs.size,
       issuedAt: grant.issuedAt,
-      expiresAt: grant.expiresAt,
       revocationEpoch: grant.revocationEpoch,
     });
   }
 
   listActiveGrants() {
-    const now = this.#now();
     const out = [];
-    let expiredAny = false;
-    for (const [agentId, grant] of [...this.#grantsByAgent.entries()]) {
-      if (now >= grant.expiresAt) {
-        this.#grantsByAgent.delete(agentId);
-        expiredAny = true;
-        continue;
-      }
+    for (const grant of this.#grantsByAgent.values()) {
       out.push(
         Object.freeze({
           grantId: grant.grantId,
@@ -345,20 +358,16 @@ export class MetadataGrantService {
           workspaceCount: grant.workspaceIds.size,
           tabCount: grant.authorizedTabs.size,
           issuedAt: grant.issuedAt,
-          expiresAt: grant.expiresAt,
           revocationEpoch: grant.revocationEpoch,
         })
       );
-    }
-    if (expiredAny) {
-      this.#revocationEpoch += 1;
-      this.#emitChange();
     }
     return Object.freeze(out);
   }
 
   revokeAgent(agentId) {
     const existed = this.#grantsByAgent.delete(agentId);
+    this.#agentOpenedTabsByAgent.delete(agentId);
     this.cancelPendingForAgent(
       agentId,
       "USER_DENIED",
@@ -376,6 +385,7 @@ export class MetadataGrantService {
     for (const [agentId, grant] of [...this.#grantsByAgent.entries()]) {
       if (grant.windowId === windowId) {
         this.#grantsByAgent.delete(agentId);
+        this.#agentOpenedTabsByAgent.delete(agentId);
         revoked += 1;
       }
     }
@@ -398,6 +408,7 @@ export class MetadataGrantService {
   revokeAll() {
     const count = this.#grantsByAgent.size;
     this.#grantsByAgent.clear();
+    this.#agentOpenedTabsByAgent.clear();
     this.cancelAllPending(
       "USER_DENIED",
       "All metadata permissions were revoked."
@@ -433,7 +444,7 @@ export class MetadataGrantService {
     claimedLabel,
     windowId,
     requestedCapabilities,
-    requestedDurationMs = undefined,
+    extendGrantId = null,
     connectionId,
   }) {
     const capCheck = validateRequestedMetadataCapabilities(requestedCapabilities);
@@ -461,7 +472,6 @@ export class MetadataGrantService {
     const requestId = `mperm-${randomHex(8)}`;
     const now = this.#now();
     const expiresAt = now + this.#promptTtlMs;
-    const durationMs = this.#clampTtl(requestedDurationMs);
 
     let resolveDecision;
     const decisionPromise = new Promise(resolve => {
@@ -482,7 +492,7 @@ export class MetadataGrantService {
       claimedLabel,
       windowId,
       requestedCapabilities: capCheck.capabilities,
-      requestedDurationMs: durationMs,
+      extendGrantId,
       connectionId,
       createdAt: now,
       expiresAt,
@@ -515,6 +525,35 @@ export class MetadataGrantService {
     return true;
   }
 
+  getPendingRequest(requestId) {
+    return this.#pendingRequests.get(requestId)?.request ?? null;
+  }
+
+  #extendGrant(request, capabilities) {
+    const grant = this.#grantsByAgent.get(request.agentId);
+    const capCheck = validateRequestedMetadataCapabilities(capabilities);
+    if (
+      grant?.grantId !== request.extendGrantId ||
+      grant.windowId !== request.windowId ||
+      !capCheck.ok ||
+      !capCheck.capabilities.every(cap => request.requestedCapabilities.includes(cap))
+    ) {
+      return {
+        ok: false,
+        code: "PERMISSION_DENIED",
+        message: "The existing permission scope or approved capabilities do not match the request.",
+      };
+    }
+
+    // Preserve the original scope, research tab ownership, and in-flight grants.
+    const extended = Object.freeze({
+      ...grant,
+      capabilities: Object.freeze([...grant.capabilities, ...capCheck.capabilities]),
+    });
+    this.#grantsByAgent.set(grant.agentId, extended);
+    return { ok: true, grant: extended };
+  }
+
   approvePending(requestId, approvalPayload) {
     const rec = this.#pendingRequests.get(requestId);
     if (!rec || rec.settled) {
@@ -537,17 +576,18 @@ export class MetadataGrantService {
       };
     }
 
-    const issued = this.issueGrant({
-      agentId: rec.request.agentId,
-      claimedLabel: rec.request.claimedLabel,
-      windowId: rec.request.windowId,
-      capabilities: approvalPayload.capabilities,
-      workspaceIds: approvalPayload.workspaceIds,
-      folderIds: approvalPayload.folderIds,
-      authorizedTabs: approvalPayload.authorizedTabs,
-      allowedLocalOrigins: approvalPayload.allowedLocalOrigins,
-      ttlMs: approvalPayload.ttlMs ?? rec.request.requestedDurationMs,
-    });
+    const issued = rec.request.extendGrantId
+      ? this.#extendGrant(rec.request, approvalPayload.capabilities)
+      : this.issueGrant({
+          agentId: rec.request.agentId,
+          claimedLabel: rec.request.claimedLabel,
+          windowId: rec.request.windowId,
+          capabilities: approvalPayload.capabilities,
+          workspaceIds: approvalPayload.workspaceIds,
+          folderIds: approvalPayload.folderIds,
+          authorizedTabs: approvalPayload.authorizedTabs,
+          allowedLocalOrigins: approvalPayload.allowedLocalOrigins,
+        });
 
     if (!issued.ok) {
       this.#settlePending(requestId, issued);

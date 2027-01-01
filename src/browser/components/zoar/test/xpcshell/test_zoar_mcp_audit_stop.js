@@ -215,6 +215,7 @@ add_task(function test_audit_log_bounding_and_aggressive_redaction() {
 });
 
 add_task(async function test_multi_agent_revoke_disconnect_and_emergency_stop() {
+  const prompts = [];
   const harness = makeFakeTransportHarness();
   let nextNonce = 1;
   const auth = (p, op, params = null) => ({
@@ -251,12 +252,12 @@ add_task(async function test_multi_agent_revoke_disconnect_and_emergency_stop() 
       });
     },
     permissionPrompter: (permReq, context, controller) => {
+      prompts.push(permReq);
       controller.approveMetadataPermission(permReq.requestId, {
         windowId: context.windowId,
-        capabilities: [CAP_WORKSPACES_READ, CAP_FOLDERS_READ, CAP_TABS_READ],
+        capabilities: permReq.requestedCapabilities,
         selectedWorkspaceIds: ["ws-secret-finance"],
         selectedTabIds: ["tab-uuid-1"],
-        ttlMs: 60_000,
       });
     },
     transportFactory: harness.factory,
@@ -293,14 +294,37 @@ add_task(async function test_multi_agent_revoke_disconnect_and_emergency_stop() 
   });
   Assert.ok(pairB.ok, "Agent Beta paired");
 
-  // Grant metadata access to Agent Alpha ONLY
+  // Initial grant and repeated requests use one explicit approval.
   const permA = await connA.request(
     auth(pairA.result, "permission.request", {
-      requestedCapabilities: [CAP_WORKSPACES_READ, CAP_FOLDERS_READ, CAP_TABS_READ],
-      requestedDurationMs: 60_000,
+      requestedCapabilities: [CAP_WORKSPACES_READ, CAP_FOLDERS_READ],
     })
   );
   Assert.ok(permA.ok, "Agent Alpha metadata grant approved");
+  const repeated = await connA.request(
+    auth(pairA.result, "permission.request", {
+      requestedCapabilities: [CAP_WORKSPACES_READ],
+    })
+  );
+  Assert.equal(repeated.result.grantId, permA.result.grantId);
+  Assert.equal(prompts.length, 1, "Existing access never prompts again");
+
+  const ungranted = await connA.request(auth(pairA.result, "metadata.tab_list"));
+  Assert.equal(ungranted.error.code, "PERMISSION_DENIED", "New capabilities require approval");
+  const additional = await connA.request(
+    auth(pairA.result, "permission.request", {
+      requestedCapabilities: [CAP_WORKSPACES_READ, CAP_TABS_READ],
+    })
+  );
+  Assert.ok(additional.ok);
+  Assert.equal(additional.result.grantId, permA.result.grantId);
+  Assert.equal(additional.result.workspaceCount, permA.result.workspaceCount);
+  Assert.equal(additional.result.tabCount, permA.result.tabCount);
+  Assert.equal(prompts.length, 2, "New capability prompts once");
+  Assert.deepEqual(prompts[1].requestedCapabilities, [CAP_TABS_READ]);
+
+  const crossed = await connB.request(auth(pairA.result, "connection.rotateCredential"));
+  Assert.equal(crossed.error.code, "NOT_PAIRED", "Another transport cannot rotate a credential");
 
   // Alpha succeeds on tab_list; Beta is denied (default-deny)
   const tabsA = await connA.request(auth(pairA.result, "metadata.tab_list"));
@@ -345,10 +369,10 @@ add_task(async function test_multi_agent_revoke_disconnect_and_emergency_stop() 
   const permA2 = await connA.request(
     auth(pairA.result, "permission.request", {
       requestedCapabilities: [CAP_WORKSPACES_READ],
-      requestedDurationMs: 60_000,
     })
   );
   Assert.ok(permA2.ok);
+  Assert.equal(prompts.length, 3, "Revoked permissions must be explicitly reapproved");
   Assert.ok(gw.getUiState().connectedAgents[0].metadataGrant, "Alpha grant active");
 
   // Execute Emergency Stop!

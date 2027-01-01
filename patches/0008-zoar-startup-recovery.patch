@@ -1,0 +1,178 @@
+diff --git a/browser/components/sessionstore/SessionStore.sys.mjs b/browser/components/sessionstore/SessionStore.sys.mjs
+--- a/browser/components/sessionstore/SessionStore.sys.mjs
++++ b/browser/components/sessionstore/SessionStore.sys.mjs
+@@ -167,6 +167,7 @@
+ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
+ import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
+ import { GlobalState } from "resource:///modules/sessionstore/GlobalState.sys.mjs";
++import * as ZoarSessionRecovery from "moz-src:///browser/components/zoar/session/ZoarSessionRecovery.sys.mjs";
+
+ const lazy = {};
+
+@@ -201,6 +202,7 @@
+   TabState: "resource:///modules/sessionstore/TabState.sys.mjs",
+   TabStateCache: "resource:///modules/sessionstore/TabStateCache.sys.mjs",
+   TabStateFlusher: "resource:///modules/sessionstore/TabStateFlusher.sys.mjs",
++  ZoarFeatureFlags: "moz-src:///browser/components/zoar/ZoarFeatureFlags.sys.mjs",
+   setTimeout: "resource://gre/modules/Timer.sys.mjs",
+ });
+
+@@ -1351,6 +1353,14 @@
+     );
+
+     if (state) {
++      const zoarRecovery =
++        !Services.appinfo.inSafeMode && lazy.ZoarFeatureFlags.enabled;
++      const legacy =
++        zoarRecovery && ZoarSessionRecovery.readLegacyRecovery(state);
++      if (legacy) {
++        state = legacy;
++      }
++
+       // Initialize the splitViewId counter and migrate any string-based splitViewIds
+       this._initSplitViewIds(state);
+
+@@ -1358,7 +1368,7 @@
+         // If we're doing a DEFERRED session, then we want to pull pinned tabs
+         // out so they can be restored, and save any open groups so they are
+         // available to the user.
+-        if (ss.sessionType == ss.DEFER_SESSION) {
++        if (ss.sessionType == ss.DEFER_SESSION && !legacy) {
+           let [iniState, remainingState] =
+             this._prepDataForDeferredRestore(state);
+           // If we have an iniState with windows, that means that we have windows
+@@ -1392,10 +1402,17 @@
+               `initSession, restoreAsCrashed, crashes: ${this._recentCrashes}`
+             );
+
+-            // _needsRestorePage will record sessionrestore_interstitial,
+-            // including the specific reason we decided we needed to show
+-            // about:sessionrestore, if that's what we do.
+-            if (this._needsRestorePage(state, this._recentCrashes)) {
++            const needsRestorePage = this._needsRestorePage(
++              state,
++              this._recentCrashes,
++              !zoarRecovery
++            );
++            if (needsRestorePage && zoarRecovery) {
++              // Keep Gecko's crash-loop protection. Leave the recovered tabs
++              // suspended in Atlas until the user chooses one.
++              ZoarSessionRecovery.guardRecoveredSession(state);
++              restoreAsCrashed = false;
++            } else if (needsRestorePage) {
+               // replace the crashed session with a restore-page-only session
+               let url = "about:sessionrestore";
+               let formdata = { id: { sessionData: state }, url };
+@@ -1421,6 +1438,10 @@
+             } else {
+               restoreAsCrashed = false;
+             }
++          }
++
++          if (legacy) {
++            ZoarSessionRecovery.guardRecoveredSession(state);
+           }
+
+           // If we didn't use about:sessionrestore, record that:
+@@ -2161,7 +2182,12 @@
+           // We're starting with a single private window. Save the state we
+           // actually wanted to restore so that we can do it later in case
+           // the user opens another, non-private window.
+-          this._deferredInitialState = lazy.SessionStartup.state;
++          this._deferredInitialState =
++            ZoarSessionRecovery.shouldGuardRecoveredWindow(
++              aInitialState.windows?.[0]
++            )
++              ? aInitialState
++              : lazy.SessionStartup.state;
+
+           // Nothing to restore now, notify observers things are complete.
+           Services.obs.notifyObservers(null, NOTIFY_WINDOWS_RESTORED);
+@@ -2213,7 +2239,12 @@
+       // restore (e.g., crash recovery or user preference to restore sessions).
+       // This prevents incorrect session restoration when a private window was
+       // opened first followed by a normal window. See Bug 1938752.
+-      if (lazy.SessionStartup.willRestore()) {
++      if (
++        lazy.SessionStartup.willRestore() ||
++        ZoarSessionRecovery.shouldGuardRecoveredWindow(
++          this._deferredInitialState.windows?.[0]
++        )
++      ) {
+         // global data must be restored before restoreWindow is called so that
+         // it happens before observers are notified
+         this._globalState.setFromState(this._deferredInitialState);
+@@ -6098,9 +6129,12 @@
+       }
+     }
+
++    const guardedRecovery =
++      ZoarSessionRecovery.shouldGuardRecoveredWindow(winData);
+     let restoreTabsLazily =
+-      this._prefBranch.getBoolPref("sessionstore.restore_tabs_lazily") &&
+-      this._restore_on_demand;
++      guardedRecovery ||
++      (this._prefBranch.getBoolPref("sessionstore.restore_tabs_lazily") &&
++        this._restore_on_demand);
+
+     this._log.debug(
+       `restoreWindow, will restore ${winData.tabs.length} tabs and ${
+@@ -6222,7 +6256,13 @@
+
+     // Restore tabs, if any.
+     if (winData.tabs.length) {
+-      this.restoreTabs(aWindow, tabs, winData.tabs, selectTab);
++      this.restoreTabs(
++        aWindow,
++        tabs,
++        winData.tabs,
++        selectTab,
++        guardedRecovery
++      );
+     }
+
+     // set smoothScroll back to the original value
+@@ -6457,8 +6497,10 @@
+    *        Index of the tab to select. This is a 1-based index where "1"
+    *        indicates the first tab should be selected, and "0" indicates that
+    *        the currently selected tab will not be changed.
+-   */
+-  restoreTabs(aWindow, aTabs, aTabData, aSelectTab) {
++   * @param forceOnDemand
++   *        Keep background tabs suspended until selected.
++   */
++  restoreTabs(aWindow, aTabs, aTabData, aSelectTab, forceOnDemand = false) {
+     var tabbrowser = aWindow.gBrowser;
+
+     let numTabsToRestore = aTabs.length;
+@@ -6501,7 +6543,7 @@
+     // Restore all tabs.
+     for (let t = 0; t < aTabs.length; t++) {
+       if (t != selectedIndex) {
+-        this.restoreTab(aTabs[t], aTabData[t]);
++        this.restoreTab(aTabs[t], aTabData[t], { forceOnDemand });
+       }
+     }
+   },
+@@ -7487,7 +7529,11 @@
+    * @param aRecentCrashes is the number of consecutive crashes
+    * @returns whether a restore page will be needed for the session state
+    */
+-  _needsRestorePage: function ssi_needsRestorePage(aState, aRecentCrashes) {
++  _needsRestorePage: function ssi_needsRestorePage(
++    aState,
++    aRecentCrashes,
++    aRecordDecision = true
++  ) {
+     const SIX_HOURS_IN_MS = 6 * 60 * 60 * 1000;
+
+     // don't display the page when there's nothing to restore
+@@ -7521,7 +7567,7 @@
+       max_resumed_crashes != -1 &&
+       (aRecentCrashes > max_resumed_crashes ||
+         (sessionAge && sessionAge >= SIX_HOURS_IN_MS));
+-    if (decision) {
++    if (decision && aRecordDecision) {
+       let key;
+       if (aRecentCrashes > max_resumed_crashes) {
+         if (sessionAge && sessionAge >= SIX_HOURS_IN_MS) {

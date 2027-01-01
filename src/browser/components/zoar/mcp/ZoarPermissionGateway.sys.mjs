@@ -10,7 +10,7 @@
  *
  * Security invariants:
  * - Default-deny: an authenticated agent gets PERMISSION_DENIED on all metadata
- *   operations until the user explicitly approves a scoped, short-lived grant.
+ *   operations until the user explicitly approves a scoped session grant.
  * - Binds every grant strictly to one normal non-private browser window ID.
  * - Never falls back to Private Browsing or unauthorized windows.
  * - Revalidates grant validity & native window state immediately BEFORE releasing
@@ -20,9 +20,23 @@
 import { MAX_IPC_FRAME_BYTES } from "moz-src:///browser/components/zoar/mcp/IpcFraming.sys.mjs";
 import {
   capabilitiesToSupportedTools,
+  hasResearchCapabilities,
   requiredCapabilityForOp,
 } from "moz-src:///browser/components/zoar/mcp/CapabilityPolicy.sys.mjs";
 import { MetadataGrantService } from "moz-src:///browser/components/zoar/mcp/MetadataGrantService.sys.mjs";
+import {
+  executePageExtract,
+  executePageLinks,
+  executePageRead,
+  executePageScreenshot,
+  executePageScroll,
+  executePageSearch,
+  executePageWait,
+  executeTabClose,
+  executeTabOpen,
+  executeTabSwitch,
+  executeWebSearch,
+} from "moz-src:///browser/components/zoar/mcp/ResearchService.sys.mjs";
 import {
   ScopedCursorRegistry,
   captureGrantScopeFromSnapshot,
@@ -198,7 +212,6 @@ export class ZoarPermissionGateway {
     selectedWorkspaceIds,
     selectedTabIds = null,
     allowedLocalOrigins = [],
-    ttlMs = undefined,
   }) {
     const resolved = this.#snapshotResolver(windowId);
     if (!resolved) {
@@ -229,7 +242,6 @@ export class ZoarPermissionGateway {
       folderIds: scope.folderIds,
       authorizedTabs: scope.authorizedTabs,
       allowedLocalOrigins: originSet,
-      ttlMs,
     });
   }
 
@@ -245,9 +257,16 @@ export class ZoarPermissionGateway {
       selectedWorkspaceIds,
       selectedTabIds = null,
       allowedLocalOrigins = [],
-      ttlMs = undefined,
     }
   ) {
+    const pending = this.#grantService.getPendingRequest(requestId);
+    if (!pending || pending.windowId !== windowId) {
+      return {
+        ok: false,
+        code: "PERMISSION_DENIED",
+        message: "This permission request does not belong to the approving window.",
+      };
+    }
     const resolved = this.#snapshotResolver(windowId);
     if (!resolved) {
       this.#grantService.denyPending(
@@ -260,6 +279,10 @@ export class ZoarPermissionGateway {
         code: "PERMISSION_DENIED",
         message: "Originating non-private window is no longer available.",
       };
+    }
+
+    if (pending.extendGrantId) {
+      return this.#grantService.approvePending(requestId, { capabilities });
     }
 
     const originSet = new Set(allowedLocalOrigins);
@@ -279,7 +302,6 @@ export class ZoarPermissionGateway {
       folderIds: scope.folderIds,
       authorizedTabs: scope.authorizedTabs,
       allowedLocalOrigins: originSet,
-      ttlMs,
     });
   }
 
@@ -291,18 +313,19 @@ export class ZoarPermissionGateway {
     if (!summary) {
       return Object.freeze({
         metadataToolsEnabled: false,
+        researchToolsEnabled: false,
         accessLevel: "connection-only",
         authorizedCapabilities: Object.freeze([]),
         supportedCapabilities: capabilitiesToSupportedTools([]),
-        metadataGrantExpiresAt: null,
       });
     }
+    const researchActive = hasResearchCapabilities(summary.capabilities);
     return Object.freeze({
       metadataToolsEnabled: true,
-      accessLevel: "read-only-metadata",
+      researchToolsEnabled: researchActive,
+      accessLevel: researchActive ? "research" : "read-only-metadata",
       authorizedCapabilities: summary.capabilities,
       supportedCapabilities: capabilitiesToSupportedTools(summary.capabilities),
-      metadataGrantExpiresAt: summary.expiresAt,
     });
   }
 
@@ -442,7 +465,7 @@ export class ZoarPermissionGateway {
         ok: false,
         code: "PERMISSION_DENIED",
         message:
-          "Metadata authorization was revoked or expired before response delivery.",
+          "Metadata authorization ended before response delivery.",
       };
     }
 
@@ -458,5 +481,217 @@ export class ZoarPermissionGateway {
     }
 
     return proj;
+  }
+
+  /**
+   * Dispatches an authenticated M6-02A Research & Page Understanding IPC
+   * operation with strict pre-execution AND pre-release authorization,
+   * Private Browsing exclusion, and Emergency Stop cancellation.
+   */
+  async executeResearchOp({
+    op,
+    params = {},
+    agentId,
+    browserInstanceId,
+    profileHash,
+    signal = null,
+    preReleaseCheck = null,
+    prefs = Services.prefs,
+  }) {
+    const requiredCapability = requiredCapabilityForOp(op);
+    if (!requiredCapability) {
+      return {
+        ok: false,
+        code: "INVALID_INPUT",
+        message: `Unsupported research operation: ${op}`,
+      };
+    }
+
+    if (signal?.aborted) {
+      return {
+        ok: false,
+        code: "CANCELLED",
+        message: "Request cancelled before research authorization.",
+      };
+    }
+
+    const authz = this.#grantService.authorize({
+      agentId,
+      browserInstanceId,
+      profileHash,
+      requiredCapability,
+    });
+    if (!authz.ok) {
+      return authz;
+    }
+    const grant = authz.grant;
+
+    const resolved = this.#snapshotResolver(grant.windowId);
+    if (!resolved) {
+      this.revokeWindow(grant.windowId);
+      return {
+        ok: false,
+        code: "PERMISSION_DENIED",
+        message:
+          "Authorized normal browser window is no longer available; grant revoked.",
+      };
+    }
+
+    let out;
+    switch (op) {
+      case "research.web_search":
+        out = await executeWebSearch({
+          query: params.query,
+          limit: params.limit,
+          safeSearch: params.safeSearch,
+          grant,
+          signal,
+          prefs,
+        });
+        break;
+      case "research.tab_open":
+        out = await executeTabOpen({
+          url: params.url,
+          workspaceId: params.workspaceId,
+          active: params.active,
+          waitForLoad: params.waitForLoad,
+          win: resolved.window,
+          snapshot: resolved.snapshot,
+          grant,
+          grantService: this.#grantService,
+          signal,
+        });
+        break;
+      case "research.tab_switch":
+        out = await executeTabSwitch({
+          tabId: params.tabId,
+          win: resolved.window,
+          snapshot: resolved.snapshot,
+          grant,
+        });
+        break;
+      case "research.tab_close":
+        out = await executeTabClose({
+          tabId: params.tabId,
+          win: resolved.window,
+          snapshot: resolved.snapshot,
+          grant,
+          grantService: this.#grantService,
+        });
+        break;
+      case "research.page_read":
+        out = await executePageRead({
+          tabId: params.tabId,
+          maxChars: params.maxChars,
+          includeHeadings: params.includeHeadings,
+          win: resolved.window,
+          snapshot: resolved.snapshot,
+          grant,
+        });
+        break;
+      case "research.page_search":
+        out = await executePageSearch({
+          tabId: params.tabId,
+          query: params.query,
+          caseSensitive: params.caseSensitive,
+          maxMatches: params.maxMatches,
+          win: resolved.window,
+          snapshot: resolved.snapshot,
+          grant,
+        });
+        break;
+      case "research.page_links":
+        out = await executePageLinks({
+          tabId: params.tabId,
+          filter: params.filter,
+          sameOriginOnly: params.sameOriginOnly,
+          limit: params.limit,
+          win: resolved.window,
+          snapshot: resolved.snapshot,
+          grant,
+        });
+        break;
+      case "research.page_screenshot":
+        out = await executePageScreenshot({
+          tabId: params.tabId,
+          quality: params.quality,
+          maxWidth: params.maxWidth,
+          win: resolved.window,
+          snapshot: resolved.snapshot,
+          grant,
+        });
+        break;
+      case "research.page_extract":
+        out = await executePageExtract({
+          tabId: params.tabId,
+          mode: params.mode,
+          maxItems: params.maxItems,
+          win: resolved.window,
+          snapshot: resolved.snapshot,
+          grant,
+        });
+        break;
+      case "research.page_scroll":
+        out = await executePageScroll({
+          tabId: params.tabId,
+          direction: params.direction,
+          amountPx: params.amountPx,
+          win: resolved.window,
+          snapshot: resolved.snapshot,
+          grant,
+        });
+        break;
+      case "research.page_wait":
+        out = await executePageWait({
+          tabId: params.tabId,
+          condition: params.condition,
+          text: params.text,
+          timeoutMs: params.timeoutMs,
+          win: resolved.window,
+          snapshot: resolved.snapshot,
+          grant,
+        });
+        break;
+      default:
+        return {
+          ok: false,
+          code: "INVALID_INPUT",
+          message: `Unsupported research operation: ${op}`,
+        };
+    }
+
+    if (!out.ok) {
+      return out;
+    }
+
+    // Revalidate grant, abort state, and gateway state IMMEDIATELY before release.
+    if (
+      signal?.aborted ||
+      !this.#grantService.isGrantCurrentlyValid(
+        grant.agentId,
+        grant.grantId,
+        grant.revocationEpoch
+      ) ||
+      (typeof preReleaseCheck === "function" && !preReleaseCheck())
+    ) {
+      return {
+        ok: false,
+        code: "PERMISSION_DENIED",
+        message:
+          "Research authorization ended before response delivery.",
+      };
+    }
+
+    const serializedBytes = utf8Encoder.encode(JSON.stringify(out.result)).byteLength;
+    if (serializedBytes > MAX_METADATA_RESPONSE_BYTES) {
+      return {
+        ok: false,
+        code: "INVALID_INPUT",
+        message:
+          "Research response exceeds safe IPC frame size limit. Request a smaller maxChars/limit.",
+      };
+    }
+
+    return out;
   }
 }

@@ -60,7 +60,14 @@ async function openAtlas(win) {
   await TestUtils.waitForCondition(() => panel(win), "The Atlas opens");
   const atlas = panel(win);
   await win.document.l10n.translateFragment(atlas);
-  await Promise.all(atlas.getAnimations().map(animation => animation.finished));
+  await TestUtils.waitForCondition(
+    () =>
+      panel(win) === atlas &&
+      atlas.getAnimations().every(
+        animation => !animation.pending && animation.playState !== "running"
+      ),
+    "The Atlas stays open and its opening animations settle"
+  );
   return atlas;
 }
 
@@ -135,6 +142,143 @@ function chooseWorkspace(win, atlas, id) {
     "The workspace selection changed through the facade"
   );
 }
+
+add_task(async function test_cached_favicons_keep_atlas_cards_and_lazy_tabs() {
+  const win = await atlasWindow();
+  const browser = win.gBrowser;
+  const iconA = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGPYIiJJEmIY1TCqYfhqAAA6R+EBlcQgFQAAAABJRU5ErkJggg==";
+  const iconB = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGNQKEshCTGMahjVMHw1AAClcvoBbc/zsgAAAABJRU5ErkJggg==";
+  const tab = await BrowserTestUtils.openNewForegroundTab(browser, secureFixture);
+  const tabId = await ownedTabId(win, tab);
+  browser.pinTab(tab);
+  browser.setIcon(tab, iconA);
+  const lazy = browser.addWebTab(lazyURL, { createLazyBrowser: true });
+  const lazyId = await ownedTabId(win, lazy);
+  browser.setIcon(lazy, iconB);
+  const initialRequests = requests;
+  try {
+    const atlas = await openAtlas(win);
+    const byId = id => atlas.querySelector(`[data-atlas-tab="${id}"]`);
+    const loadedImage = (id, source) => {
+      const img = byId(id)?.querySelector("img");
+      return img?.getAttribute("src") === source && img.naturalWidth > 0 ? img : null;
+    };
+    const pinnedImage = await TestUtils.waitForCondition(() => loadedImage(tabId, iconA));
+    await TestUtils.waitForCondition(() => loadedImage(lazyId, iconB));
+    const pinnedCard = byId(tabId);
+    browser.setIcon(tab, iconB);
+    await TestUtils.waitForCondition(() => loadedImage(tabId, iconB));
+    Assert.equal(byId(tabId), pinnedCard, "Icon changes reuse the existing card");
+    Assert.equal(loadedImage(tabId, iconB), pinnedImage, "The image node is reused");
+    browser.setIcon(tab, "");
+    await TestUtils.waitForCondition(() => !pinnedImage.hasAttribute("src"));
+    Assert.ok(pinnedImage.hidden, "The themed fallback is visible when the favicon is cleared");
+    Assert.ok(lazy.hasAttribute("pending"), "Atlas leaves the lazy tab pending");
+    Assert.equal(requests, initialRequests, "Atlas made no request to the lazy tab fixture");
+  } finally {
+    await BrowserTestUtils.closeWindow(win);
+  }
+});
+
+add_task(async function test_atlas_folder_icon_editor_keeps_draft_and_stores_pixels() {
+  const win = await atlasWindow();
+  const commands = ZoarWindow.getCommands(win);
+  const initial = commands.getSnapshot();
+  const { id } = await execute(win, {
+    type: "folder.create",
+    workspaceId: initial.selectedWorkspaceId,
+    parentId: null,
+    name: "Icon fixture",
+    position: { x: 0, y: 0 },
+    order: 0,
+  }, "committed");
+  const atlas = await openAtlas(win);
+  const folder = () => commands.getSnapshot().graph.folders.find(row => row.id === id);
+  const chooseMode = (editor, value) => {
+    const select = editor.elements.namedItem("iconType");
+    select.value = value;
+    select.dispatchEvent(new win.Event("change", { bubbles: true }));
+  };
+  const openEditor = async () => {
+    atlas.querySelector(`[data-atlas-edit-id="${id}"]`).click();
+    const action = atlas.querySelector('[data-atlas-operation="folder.setIcon"]');
+    action.click();
+    await win.document.l10n.translateFragment(atlas);
+    return atlas.querySelector(".zoar-atlas-editor");
+  };
+  const { FileUtils } = ChromeUtils.importESModule("resource://gre/modules/FileUtils.sys.mjs");
+  const path = await IOUtils.createUniqueFile(PathUtils.tempDir, "zoar-folder-icon.png");
+  const bytes = Uint8Array.fromBase64("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGNQKEshCTGMahjVMHw1AAClcvoBbc/zsgAAAABJRU5ErkJggg==");
+  const picker = SpecialPowers.MockFilePicker;
+  picker.init();
+  try {
+    let editor = await openEditor();
+    chooseMode(editor, "emoji");
+    const input = editor.elements.namedItem("emoji");
+    input.value = "🌿";
+    input.dispatchEvent(new win.Event("input", { bubbles: true }));
+    win.gBrowser.setIcon(win.gBrowser.selectedTab, "chrome://branding/content/zoar-hidden-path-color.svg");
+    await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+    Assert.equal(atlas.querySelector(".zoar-atlas-editor input[name=emoji]"), input, "A native tab change reuses the icon draft");
+    Assert.equal(editor.querySelector(".zoar-atlas-icon-preview span").textContent, "🌿");
+    editor.querySelector("[data-atlas-apply]").click();
+    await TestUtils.waitForCondition(() => folder().icon === "emoji:🌿");
+
+    editor = await openEditor();
+    chooseMode(editor, "image");
+    await IOUtils.writeUTF8(path, '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    picker.setFiles([new FileUtils.File(path)]);
+    let nativeButton = editor.querySelector(".zoar-atlas-file-button");
+    click(win, nativeButton);
+    await TestUtils.waitForCondition(() => atlas.querySelector('[data-l10n-id="zoar-atlas-feedback-folder-image"]'));
+    Assert.equal(folder().icon, "emoji:🌿", "Unsupported files never change a saved icon");
+
+    await IOUtils.write(path, bytes);
+    picker.setFiles([new FileUtils.File(path)]);
+    picker.showCallback = () => {
+      win.document.getElementById("PanelUI-menu-button").focus();
+      return Ci.nsIFilePicker.returnOK;
+    };
+    nativeButton = editor.querySelector(".zoar-atlas-file-button");
+    click(win, nativeButton);
+    await TestUtils.waitForCondition(() => editor.querySelector("canvas"), "The selected PNG appears in the preview");
+    Assert.equal(panel(win), atlas, "Native picker focus transitions keep Atlas open");
+    editor.querySelector("[data-atlas-cancel]").click();
+    Assert.equal(folder().icon, "emoji:🌿", "Cancel keeps the saved emoji");
+
+    editor = await openEditor();
+    chooseMode(editor, "image");
+    click(win, editor.querySelector(".zoar-atlas-file-button"));
+    await TestUtils.waitForCondition(() => editor.querySelector("canvas"));
+    editor.querySelector("[data-atlas-apply]").click();
+    await TestUtils.waitForCondition(() => folder().icon?.startsWith("rgba:"));
+    const persisted = await IOUtils.readJSON(
+      PathUtils.join(PathUtils.profileDir, "zoar-workspaces.json")
+    );
+    Assert.ok(
+      persisted.folders.find(row => row.id === id).icon === folder().icon,
+      "The normalized icon is persisted"
+    );
+    Assert.ok(!JSON.stringify(persisted).includes(path), "The source path is never saved");
+    const tile = atlas.querySelector(`[data-atlas-folder="${id}"] canvas`);
+    Assert.equal(tile.width, 24, "Folder cards use normalized pixels");
+    Assert.equal(folder().workspaceId, initial.selectedWorkspaceId);
+    Assert.equal(folder().name, "Icon fixture");
+
+    editor = await openEditor();
+    chooseMode(editor, "default");
+    editor.querySelector("[data-atlas-apply]").click();
+    await TestUtils.waitForCondition(() => !Object.hasOwn(folder(), "icon"));
+    Assert.ok(panel(win), "Reset preserves the folder and the open Atlas");
+  } finally {
+    picker.cleanup();
+    await IOUtils.remove(path, { ignoreAbsent: true });
+    if (folder()) {
+      await execute(win, { type: "folder.delete", folderId: id, confirmed: true, rehome: "parent" }, "committed");
+    }
+    await BrowserTestUtils.closeWindow(win);
+  }
+});
 
 add_task(
   async function test_atlas_graph_native_selection_and_window_ownership() {
@@ -340,12 +484,11 @@ add_task(
 
     const reopenNested = async () => {
       const opened = await openAtlas(first);
-      for (const name of ["<Case studies>", "Nested"]) {
-        const folder = await TestUtils.waitForCondition(() =>
-          card(opened, name)
-        );
-        await openFolder(first, opened, folder);
-      }
+      Assert.equal(
+        opened.querySelector("[aria-current=location]")?.dataset.atlasFolder,
+        nestedId,
+        "Reopening Atlas reveals the selected tab's nested folder"
+      );
       return opened;
     };
     const reopened = await reopenNested();
@@ -400,6 +543,47 @@ add_task(
   }
 );
 
+add_task(async function test_atlas_window_lifecycle_with_motion() {
+  // Set the mode for this test so the runner's desktop accessibility
+  // preference cannot change which lifecycle path it exercises.
+  await SpecialPowers.pushPrefEnv({ set: [["ui.prefersReducedMotion", 0]] });
+  let win;
+  try {
+    win = await atlasWindow();
+    const atlas = await openAtlas(win);
+    Assert.equal(win.getComputedStyle(atlas).animationDuration, "0.24s");
+    EventUtils.synthesizeKey("KEY_Escape", {}, win);
+    Assert.ok(!panel(win));
+    Assert.equal(win.document.activeElement, toggle(win));
+    const closing = win.document.querySelector("[data-atlas-closing]");
+    Assert.ok(closing?.inert, "The closing surface cannot capture input");
+    await Promise.allSettled(
+      closing.getAnimations().map(animation => animation.finished)
+    );
+    Assert.ok(!closing.isConnected);
+    Assert.ok(closing.hidden, "The closing frame was released before removal");
+
+    await openAtlas(win);
+    toggle(win).doCommand();
+    const interrupted = win.document.querySelector("[data-atlas-closing]");
+    Assert.ok(interrupted?.isConnected, "The outro is still running");
+    toggle(win).doCommand();
+    Assert.ok(panel(win), "The Atlas can reopen during the outro");
+    Assert.ok(
+      interrupted.hidden && !interrupted.isConnected,
+      "Reopening also releases the previous closing frame"
+    );
+  } finally {
+    try {
+      if (win && !win.closed) {
+        await BrowserTestUtils.closeWindow(win);
+      }
+    } finally {
+      await SpecialPowers.popPrefEnv();
+    }
+  }
+});
+
 add_task(async function test_atlas_native_surface_priority_and_keyboard() {
   const win = await atlasWindow();
   const browser = (
@@ -417,28 +601,6 @@ add_task(async function test_atlas_native_surface_priority_and_keyboard() {
   Assert.ok(
     trigger.left >= island.left && trigger.right <= island.right + 1,
     "Atlas stays inside the island alongside the native extension button"
-  );
-  Assert.equal(win.getComputedStyle(atlas).animationDuration, "0.24s");
-  EventUtils.synthesizeKey("KEY_Escape", {}, win);
-  Assert.ok(!panel(win));
-  Assert.equal(win.document.activeElement, toggle(win));
-  const closing = win.document.querySelector("[data-atlas-closing]");
-  Assert.ok(closing?.inert, "The closing surface cannot capture input");
-  await Promise.allSettled(
-    closing.getAnimations().map(animation => animation.finished)
-  );
-  Assert.ok(!closing.isConnected);
-  Assert.ok(closing.hidden, "The closing frame was released before removal");
-
-  await openAtlas(win);
-  toggle(win).doCommand();
-  const interrupted = win.document.querySelector("[data-atlas-closing]");
-  Assert.ok(interrupted?.isConnected, "The outro is still running");
-  toggle(win).doCommand();
-  Assert.ok(panel(win), "The Atlas can reopen during the outro");
-  Assert.ok(
-    interrupted.hidden && !interrupted.isConnected,
-    "Reopening also releases the previous closing frame"
   );
   await UrlbarTestUtils.openTrustPanel(win);
   Assert.ok(!panel(win));
@@ -545,6 +707,14 @@ add_task(async function test_atlas_black_shell_narrow_and_accessibility() {
     const bounds = atlas.getBoundingClientRect();
     Assert.ok(bounds.left >= 0 && bounds.right <= win.innerWidth);
     Assert.equal(win.getComputedStyle(atlas).animationName, "none");
+    EventUtils.synthesizeKey("KEY_Escape", {}, win);
+    Assert.ok(!atlas.isConnected, "Reduced motion removes the Atlas immediately");
+    Assert.ok(
+      !win.document.querySelector("[data-atlas-closing]"),
+      "Reduced motion leaves no animated closing surface"
+    );
+    Assert.equal(win.document.activeElement, toggle(win));
+    await openAtlas(win);
     await SpecialPowers.pushPrefEnv({ set: [["ui.useAccessibilityTheme", 1]] });
     try {
       await TestUtils.waitForCondition(() => !toggle(win));
@@ -845,3 +1015,122 @@ add_task(
     }
   }
 );
+
+add_task(async function test_atlas_reveals_selected_tab_across_moves() {
+  const win = await atlasWindow();
+  win.resizeTo(1160, 670);
+  await TestUtils.waitForCondition(() => win.innerWidth >= 1050);
+  const browser = win.gBrowser;
+  const commands = ZoarWindow.getCommands(win);
+  const originalWorkspace = commands.getSnapshot().selectedWorkspaceId;
+  const { id: workspaceId } = await execute(win, {
+    type: "workspace.create",
+    name: "Reveal workspace",
+    color: "#6750aa",
+    order: 12,
+  }, "committed");
+  const createFolder = async (name, parentId = null) =>
+    (await execute(win, {
+      type: "folder.create",
+      name,
+      parentId,
+      workspaceId,
+      order: 0,
+      position: { x: 0, y: 0 },
+    }, "committed")).id;
+  const parentId = await createFolder("Reveal parent");
+  const childId = await createFolder("Reveal child", parentId);
+  const deepestId = await createFolder("Reveal deepest", childId);
+  const active = await BrowserTestUtils.openNewForegroundTab(
+    browser,
+    secureFixture + "?active-reveal"
+  );
+  const tabId = await ownedTabId(win, active);
+  const move = (destination, folderId) =>
+    execute(win, { type: "tab.move", tabId, workspaceId: destination, folderId });
+  await move(workspaceId, deepestId);
+  await execute(win, {
+    type: "tab.setPosition",
+    tabId,
+    position: { x: 1, y: 24 },
+  });
+  const pending = browser.addWebTab(lazyURL + "?reveal-pending", {
+    createLazyBrowser: true,
+  });
+  await execute(win, {
+    type: "tab.move",
+    tabId: await TestUtils.waitForCondition(
+      () => commands.getSnapshot().tabs.find(row => row.url === lazyURL + "?reveal-pending")?.persistentId
+    ),
+    workspaceId,
+    folderId: deepestId,
+  });
+  const initialRequests = requests;
+
+  for (const reducedMotion of [0, 1]) {
+    await SpecialPowers.pushPrefEnv({
+      set: [["ui.prefersReducedMotion", reducedMotion]],
+    });
+    try {
+      await TestUtils.waitForCondition(
+        () =>
+          win.matchMedia("(prefers-reduced-motion: reduce)").matches ===
+          Boolean(reducedMotion),
+        "The requested motion preference is active"
+      );
+      const atlas = await openAtlas(win);
+      const highlighted = atlas.querySelector(`[data-atlas-tab="${tabId}"][aria-current="true"]`);
+      Assert.ok(highlighted, "Selected card is accessible and highlighted");
+      Assert.deepEqual(
+        [...atlas.querySelectorAll(".zoar-atlas-crumb")].map(node => node.dataset.atlasFolder),
+        ["", parentId, childId, deepestId],
+        "Atlas opens with the complete active tab breadcrumb"
+      );
+      Assert.equal(commands.getSnapshot().selectedWorkspaceId, originalWorkspace,
+        "Revealing a tab does not persist a workspace change");
+      const scroller = atlas.querySelector(".zoar-atlas-scroll");
+      const insideViewport = () => {
+        const bounds = highlighted.getBoundingClientRect();
+        const viewport = scroller.getBoundingClientRect();
+        return scroller.scrollTop > 0 && bounds.top >= viewport.top &&
+          bounds.bottom <= viewport.bottom + 1;
+      };
+      await TestUtils.waitForCondition(insideViewport, "The off-screen selected card scrolls into view");
+      const parent = atlas.querySelector(`.zoar-atlas-crumb[data-atlas-folder="${childId}"]`);
+      await openFolder(win, atlas, parent);
+      Assert.ok(!highlighted.isConnected, "The parent folder can be browsed normally");
+      await openFolder(win, atlas, atlas.querySelector(".zoar-atlas-crumb[data-atlas-folder='']"));
+      Assert.ok(atlas.querySelector(`.zoar-atlas-card[data-atlas-folder="${parentId}"]`));
+      await chooseWorkspace(win, atlas, originalWorkspace);
+      await TestUtils.waitForCondition(
+        () => !atlas.querySelector(`.zoar-atlas-card[data-atlas-folder="${parentId}"]`),
+        "The workspace picker can return to the stored workspace"
+      );
+      EventUtils.synthesizeKey("KEY_Escape", {}, win);
+      await TestUtils.waitForCondition(() => !panel(win));
+    } finally {
+      await SpecialPowers.popPrefEnv();
+    }
+  }
+
+  const atlas = await openAtlas(win);
+  await move(workspaceId, parentId);
+  await TestUtils.waitForCondition(
+    () => atlas.querySelector("[aria-current=location]")?.dataset.atlasFolder === parentId,
+    "The visible location follows an active tab moved within its workspace"
+  );
+  await move(originalWorkspace, null);
+  await TestUtils.waitForCondition(
+    () => !atlas.querySelector("[aria-current=location]") ||
+      atlas.querySelector("[aria-current=location]").dataset.atlasFolder === "",
+    "Moving the active tab out of its folder reveals the new workspace root"
+  );
+  Assert.ok(atlas.querySelector(`[data-atlas-tab="${tabId}"][aria-current="true"]`));
+  EventUtils.synthesizeKey("KEY_Escape", {}, win);
+  await TestUtils.waitForCondition(() => !panel(win));
+  const reopened = await openAtlas(win);
+  Assert.ok(reopened.querySelector(`[data-atlas-tab="${tabId}"][aria-current="true"]`));
+  Assert.ok(!pending.linkedPanel, "The saved tab was never loaded by Atlas");
+  Assert.equal(requests, initialRequests, "No requests were made for the saved tab");
+  await BrowserTestUtils.closeWindow(win);
+});

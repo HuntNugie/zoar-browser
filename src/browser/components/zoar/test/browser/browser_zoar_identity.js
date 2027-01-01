@@ -57,8 +57,124 @@ add_task(async function test_zoar_brand_strings_and_chrome_identity_box() {
       settingsFavicon?.includes("zoar-hidden-path-color.svg"),
       `Focus Settings favicon uses original Hidden Path SVG: ${settingsFavicon}`
     );
+    await TestUtils.waitForCondition(
+      () => tab.linkedBrowser.contentDocument?.querySelector(".zf-overview-logo"),
+      "Focus Settings overview renders primary colored Hidden Path logo"
+    );
+    const overviewLogoSrc = tab.linkedBrowser.contentDocument
+      ?.querySelector(".zf-overview-logo")
+      ?.getAttribute("src");
+    Assert.ok(
+      overviewLogoSrc?.includes("zoar-hidden-path-color.svg"),
+      `Focus Settings header uses primary colored Hidden Path SVG: ${overviewLogoSrc}`
+    );
+    Assert.equal(
+      Services.prefs.getBoolPref("browser.promo.focus.enabled", true),
+      false,
+      "Firefox Focus promotional card pref is disabled in Zoar branding"
+    );
+    Assert.ok(
+      !/nightly|mozilla\.org/i.test(
+        Services.prefs.getStringPref("app.update.url.manual", "")
+      ),
+      "No unapproved Mozilla Nightly manual update endpoint"
+    );
+    Assert.ok(
+      !/nightly|mozilla\.org/i.test(
+        Services.prefs.getStringPref("app.update.url.details", "")
+      ),
+      "No unapproved Mozilla Nightly details update endpoint"
+    );
   } finally {
     BrowserTestUtils.removeTab(tab);
+  }
+});
+
+add_task(async function test_native_preferences_uses_zoar_about_icon() {
+  await BrowserTestUtils.withNewTab("about:preferences#about", async browser => {
+    await SpecialPowers.spawn(browser, [], () => {
+      Assert.equal(
+        content.document.getElementById("category-about-firefox")?.getAttribute("iconsrc"),
+        "chrome://branding/content/zoar-hidden-path-color.svg",
+        "Native preferences uses the official colored logo for the About entry"
+      );
+    });
+  });
+});
+
+add_task(async function test_native_settings_illustrations_use_zoar_palette() {
+  const auditedIllustrations = [
+    {
+      uri: "chrome://browser/skin/preferences/fox-ai.svg",
+      label: "AI Controls illustration",
+      requiredPalette: /#a99cd0|#403858/i,
+      forbiddenFirefoxPalette: /#fb2872|#fd5125|#ff6600|#ff9c00|#271aff/i,
+    },
+    {
+      uri: "chrome://global/skin/illustrations/shield-check.svg",
+      label: "Privacy & Security shield-check illustration",
+      requiredPalette: /#a99cd0|#403858|#3a3152/i,
+      forbiddenFirefoxPalette: /#2919fd|#2919ff|#ff9c00|#fb2872/i,
+    },
+    {
+      uri: "chrome://global/skin/illustrations/shield-alert.svg",
+      label: "Privacy & Security shield-alert illustration",
+      requiredPalette: /#a99cd0|#403858|#3a3152/i,
+      forbiddenFirefoxPalette: /#2919fd|#2919ff|#fb2872/i,
+    },
+    {
+      uri: "chrome://browser/content/preferences/etp-advanced-banner.svg",
+      label: "ETP advanced banner illustration",
+      requiredPalette: /#a99cd0|#3a3152/i,
+      forbiddenFirefoxPalette: /#2919ff|#5413f8|#892cff/i,
+    },
+    {
+      uri: "chrome://browser/content/preferences/etp-toggle-promo.svg",
+      label: "ETP toggle promo illustration",
+      requiredPalette: /#403858|#a99cd0/i,
+      forbiddenFirefoxPalette: /#0062fa|#0df\b/i,
+    },
+    {
+      uri: "chrome://browser/content/ipprotection/assets/vpn-settings-get-started.svg",
+      label: "IP protection settings illustration",
+      requiredPalette: /#a99cd0|#403858|#3a3152/i,
+      forbiddenFirefoxPalette: /#2919fd|#2919ff|#ff6600|#fb2872/i,
+    },
+    {
+      uri: "chrome://browser/content/controlcenter/assets/breach-alert-shield-check.svg",
+      label: "Trust Panel shield-check illustration",
+      requiredPalette: /#a99cd0|#403858|#3a3152/i,
+      forbiddenFirefoxPalette: /#2919fd|#2919ff|#fb2872/i,
+    },
+    {
+      uri: "chrome://browser/skin/illustrations/tab-groups.svg",
+      label: "Tab groups illustration",
+      requiredPalette: /#a99cd0|#403858/i,
+      forbiddenFirefoxPalette: /#feb574|#f87d20|#1c3afc/i,
+    },
+  ];
+
+  for (const item of auditedIllustrations) {
+    const response = await fetch(item.uri);
+    Assert.ok(response.ok, `${item.label} loads cleanly (${item.uri})`);
+    const svg = await response.text();
+    Assert.ok(
+      svg.includes("<svg") && item.requiredPalette.test(svg),
+      `${item.label} uses Zoar Deep Purple / Lavender palette`
+    );
+    Assert.ok(
+      !item.forbiddenFirefoxPalette.test(svg),
+      `${item.label} contains no inherited Firefox fox/shield colors`
+    );
+  }
+
+  // Legally required license attribution and legitimate Mozilla service logos remain intact.
+  for (const preservedUri of [
+    "chrome://global/skin/illustrations/about-license.svg",
+    "chrome://browser/skin/preferences/mozilla-logo.svg",
+  ]) {
+    const response = await fetch(preservedUri);
+    Assert.ok(response.ok, `Preserved attribution/service asset loads (${preservedUri})`);
   }
 });
 
@@ -130,22 +246,49 @@ add_task(async function test_private_browsing_zoar_visual_identity_and_isolation
   Assert.equal(enableResult.code, "PERMISSION_DENIED");
   Assert.equal(enableResult.reason, "private_browsing");
 
-  // Verify about:privatebrowsing shows Zoar copy and never Nightly/Firefox
-  const infoBody = await SpecialPowers.spawn(
+  // Verify about:privatebrowsing shows Zoar copy, primary colored Hidden Path logo,
+  // and ZERO Firefox Focus promotional card.
+  const pbCheck = await SpecialPowers.spawn(
     priv.gBrowser.selectedBrowser,
     [],
     () => {
-      const el = content.document.getElementById("info-body");
-      return el ? el.textContent.trim() : "";
+      const infoEl = content.document.getElementById("info-body");
+      const logoEl = content.document.querySelector(".logo");
+      const promoEl = content.document.querySelector(".promo.promo-visible, .promo");
+      const bodyText = content.document.body?.textContent || "";
+      return {
+        infoBody: infoEl ? infoEl.textContent.trim() : "",
+        logoBg: logoEl ? content.getComputedStyle(logoEl).backgroundImage : "",
+        promoVisible: Boolean(
+          promoEl &&
+            content.getComputedStyle(promoEl).display !== "none" &&
+            promoEl.getBoundingClientRect().height > 0
+        ),
+        hasFocusText: /Firefox Focus|Download Firefox/i.test(bodyText),
+      };
     }
   );
   Assert.ok(
-    infoBody.includes("Zoar"),
-    `about:privatebrowsing mentions Zoar: ${infoBody}`
+    pbCheck.infoBody.includes("Zoar"),
+    `about:privatebrowsing mentions Zoar: ${pbCheck.infoBody}`
   );
   Assert.ok(
-    !/nightly|firefox/i.test(infoBody),
-    `about:privatebrowsing has no Nightly/Firefox text: ${infoBody}`
+    !/nightly|firefox/i.test(pbCheck.infoBody),
+    `about:privatebrowsing has no Nightly/Firefox text: ${pbCheck.infoBody}`
+  );
+  Assert.ok(
+    pbCheck.logoBg.includes("zoar-hidden-path-color.svg"),
+    `about:privatebrowsing uses primary colored Hidden Path logo: ${pbCheck.logoBg}`
+  );
+  Assert.equal(
+    pbCheck.promoVisible,
+    false,
+    "about:privatebrowsing does not display Firefox Focus promotional card"
+  );
+  Assert.equal(
+    pbCheck.hasFocusText,
+    false,
+    "about:privatebrowsing contains zero Firefox Focus marketing copy"
   );
 
   // Forced-colors / high-contrast suspends Zoar Private Chrome cleanly

@@ -36,6 +36,8 @@ const INVALID_FEEDBACK = {
   "cross-workspace-folder-move": "destination",
   "invalid-name": "name",
   "invalid-position": "position",
+  "invalid-folder-icon": "folder-icon",
+  "folder-icon-storage-limit": "folder-icon-limit",
   "closed-window": "cancelled",
 };
 
@@ -96,6 +98,21 @@ export function canShowAtlas(snapshot) {
   );
 }
 
+function activeTabLocation(snapshot) {
+  const tab = snapshot.tabs.find(row => row.selected && !row.hidden);
+  const membership = tab?.membership;
+  const workspaceId = snapshot.graph.workspaces.some(
+    workspace => workspace.id === membership?.workspaceId
+  )
+    ? membership.workspaceId
+    : snapshot.selectedWorkspaceId;
+  const folderId = snapshot.graph.folders.find(
+    folder =>
+      folder.id === membership?.folderId && folder.workspaceId === workspaceId
+  )?.id ?? null;
+  return { workspaceId, folderId, tabId: tab?.id };
+}
+
 export class TabAtlasController {
   #window;
   #document;
@@ -108,6 +125,7 @@ export class TabAtlasController {
   #openRadial;
   #getCapabilities;
   #unregister;
+  #overlayCloseHandler = null;
   #button;
   #scope;
   #localized = false;
@@ -188,7 +206,8 @@ export class TabAtlasController {
       throw new Error("Tab Atlas stylesheet could not be applied");
     }
     button.addEventListener("command", this.#toggle);
-    this.#unregister = this.#coordinator?.register(() => this.close());
+    this.#overlayCloseHandler = () => this.close();
+    this.#unregister = this.#coordinator?.register(this.#overlayCloseHandler);
     if (adopting && adoptedSlot.pendingOpen) {
       this.#window.queueMicrotask(() => {
         if (!this.#destroyed && !this.#scope) {
@@ -261,13 +280,15 @@ export class TabAtlasController {
     );
   }
 
-  open(folderId = null) {
+  open(folderId) {
     const win = this.#window;
     const doc = this.#document;
     if (this.#destroyed || this.#scope || hasNativeOverlay(win)) {
       return false;
     }
     const browserArea = doc.getElementById("browser");
+    const followActive = folderId === undefined;
+    folderId ??= null;
     if (!this.#commands) {
       return (
         folderId === null && Boolean(browserArea) && this.#openPrivate(browserArea)
@@ -286,7 +307,7 @@ export class TabAtlasController {
     ) {
       return false;
     }
-    this.#coordinator?.activate(null);
+    this.#coordinator?.activate(this.#overlayCloseHandler);
     removeClosingAtlasPanel(doc.querySelector("[data-atlas-closing]"));
     const caps = this.#getCapabilities?.() ?? {
       commandCenter: Boolean(this.#openCommandCenter),
@@ -314,12 +335,29 @@ export class TabAtlasController {
       lifetime,
       folderId,
       workspaceId: snapshot.selectedWorkspaceId,
+      selectedWorkspaceId: snapshot.selectedWorkspaceId,
+      followActive,
+      activeTabId: null,
+      ownedPopups: new Set(),
+      lastInternalPointerTarget: null,
+      editorTransitioning: false,
+      reconciling: false,
     });
     const listen = { signal };
     const capture = { signal, capture: true };
     const island = doc.getElementById("zoar-flex-island-surface");
     browserArea.append(panel);
-    const place = () => {
+    const place = (initial = false) => {
+      if (
+        !initial &&
+        (doc.hidden ||
+          win.innerHeight <= 0 ||
+          browserArea.getBoundingClientRect().height <= 0)
+      ) {
+        // Never dismiss Tab Atlas due to transient occluded/minimized/0px
+        // Wayland layout frames while idle; reposition once visible again.
+        return;
+      }
       if (!positionAtlasPanel(win, browserArea, this.#navBar, island, panel)) {
         this.#close("toggle");
         return;
@@ -341,18 +379,27 @@ export class TabAtlasController {
         }
       }
     };
-    place();
+    place(true);
     if (signal.aborted) {
       return false;
     }
     this.#button.setAttribute("aria-controls", panel.id);
     this.#button.setAttribute("aria-expanded", "true");
-    const observer = new win.ResizeObserver(place);
+    const observer = new win.ResizeObserver(() => place(false));
     observer.observe(browserArea);
     observer.observe(this.#navBar);
     if (island) {
       observer.observe(island);
     }
+    doc.addEventListener(
+      "visibilitychange",
+      () => {
+        if (!doc.hidden) {
+          place(false);
+        }
+      },
+      listen
+    );
     signal.addEventListener("abort", () => observer.disconnect(), {
       once: true,
     });
@@ -365,74 +412,182 @@ export class TabAtlasController {
         this.#close();
       }
     };
-    const nativeObserver = new win.MutationObserver(suspendForNative);
-    nativeObserver.observe(win.gURLBar, { attributeFilter: ["open"] });
-    nativeObserver.observe(browserArea, {
-      subtree: true,
-      attributeFilter: ["tabDialogShowing"],
-    });
-    signal.addEventListener("abort", () => nativeObserver.disconnect(), {
-      once: true,
-    });
     win.gBrowser.tabContainer.addEventListener(
       "TabSelect",
       suspendForNative,
       listen
     );
 
-    let ownedSelectPopup;
-    const outside = event => {
-      if (
-        !panel.contains(event.target) &&
-        !this.#button.contains(event.target) &&
-        !ownedSelectPopup?.contains(event.target)
-      ) {
-        this.#close();
+    const isInsideAtlasOrOwned = (node, event = null) => {
+      const checkNode = n => {
+        if (!n || typeof n.nodeType !== "number") {
+          return false;
+        }
+        if (panel.contains(n) || this.#button?.contains(n)) {
+          return true;
+        }
+        for (const popup of scope.ownedPopups) {
+          if (popup === n || popup.contains?.(n)) {
+            return true;
+          }
+        }
+        return false;
+      };
+      if (checkNode(node)) {
+        return true;
       }
+      if (event?.originalTarget && checkNode(event.originalTarget)) {
+        return true;
+      }
+      if (typeof event?.composedPath === "function") {
+        for (const pathNode of event.composedPath()) {
+          if (checkNode(pathNode)) {
+            return true;
+          }
+        }
+      }
+      return false;
     };
-    doc.addEventListener("pointerdown", outside, capture);
-    doc.addEventListener("focusin", outside, capture);
-    doc.addEventListener(
-      "popupshowing",
-      event => {
-        if (
-          event.target.parentElement?.id === "ContentSelectDropdown" &&
-          doc.activeElement?.matches("select") &&
-          panel.contains(doc.activeElement)
-        ) {
-          ownedSelectPopup = event.target;
-          event.target.addEventListener(
-            "popuphidden",
-            () => {
-              ownedSelectPopup = null;
-            },
-            { once: true, signal }
-          );
-        } else if (event.target.localName !== "tooltip") {
-          this.#close();
+
+    const isOwnedNativePopup = popupNode => {
+      if (!popupNode) {
+        return false;
+      }
+      // Native <select> dropdown owned by a <select> inside Tab Atlas
+      // (checks both activeElement and lastInternalPointerTarget for Wayland
+      // where popupshowing can fire before focus settles onto the <select>).
+      const isSelectPopup =
+        popupNode.id === "ContentSelectDropdownPopup" ||
+        popupNode.parentElement?.id === "ContentSelectDropdown";
+      if (isSelectPopup) {
+        const active = doc.activeElement;
+        const fromActive =
+          active && panel.contains(active) && active.matches?.("select");
+        const fromPointer =
+          scope.lastInternalPointerTarget &&
+          panel.contains(scope.lastInternalPointerTarget) &&
+          Boolean(scope.lastInternalPointerTarget.closest?.("select"));
+        return Boolean(fromActive || fromPointer);
+      }
+
+      // Native form helper / validation / picker popups owned by an active
+      // form control inside Tab Atlas (never unrelated browser/content popups).
+      if (
+        popupNode.id === "DateTimePickerPanel" ||
+        popupNode.id === "invalid-form-popup" ||
+        popupNode.id === "PopupAutoComplete"
+      ) {
+        const active = doc.activeElement;
+        return Boolean(
+          active &&
+            panel.contains(active) &&
+            active.matches?.("input, textarea, select")
+        );
+      }
+
+      // Native text-editing context menus (Cut/Copy/Paste/Select All) and
+      // their submenus opened directly on an input/control inside Tab Atlas.
+      if (popupNode.localName === "menupopup") {
+        if (popupNode.triggerNode && panel.contains(popupNode.triggerNode)) {
+          return true;
         }
+        const parentPopup = popupNode.parentElement?.closest?.("menupopup");
+        if (parentPopup && scope.ownedPopups.has(parentPopup)) {
+          return true;
+        }
+        if (popupNode.id === "textbox-contextmenu") {
+          const active = doc.activeElement;
+          const fromActive =
+            active &&
+            panel.contains(active) &&
+            active.matches?.("input, textarea");
+          const fromPointer =
+            scope.lastInternalPointerTarget &&
+            panel.contains(scope.lastInternalPointerTarget) &&
+            Boolean(
+              scope.lastInternalPointerTarget.closest?.("input, textarea")
+            );
+          return Boolean(fromActive || fromPointer);
+        }
+      }
+
+      return false;
+    };
+
+    const trackOwnedPopup = popupNode => {
+      scope.ownedPopups.add(popupNode);
+      popupNode.addEventListener(
+        "popuphidden",
+        () => {
+          scope.ownedPopups.delete(popupNode);
+        },
+        { once: true, signal }
+      );
+    };
+
+    // Outside-click dismissal (preserves clicks inside Tab Atlas, anonymous
+    // input internals, and native popups/dropdowns owned by Tab Atlas).
+    doc.addEventListener(
+      "pointerdown",
+      event => {
+        if (isInsideAtlasOrOwned(event.target, event)) {
+          if (
+            event.target &&
+            typeof event.target.nodeType === "number" &&
+            panel.contains(event.target)
+          ) {
+            scope.lastInternalPointerTarget = event.target;
+          }
+          return;
+        }
+        this.#close();
       },
       capture
     );
+
+    // Outside-focus dismissal (preserves transient focus drops during internal
+    // menu->form DOM replacement, Wayland IME activation, and owned popups,
+    // while immediately dismissing when focus intentionally leaves Tab Atlas).
     doc.addEventListener(
-      "beforetoggle",
+      "focusin",
       event => {
         if (
-          event.newState === "open" &&
-          ["pointerlock-warning", "fullscreen-warning"].includes(
-            event.target.id
-          )
+          scope.editorTransitioning ||
+          scope.reconciling ||
+          scope.ownedFilePicker ||
+          scope.ownedPopups.size > 0
         ) {
-          this.#close();
+          return;
         }
+        const target = event.target;
+        if (
+          !target ||
+          target === doc ||
+          target === doc.body ||
+          target === doc.documentElement ||
+          (target.nodeType === win.Node.ELEMENT_NODE && !target.isConnected)
+        ) {
+          return;
+        }
+        if (isInsideAtlasOrOwned(target, event)) {
+          return;
+        }
+        this.#close();
       },
       capture
     );
-    win.addEventListener(
-      "DOMWillOpenModalDialog",
-      () => this.#close(),
-      capture
-    );
+
+    // Native security, permission, and external browser overlay priority:
+    // dismiss immediately for all unowned overlays while allowing owned form popups.
+    observeNativeDismissal(win, browserArea, signal, () => this.#close(), {
+      isOwnedPopup: popupNode => {
+        if (isOwnedNativePopup(popupNode)) {
+          trackOwnedPopup(popupNode);
+          return true;
+        }
+        return false;
+      },
+    });
     panel.addEventListener(
       "keydown",
       event => {
@@ -505,20 +660,28 @@ export class TabAtlasController {
     listenForAtlasDrag(
       view,
       signal,
-      () => this.#commands.getSnapshot(),
+      () => this.#viewSnapshot(scope),
       (command, revision) => this.#execute(scope, command, revision),
       (label, error) => view.showStatus(label, error),
       () => this.#cancelArrange(scope, false)
     );
 
-    const unsubscribe = this.#commands.subscribe(() => {
+    const scheduleRender = () => {
       if (!scope.frame) {
         scope.frame = win.requestAnimationFrame(() => {
           scope.frame = null;
           this.#render(scope);
         });
       }
-    });
+    };
+    const unsubscribe = this.#commands.subscribe(scheduleRender);
+    // Native icon changes can leave the tab and workspace snapshots unchanged.
+    win.gBrowser.tabContainer.addEventListener("TabAttrModified", event => {
+      if (event.detail?.changed?.includes("image")) {
+        scheduleRender();
+      }
+    }, listen);
+    win.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", scheduleRender, listen);
     signal.addEventListener(
       "abort",
       () => {
@@ -535,7 +698,7 @@ export class TabAtlasController {
   }
 
   #openPrivate(browserArea) {
-    this.#coordinator?.activate(null);
+    this.#coordinator?.activate(this.#overlayCloseHandler);
     const win = this.#window;
     const doc = this.#document;
     const browser = win.gBrowser;
@@ -548,21 +711,38 @@ export class TabAtlasController {
     browserArea.append(panel);
 
     const island = doc.getElementById("zoar-flex-island-surface");
-    const place = () => {
+    const place = (initial = false) => {
+      if (
+        !initial &&
+        (doc.hidden ||
+          win.innerHeight <= 0 ||
+          browserArea.getBoundingClientRect().height <= 0)
+      ) {
+        return;
+      }
       if (!positionAtlasPanel(win, browserArea, this.#navBar, island, panel)) {
         this.#close("toggle");
       }
     };
-    place();
+    place(true);
     if (signal.aborted) {
       return false;
     }
-    const observer = new win.ResizeObserver(place);
+    const observer = new win.ResizeObserver(() => place(false));
     observer.observe(browserArea);
     observer.observe(this.#navBar);
     if (island) {
       observer.observe(island);
     }
+    doc.addEventListener(
+      "visibilitychange",
+      () => {
+        if (!doc.hidden) {
+          place(false);
+        }
+      },
+      { signal }
+    );
     const render = () => {
       try {
         view.render(browser.nonHiddenTabs, browser.selectedTab);
@@ -600,15 +780,31 @@ export class TabAtlasController {
     ]) {
       browser.tabContainer.addEventListener(type, scheduleRender, { signal });
     }
+    win.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", scheduleRender, { signal });
 
     observeNativeDismissal(win, browserArea, signal, () => this.#close());
-    const outside = event => {
+    const outsidePointer = event => {
       if (!panel.contains(event.target) && !this.#button.contains(event.target)) {
         this.#close();
       }
     };
-    doc.addEventListener("pointerdown", outside, capture);
-    doc.addEventListener("focusin", outside, capture);
+    const outsideFocus = event => {
+      const target = event.target;
+      if (
+        !target ||
+        target === doc ||
+        target === doc.body ||
+        target === doc.documentElement ||
+        (target.nodeType === win.Node.ELEMENT_NODE && !target.isConnected)
+      ) {
+        return;
+      }
+      if (!panel.contains(target) && !this.#button.contains(target)) {
+        this.#close();
+      }
+    };
+    doc.addEventListener("pointerdown", outsidePointer, capture);
+    doc.addEventListener("focusin", outsideFocus, capture);
     panel.addEventListener(
       "keydown",
       event => {
@@ -647,9 +843,16 @@ export class TabAtlasController {
     this.#button.setAttribute("aria-expanded", "true");
     render();
     if (!signal.aborted) {
-      view.focus(browser.selectedTab);
+      view.focus(browser.selectedTab, { reveal: true });
     }
     return !signal.aborted;
+  }
+
+  #viewSnapshot(scope, snapshot = this.#commands.getSnapshot()) {
+    if (!snapshot || snapshot.selectedWorkspaceId === scope.workspaceId) {
+      return snapshot;
+    }
+    return { ...snapshot, selectedWorkspaceId: scope.workspaceId };
   }
 
   #render(scope, revealLocation = false) {
@@ -662,18 +865,50 @@ export class TabAtlasController {
         this.#close();
         return;
       }
-      if (scope.workspaceId !== snapshot.selectedWorkspaceId) {
+      let revealActiveTab = revealLocation ? false : undefined;
+      let workspaceId = scope.workspaceId;
+      let folderId = scope.folderId;
+      if (scope.selectedWorkspaceId !== snapshot.selectedWorkspaceId) {
+        // A workspace picker is an explicit navigation action.
+        scope.selectedWorkspaceId = snapshot.selectedWorkspaceId;
+        scope.followActive = false;
+        workspaceId = snapshot.selectedWorkspaceId;
+        folderId = null;
+        revealActiveTab = false;
+      } else if (scope.followActive) {
+        const active = activeTabLocation(snapshot);
+        workspaceId = active.workspaceId;
+        folderId = active.folderId;
+        if (
+          scope.activeTabId !== active.tabId ||
+          scope.workspaceId !== workspaceId ||
+          scope.folderId !== folderId
+        ) {
+          scope.activeTabId = active.tabId;
+          revealActiveTab = true;
+        }
+      } else if (!snapshot.graph.workspaces.some(workspace => workspace.id === workspaceId)) {
+        workspaceId = snapshot.selectedWorkspaceId;
+        folderId = null;
+        revealLocation = true;
+        revealActiveTab = false;
+      }
+      if (scope.workspaceId !== workspaceId || scope.folderId !== folderId) {
         this.#cancelArrange(scope, false);
         scope.closeEditor?.(false);
         scope.closeEditor = null;
-        scope.workspaceId = snapshot.selectedWorkspaceId;
-        scope.folderId = null;
       }
-      scope.folderId = scope.view.render(
-        snapshot,
-        scope.folderId,
-        revealLocation
-      );
+      scope.workspaceId = workspaceId;
+      scope.reconciling = true;
+      try {
+        scope.folderId = scope.view.render(this.#viewSnapshot(scope, snapshot), folderId, {
+          revealLocation,
+          revealActiveTab,
+          activity: this.#commands.getTabActivity(),
+        });
+      } finally {
+        scope.reconciling = false;
+      }
       if (scope.arrange && !scope.arrange.item.isConnected) {
         this.#cancelArrange(scope, false);
       }
@@ -683,9 +918,12 @@ export class TabAtlasController {
   }
 
   #onClick = event => {
-    const target = event.target.closest?.("button");
     const scope = this.#scope;
-    if (!target || target.disabled || !scope) {
+    if (!scope || scope.view.editorHost?.contains(event.target)) {
+      return;
+    }
+    const target = event.target.closest?.("button");
+    if (!target || target.disabled) {
       return;
     }
     if (target.dataset.atlasGrip && !scope.busy) {
@@ -726,15 +964,36 @@ export class TabAtlasController {
       scope.closeEditor = openAtlasEditor(
         scope.view,
         target,
-        this.#commands.getSnapshot(),
+        this.#viewSnapshot(scope),
         scope.folderId,
         (command, revision) => {
-          scope.closeEditor(true);
-          scope.closeEditor = null;
+          scope.editorTransitioning = true;
+          try {
+            scope.closeEditor(true);
+            scope.closeEditor = null;
+          } finally {
+            scope.editorTransitioning = false;
+          }
           this.#execute(scope, command, revision);
         },
         () => this.#cancelEditor(scope),
-        scope.lifetime.signal
+        scope.lifetime.signal,
+        fn => {
+          scope.editorTransitioning = true;
+          try {
+            fn();
+          } finally {
+            scope.editorTransitioning = false;
+          }
+        },
+        async selectFile => {
+          scope.ownedFilePicker = true;
+          try {
+            return await selectFile();
+          } finally {
+            scope.ownedFilePicker = false;
+          }
+        }
       );
       if (!scope.closeEditor) {
         scope.view.showError("zoar-atlas-feedback-target");
@@ -743,6 +1002,7 @@ export class TabAtlasController {
       scope.closeEditor?.(false);
       scope.closeEditor = null;
       scope.view.clearError();
+      scope.followActive = false;
       scope.folderId = target.dataset.atlasFolder || null;
       this.#render(scope, true);
     } else if (target.dataset.atlasTab) {
@@ -859,8 +1119,13 @@ export class TabAtlasController {
   }
 
   #cancelEditor(scope) {
-    scope.closeEditor?.(true);
-    scope.closeEditor = null;
+    scope.editorTransitioning = true;
+    try {
+      scope.closeEditor?.(true);
+      scope.closeEditor = null;
+    } finally {
+      scope.editorTransitioning = false;
+    }
     scope.view.showStatus("zoar-atlas-feedback-cancelled");
   }
 
@@ -890,6 +1155,15 @@ export class TabAtlasController {
         this.#close(restoreContentFocus ? "content" : undefined);
         return;
       }
+      const pickedWorkspace =
+        command.type === "workspace.select" &&
+        (status === "applied" || status === "unchanged");
+      if (pickedWorkspace) {
+        scope.followActive = false;
+        scope.selectedWorkspaceId = command.workspaceId;
+        scope.workspaceId = command.workspaceId;
+        scope.folderId = null;
+      }
       if (command.type === "tab.select") {
         scope.view.showError("zoar-atlas-tab-error");
       } else if (status === "applied" && command.type === "tab.close") {
@@ -905,7 +1179,7 @@ export class TabAtlasController {
       } else {
         showMutationResult(scope.view, result);
       }
-      this.#render(scope);
+      this.#render(scope, pickedWorkspace);
     } catch (error) {
       this.#fallback(error);
     } finally {

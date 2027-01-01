@@ -3,6 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { resolveSpatialLayout } from "moz-src:///browser/components/zoar/ui/tab-atlas/TabAtlasSpatial.sys.mjs";
+import { safeIcon } from "moz-src:///browser/components/zoar/ui/navigation/NavigationProjection.sys.mjs";
+import { showFolderIcon } from "moz-src:///browser/components/zoar/ui/tab-atlas/FolderIcon.sys.mjs";
 
 const CARD_BATCH_SIZE = 240;
 const TAB_STATES = [
@@ -31,6 +33,36 @@ export function button(doc, className, label) {
   const node = element(doc, "button", className, label);
   node.type = "button";
   return node;
+}
+
+function setAtlasIconImage(icon, source) {
+  let image = icon.querySelector("img");
+  if (!source && !image) {
+    return;
+  }
+  if (!image) {
+    image = element(icon.ownerDocument, "img");
+    image.alt = "";
+    image.draggable = false;
+    image.addEventListener("load", () => {
+      image.hidden = false;
+      icon.setAttribute("data-atlas-icon-image", "");
+    });
+    image.addEventListener("error", () => {
+      image.hidden = true;
+      icon.removeAttribute("data-atlas-icon-image");
+    });
+    icon.append(image);
+  }
+  if ((image.getAttribute("src") ?? "") !== source) {
+    image.hidden = true;
+    icon.removeAttribute("data-atlas-icon-image");
+    if (source) {
+      image.setAttribute("src", source);
+    } else {
+      image.removeAttribute("src");
+    }
+  }
 }
 
 export function removeClosingAtlasPanel(panel) {
@@ -103,6 +135,8 @@ export class PrivateTabAtlasView {
         this.#tabs.set(card, tab);
       }
       const [title, badges] = card.lastElementChild.children;
+      // Private Atlas only reads the current window's native tab metadata.
+      setAtlasIconImage(card.firstElementChild, safeIcon(tab.getAttribute("image")));
       if (tab.label) {
         title.removeAttribute("data-l10n-id");
         setText(title, tab.label);
@@ -125,8 +159,8 @@ export class PrivateTabAtlasView {
     }
   }
 
-  focus(selected) {
-    (this.#cards.get(selected) ?? this.newTab).focus({ preventScroll: true });
+  focus(selected, { reveal = false } = {}) {
+    (this.#cards.get(selected) ?? this.newTab).focus({ preventScroll: !reveal });
   }
 
   destroy() {
@@ -267,6 +301,7 @@ export class TabAtlasView {
   #window;
   #document;
   #frame;
+  #revealActiveTab = false;
   #workspace;
   #trail;
   #pinned;
@@ -548,8 +583,11 @@ export class TabAtlasView {
     ).then(() => removeClosingAtlasPanel(panel));
   }
 
-  render(snapshot, folderId, revealLocation) {
+  render(snapshot, folderId, { revealLocation, revealActiveTab, activity }) {
     this.#window.cancelAnimationFrame(this.#frame);
+    if (revealLocation || revealActiveTab !== undefined) {
+      this.#revealActiveTab = !revealLocation && revealActiveTab;
+    }
     const doc = this.#document;
     const focused = doc.activeElement;
     const keepFocus = this.panel.contains(focused);
@@ -587,10 +625,10 @@ export class TabAtlasView {
     )(Infinity);
 
     const lists = [
-      this.#reconcileCards(this.#pinned, pinned, false, false),
+      this.#reconcileCards(this.#pinned, pinned, false, false, activity),
       this.#reconcileCards(this.#folders, folders, true, true),
-      this.#reconcileCards(this.#tabs, tabs, false, true),
-      this.#reconcileCards(this.#unassigned, unassigned, false, false),
+      this.#reconcileCards(this.#tabs, tabs, false, true, activity),
+      this.#reconcileCards(this.#unassigned, unassigned, false, false, activity),
     ];
     this.#empty.hidden = Boolean(
       folders.length || tabs.length || unassigned.length
@@ -606,6 +644,9 @@ export class TabAtlasView {
         const more = lists.map(next => next(CARD_BATCH_SIZE));
         if (more.some(Boolean)) {
           this.#frame = this.#window.requestAnimationFrame(batch);
+        } else if (this.#revealActiveTab) {
+          this.#revealActiveTab = false;
+          this.#scrollActiveTabIntoView();
         }
       } catch (error) {
         this.onFailure(error);
@@ -654,7 +695,25 @@ export class TabAtlasView {
     return projected.folderId;
   }
 
-  #reconcileCards(container, items, isFolder, allowSpatial) {
+  #scrollActiveTabIntoView() {
+    const card = this.#scroll.querySelector('[data-atlas-tab][aria-current="true"]');
+    if (!card) {
+      return;
+    }
+    const { top, bottom } = card.getBoundingClientRect();
+    const viewport = this.#scroll.getBoundingClientRect();
+    // The panel can still be scaled by its entrance animation.
+    const scale = viewport.height / this.#scroll.offsetHeight || 1;
+    const scrollTop = viewport.top + this.#scroll.clientTop * scale;
+    const scrollBottom = scrollTop + this.#scroll.clientHeight * scale;
+    if (top < scrollTop) {
+      this.#scroll.scrollTop += (top - scrollTop) / scale;
+    } else if (bottom > scrollBottom) {
+      this.#scroll.scrollTop += (bottom - scrollBottom) / scale;
+    }
+  }
+
+  #reconcileCards(container, items, isFolder, allowSpatial, activity) {
     container.parentElement.hidden = !items.length;
     const kind = isFolder ? "folder" : "tab";
     let layout = null;
@@ -713,7 +772,9 @@ export class TabAtlasView {
           node.title = row.name;
           node.toggleAttribute("data-has-subfolders", hasSubfolders);
           node.toggleAttribute("data-empty-folder", isEmpty);
-          node.firstElementChild.toggleAttribute("data-nested", hasSubfolders);
+          const folderIcon = node.firstElementChild;
+          folderIcon.toggleAttribute("data-nested", hasSubfolders);
+          showFolderIcon(folderIcon, row.icon);
           action.dataset.atlasEditId = row.id;
           this.#document.l10n.setAttributes(action, "zoar-atlas-card-actions", {
             name: row.name,
@@ -747,6 +808,7 @@ export class TabAtlasView {
           return;
         }
         node.dataset.atlasTab = row.persistentId ?? "";
+        setAtlasIconImage(node.firstElementChild, activity?.get(row.id)?.icon ?? "");
         node.disabled = !row.persistentId || !row.membership;
         node.draggable = !node.disabled;
         action.hidden = node.disabled;

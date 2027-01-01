@@ -561,6 +561,37 @@
     &[data-nested] {
       --atlas-folder-glyph: var(--zoar-icon-folder-nested);
     }
+
+    &[data-atlas-custom-icon] {
+      font-size: 20px;
+      line-height: 1;
+
+      &::before {
+        content: none;
+      }
+    }
+
+    > canvas {
+      inline-size: 24px;
+      block-size: 24px;
+    }
+  }
+
+  .zoar-atlas-icon-preview {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--zoar-atlas-muted);
+  }
+
+  .zoar-atlas-file-button {
+    justify-self: start;
+    min-block-size: 29px;
+    border: 1px solid var(--atlas-hairline);
+    border-radius: var(--zoar-radius-pill);
+    padding-inline: 9px;
+    background: var(--atlas-hover);
   }
 
   .zoar-atlas-tab-icon {
@@ -578,6 +609,16 @@
       block-size: 13px;
       background: currentColor;
       mask: url("chrome://browser/skin/tab.svg") center / contain no-repeat;
+    }
+
+    &[data-atlas-icon-image]::before {
+      content: none;
+    }
+
+    > img {
+      inline-size: 16px;
+      block-size: 16px;
+      object-fit: contain;
     }
   }
 
@@ -857,6 +898,7 @@
     [data-atlas-operation$=".setPosition"] { --atlas-menu-icon: var(--zoar-icon-grip); }
 
     [data-atlas-operation$=".rename"] { --atlas-menu-icon: var(--zoar-icon-rename); }
+    [data-atlas-operation="folder.setIcon"] { --atlas-menu-icon: var(--zoar-icon-folder); }
     [data-atlas-operation$=".delete"] { --atlas-menu-icon: var(--zoar-icon-delete); }
     [data-atlas-operation="tab.pin"] { --atlas-menu-icon: var(--zoar-icon-pin); }
     [data-atlas-operation="tab.unpin"] { --atlas-menu-icon: var(--zoar-icon-unpin); }

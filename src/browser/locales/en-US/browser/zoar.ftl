@@ -120,6 +120,7 @@ zoar-atlas-action-workspace-rename = Rename workspace
 zoar-atlas-action-workspace-delete = Delete workspace
 zoar-atlas-action-folder-create = Create folder
 zoar-atlas-action-folder-rename = Rename folder
+zoar-atlas-action-folder-setIcon = Customize icon
 zoar-atlas-action-folder-move = Move folder
 zoar-atlas-action-folder-setPosition = Arrange position
 zoar-atlas-action-folder-reorder = Reorder folder
@@ -159,6 +160,16 @@ zoar-atlas-feedback-target = The tab or destination is no longer available for t
 zoar-atlas-feedback-destination = That destination is outside the allowed workspace.
 zoar-atlas-feedback-name = Enter a valid name.
 zoar-atlas-feedback-position = Enter a valid row and column within the Atlas bounds.
+zoar-atlas-feedback-folder-icon = Enter one emoji, choose an image, or select the default icon.
+zoar-atlas-feedback-folder-image = Choose a PNG or JPEG up to 512 × 512 pixels and 1 MB.
+zoar-atlas-feedback-folder-icon-limit = Folder icon storage is full. Reset an existing image icon to free space.
+zoar-atlas-folder-icon-type = Folder icon
+zoar-atlas-folder-icon-default = Default folder icon
+zoar-atlas-folder-icon-emoji = Emoji
+zoar-atlas-folder-icon-image = Local image
+zoar-atlas-folder-icon-file = Choose image…
+zoar-atlas-folder-icon-filter = PNG or JPEG images
+zoar-atlas-folder-icon-preview = Icon preview
 zoar-atlas-feedback-bounds = Drop inside the bounded section to arrange this card.
 zoar-atlas-feedback-arrange = Arranging: Row { $row }, Column { $col }. Use arrow keys to move, Enter to save, Escape to cancel.
 zoar-atlas-feedback-drop = This item cannot be dropped here. Use the card actions to choose an available destination.
@@ -231,7 +242,7 @@ zoar-radial-hint = Enter to switch · Esc to cancel
 zoar-radial-hint-ctrltab = Release Ctrl to switch · Esc to cancel
 zoar-radial-show-all = All open tabs ({ $count })
 zoar-radial-hide-all = Hide list ({ $count })
-zoar-radial-empty = No open tabs available to switch.
+zoar-radial-empty = No live tabs to switch to.
 zoar-radial-stale = That tab is no longer open in this window.
 
 zoar-settings-category-title = Zoar
@@ -410,15 +421,17 @@ zoar-mcp-pairing-access-value = Connection only
 zoar-mcp-pairing-env-label = Environment
 zoar-mcp-pairing-env-value = Verified isolated test profile
 zoar-mcp-pairing-explain = This agent cannot access your tabs, website content, or browsing history.
+zoar-mcp-pairing-unified-explain = Choose “Connect & Allow” to share the selected access for this connection, or “Connect only” to pair without sharing browser context. You can revoke access or disconnect in AI & Agents.
 zoar-mcp-pairing-cancel = Cancel
 zoar-mcp-pairing-connect = Connect
+zoar-mcp-pairing-connect-only = Connect only
+zoar-mcp-pairing-connect-allow = Connect & Allow
 
-zoar-mcp-bridge-heading = Local MCP Bridge (Test Preview)
-zoar-mcp-bridge-enable-label = Enable local MCP IPC (session only)
-zoar-mcp-bridge-enable-desc = Starts a local Unix domain socket listener on a verified isolated test profile. Pairing stays closed until you click Pair an agent. Never reconnects after restart. Connection only — no tab or page access.
+zoar-mcp-bridge-heading = Local MCP Bridge
+zoar-mcp-bridge-enable-label = Enable local MCP Bridge (session only)
+zoar-mcp-bridge-enable-desc = Starts a local connection in this browser session. Each agent needs your approval to connect and a separate grant to read selected metadata.
 zoar-mcp-bridge-status-disabled = Disabled — no local IPC listener active.
 zoar-mcp-bridge-status-listening = Listening locally (pairing window closed).
-zoar-mcp-bridge-status-pairing-open = Pairing window open (60s) — waiting for one local client.
 zoar-mcp-bridge-status-pending = Awaiting pairing confirmation in browser chrome.
 zoar-mcp-bridge-status-connected = Connected ({ $count ->
     [one] 1 agent
@@ -428,13 +441,48 @@ zoar-mcp-bridge-status-connected-metadata = Connected ({ $count ->
     [one] 1 agent
    *[other] { $count } agents
 } — Read-only metadata active).
+zoar-mcp-bridge-status-connected-research = Connected ({ $count ->
+    [one] 1 agent
+   *[other] { $count } agents
+} — Research & page reading active).
 zoar-mcp-bridge-private-blocked = Unavailable in Private Browsing windows.
 zoar-mcp-bridge-master-disabled = Unavailable while Zoar Browser experience is inactive in this session.
-zoar-mcp-bridge-ineligible-profile = Unavailable — requires an explicitly provisioned isolated test profile.
-zoar-mcp-bridge-pair-label = Agent pairing
-zoar-mcp-bridge-pair-desc = Opens a 60-second single-use pairing window in this window only. Unsolicited pairing requests are rejected silently.
-zoar-mcp-bridge-pair-btn = Pair an agent
-zoar-mcp-bridge-cancel-pair-btn = Cancel pairing
+zoar-mcp-bridge-ineligible-profile = The local MCP Bridge requires a supported Zoar installation and profile.
+zoar-mcp-bridge-windows-pending = Windows local MCP Bridge is currently disabled pending native Windows security validation.
+zoar-mcp-bridge-unsupported-platform = The local MCP Bridge is unavailable on this platform.
+zoar-mcp-bridge-pair-label = Connect an agent
+zoar-mcp-bridge-pair-desc = Wait for one local client. Zoar asks for your approval before granting access.
+zoar-mcp-bridge-pair-btn = Connect
+zoar-mcp-bridge-copy-config = Copy generic stdio config
+zoar-mcp-bridge-config-copied = Static MCP configuration copied (no secrets included). Add it once to your local stdio MCP client, then click Connect.
+zoar-mcp-bridge-cancel-pair-btn = Cancel
+zoar-mcp-bridge-retry-btn = Retry
+
+# M6-02 Simplified Connect -> Approve -> Connected Onboarding & Client Setup
+zoar-mcp-flow-step-1 = 1. Connect
+zoar-mcp-flow-step-2 = 2. Approve
+zoar-mcp-flow-step-3 = 3. Connected
+zoar-mcp-clients-heading = MCP Clients
+zoar-mcp-clients-desc = Configure your local MCP client once without manual JSON editing. Existing client servers are preserved.
+zoar-mcp-client-status-configured = Configured
+zoar-mcp-client-status-update = Update available
+zoar-mcp-client-status-not-configured = Not configured
+zoar-mcp-client-status-manual = Manual setup
+zoar-mcp-client-status-error = Invalid config
+zoar-mcp-client-btn-configure = Configure
+zoar-mcp-client-btn-update = Update
+zoar-mcp-client-btn-remove = Remove
+zoar-mcp-client-btn-copy-cmd = Copy command
+zoar-mcp-client-generic-name = Generic local stdio client
+zoar-mcp-client-generic-desc = Static, secret-free JSON config for any MCP stdio client.
+zoar-mcp-client-configured-done = Configured { $client }. { $guidance }
+zoar-mcp-client-removed-done = Removed Zoar from { $client }. Other MCP servers were preserved.
+zoar-mcp-client-cmd-copied = Command copied. { $guidance }
+zoar-mcp-client-config-failed = Could not update { $client }: { $reason }
+zoar-mcp-client-reload-antigravity = If Antigravity is already open, click Refresh in MCP Servers (or start a new session).
+zoar-mcp-client-reload-claude = Restart Claude Desktop if it is currently running so it loads Zoar.
+zoar-mcp-client-reload-cursor = Reload MCP servers in Cursor Settings or restart Cursor if it is running.
+zoar-mcp-client-reload-codex = Run the copied command once in your terminal, then start a Codex session.
 zoar-mcp-bridge-disconnect = Disconnect
 zoar-mcp-bridge-revoke-all = Revoke all
 zoar-mcp-bridge-agent-scope = Connection only
@@ -446,18 +494,28 @@ zoar-mcp-perm-caps-label = Read-only capabilities
 zoar-mcp-perm-cap-workspaces = Read authorized workspace metadata
 zoar-mcp-perm-cap-folders = Read authorized folder metadata
 zoar-mcp-perm-cap-tabs = Read authorized tab metadata (sanitized origin & title)
+zoar-mcp-perm-research-label = Research & Page Understanding (optional)
+zoar-mcp-perm-research-preset = Enable Research mode (search, research tabs, page reading & screenshots)
+zoar-mcp-perm-cap-web-search = Search the web via approved search provider
+zoar-mcp-perm-cap-tabs-manage = Open, switch, and close authorized research tabs
+zoar-mcp-perm-cap-page-read = Read visible text, search, extract links/data, scroll & wait on authorized pages
+zoar-mcp-perm-cap-page-screenshot = Capture visible viewport screenshots of authorized pages
 zoar-mcp-perm-scope-label = Workspaces in this window
 zoar-mcp-perm-tabs-limit = Limit to specific tabs (optional)
-zoar-mcp-perm-duration-label = Permission duration
-zoar-mcp-perm-dur-1m = 1 minute
-zoar-mcp-perm-dur-5m = 5 minutes (Recommended)
-zoar-mcp-perm-dur-15m = 15 minutes
-zoar-mcp-perm-explain = Read-only metadata only. This agent cannot read page content, cookies, history, Private Browsing, or change tabs. New tabs and origin changes are excluded automatically.
+zoar-mcp-perm-explain = The selected access lasts for this connection. You can revoke access or disconnect in AI & Agents. Private Browsing, cookies, and history are never shared.
+zoar-mcp-perm-extend-explain = These additional permissions apply to the workspaces and tabs you already shared. Access lasts for this connection and can be revoked in AI & Agents.
 zoar-mcp-perm-deny = Deny
 zoar-mcp-perm-allow = Allow access
 zoar-mcp-bridge-allow-context = Allow context
 zoar-mcp-bridge-revoke-metadata = Revoke access
 zoar-mcp-bridge-agent-metadata-active = Read-only metadata ({ $workspaces ->
+    [one] 1 workspace
+   *[other] { $workspaces } workspaces
+}, { $tabs ->
+    [one] 1 tab
+   *[other] { $tabs } tabs
+})
+zoar-mcp-bridge-agent-research-active = Research & page understanding ({ $workspaces ->
     [one] 1 workspace
    *[other] { $workspaces } workspaces
 }, { $tabs ->
@@ -479,12 +537,14 @@ zoar-agents-section-bridge = Local MCP Bridge
 zoar-agents-section-connected = Connected Agents & Permissions
 zoar-agents-empty = No agents are currently connected in this session.
 zoar-agents-claimed-badge = Client-claimed
-zoar-agents-expires-in = Session expires in { $time }
-zoar-agents-meta-expires-in = Metadata access expires in { $time }
 zoar-agents-cap-workspaces = Workspaces
 zoar-agents-cap-folders = Folders
 zoar-agents-cap-tabs = Tabs
-zoar-agents-pair-countdown = Pairing window open ({ $seconds }s remaining) — waiting for one local client.
+zoar-agents-cap-web-search = Web Search
+zoar-agents-cap-tabs-manage = Research Tabs
+zoar-agents-cap-page-read = Page Read
+zoar-agents-cap-page-screenshot = Screenshots
+zoar-agents-pair-waiting = Waiting for a local client. Ask your client to check Zoar Browser’s connection status.
 zoar-agents-status-stopped = Stopped by Emergency Stop — bridge disabled, no automatic reconnect.
 
 zoar-agents-activity-heading = Local Activity Log
@@ -519,6 +579,17 @@ zoar-agents-action-tool-workspace-list = Tool: workspace_list
 zoar-agents-action-tool-folder-list = Tool: folder_list
 zoar-agents-action-tool-tab-list = Tool: tab_list
 zoar-agents-action-tool-tab-get = Tool: tab_get
+zoar-agents-action-tool-web-search = Tool: web_search
+zoar-agents-action-tool-tab-open = Tool: tab_open
+zoar-agents-action-tool-tab-switch = Tool: tab_switch
+zoar-agents-action-tool-tab-close = Tool: tab_close
+zoar-agents-action-tool-page-read = Tool: page_read
+zoar-agents-action-tool-page-search = Tool: page_search
+zoar-agents-action-tool-page-links = Tool: page_links
+zoar-agents-action-tool-page-screenshot = Tool: page_screenshot
+zoar-agents-action-tool-page-extract = Tool: page_extract
+zoar-agents-action-tool-page-scroll = Tool: page_scroll
+zoar-agents-action-tool-page-wait = Tool: page_wait
 zoar-agents-action-ipc-rejected = Request rejected
 
 zoar-settings-clock-sound-label = Focus Clock sounds

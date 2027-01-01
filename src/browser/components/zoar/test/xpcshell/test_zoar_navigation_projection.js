@@ -8,7 +8,7 @@ const {
   projectManagePinnedTabs,
   projectOpenTabs,
   projectRadialSession,
-  pruneRadialSession,
+  refreshRadialSession,
   resolveNavigationTarget,
   resolvePinCommand,
   safeIcon,
@@ -349,55 +349,55 @@ add_task(function test_pinned_only_dock_vs_radial_mru_policy() {
     "Stale/closed tab rejected by resolvePinCommand"
   );
 
-  // Radial Tab Switcher: UNCHANGED strict MRU across all workspaces, NO favorite/pinned priority!
   const radial = projectRadialSession(snapshot, activity);
   Assert.deepEqual(
     radial.candidates.map(c => c.id),
-    [
-      "t-github",
-      "t-notion",
-      "t-laravel",
-      "t-fav-only",
-      "t-pinned-second",
-      "t-pinned-fav",
-    ],
-    "Radial orders strictly by MRU; ordinary & pending tabs beat older pinned/favorite tabs"
+    ["t-github", "t-notion", "t-fav-only", "t-pinned-fav"],
+    "Radial orders live tabs across the current window's workspaces by MRU"
   );
   Assert.equal(radial.activeId, "t-github");
-  Assert.equal(
-    radial.highlightIndex,
-    1,
-    "Initial highlight points to previous MRU tab (Notion)"
-  );
-  Assert.equal(
-    radial.ring.length,
-    6,
-    "Radial does not fabricate empty/fake slots when fewer than 8 tabs exist"
-  );
+  Assert.equal(radial.highlightIndex, 1, "Previous live MRU tab highlighted");
+  Assert.equal(radial.ring.length, 4);
   Assert.equal(radial.overflow.length, 0);
 
-  // Prune closed tab during switching session without reshuffling remaining order!
   const afterClose = {
     ...snapshot,
     tabs: snapshot.tabs.filter(t => t.persistentId !== "t-notion"),
   };
-  const pruned = pruneRadialSession(radial, afterClose, activity);
+  const refreshed = refreshRadialSession(radial, afterClose, activity);
   Assert.deepEqual(
-    pruned.candidates.map(c => c.id),
-    [
-      "t-github",
-      "t-laravel",
-      "t-fav-only",
-      "t-pinned-second",
-      "t-pinned-fav",
-    ],
-    "Closed tab removed while remaining frozen session order is preserved"
+    refreshed.candidates.map(c => c.id),
+    ["t-github", "t-fav-only", "t-pinned-fav"],
+    "Closed tabs disappear and MRU order is preserved"
   );
-  Assert.equal(
-    pruned.highlightIndex,
-    1,
-    "Highlight adjusts safely when previously highlighted tab closes"
+  Assert.equal(refreshed.highlightIndex, 1);
+
+  const afterRestore = {
+    ...afterClose,
+    tabs: afterClose.tabs.map(row =>
+      row.persistentId === "t-laravel"
+        ? { ...row, residency: "inserted", pending: false }
+        : row
+    ),
+  };
+  const restored = refreshRadialSession(refreshed, afterRestore, activity);
+  Assert.deepEqual(
+    restored.candidates.map(c => c.id),
+    ["t-github", "t-laravel", "t-fav-only", "t-pinned-fav"],
+    "Restored nested tab joins MRU without moving the current highlight"
   );
+  Assert.equal(restored.candidates[restored.highlightIndex].id, "t-fav-only");
+
+  const oneLive = {
+    ...afterRestore,
+    tabs: afterRestore.tabs.map(row =>
+      row.selected ? row : { ...row, pending: true }
+    ),
+  };
+  Assert.equal(refreshRadialSession(restored, oneLive, activity).highlightIndex, 0);
+  const none = projectRadialSession({ ...snapshot, tabs: [] }, activity);
+  Assert.equal(none.highlightIndex, -1);
+  Assert.equal(none.activeId, null);
 
   // Target revalidation rejects closed/stale items.
   Assert.ok(resolveNavigationTarget(snapshot, radial.candidates[1]));
@@ -426,9 +426,9 @@ add_task(function test_radial_ring_capacity_and_overflow_ordering() {
       selected: idx === 0,
       pinned: false,
       hidden: false,
-      pending: idx >= 4,
+      pending: false,
       busy: false,
-      residency: idx >= 4 ? "unloaded" : "inserted",
+      residency: "inserted",
       membership: {
         workspaceId: "ws-1",
         folderId: null,

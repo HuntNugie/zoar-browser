@@ -48,6 +48,96 @@ function resetClockState() {
   Services.prefs.setBoolPref(ZOAR_PREFS.CLOCK_POMODORO_SOUND, true);
 }
 
+add_task(async function test_windows_native_clock_hit_testing() {
+  if (Services.appinfo.OS !== "WINNT") {
+    return;
+  }
+  const win = await BrowserTestUtils.openNewBrowserWindow();
+  try {
+    const button = await waitForClockButton(win);
+    const toolbox = win.document.getElementById("navigator-toolbox");
+    const root = win.document.documentElement;
+    await SimpleTest.promiseFocus(win);
+    Assert.ok(
+      root.hasAttribute("customtitlebar"),
+      "Window uses native caption hit testing"
+    );
+    Assert.ok(
+      toolbox.hasAttribute("data-zoar-tab-strip-hidden"),
+      "Zoar hides the native tab strip"
+    );
+
+    for (const [state, mode, changeSize] of [
+      [win.STATE_NORMAL, "normal", () => win.restore()],
+      [win.STATE_MAXIMIZED, "maximized", () => win.maximize()],
+    ]) {
+      if (win.windowState !== state) {
+        changeSize();
+      }
+      await TestUtils.waitForCondition(
+        () => win.windowState === state && root.getAttribute("sizemode") === mode,
+        `Windows frame reaches ${mode} size mode`
+      );
+      await SimpleTest.promiseFocus(win);
+      await new Promise(resolve =>
+        win.requestAnimationFrame(() => win.requestAnimationFrame(resolve))
+      );
+
+      const rect = button.getBoundingClientRect();
+      const nativeClick = offsetX =>
+        EventUtils.promiseNativeMouseEvent({
+          type: "click",
+          target: button,
+          offsetX,
+          offsetY: rect.height / 2,
+          win,
+        });
+      const expanded = () => button.getAttribute("aria-expanded") === "true";
+      const clicks = [];
+      const onClick = event => clicks.push(event.detail);
+      button.addEventListener("click", onClick);
+      try {
+        if (state === win.STATE_MAXIMIZED) {
+          Assert.equal(win.getComputedStyle(toolbox).paddingBlockStart, "4px");
+        }
+        await nativeClick(rect.width / 4);
+        await TestUtils.waitForCondition(
+          expanded,
+          `One native click opens the clock in ${mode} mode`
+        );
+        Assert.equal(win.windowState, state, `Single click keeps ${mode} state`);
+        EventUtils.synthesizeKey("KEY_Escape", {}, win);
+        await TestUtils.waitForCondition(
+          () => !expanded(),
+          `Escape closes the clock after one click in ${mode} mode`
+        );
+
+        await nativeClick(rect.width * 3 / 4);
+        await nativeClick(rect.width * 3 / 4);
+        await TestUtils.waitForCondition(
+          () => clicks.length === 3,
+          `Both native clicks of the double-click reach the clock in ${mode} mode`
+        );
+        Assert.deepEqual(clicks, [1, 1, 2], `Native click counts in ${mode} mode`);
+        await TestUtils.waitForCondition(
+          expanded,
+          `A double-click leaves the clock open in ${mode} mode`
+        );
+        Assert.equal(win.windowState, state, `Double-click keeps ${mode} state`);
+        EventUtils.synthesizeKey("KEY_Escape", {}, win);
+        await TestUtils.waitForCondition(
+          () => !expanded(),
+          `Escape closes the clock after double-clicking in ${mode} mode`
+        );
+      } finally {
+        button.removeEventListener("click", onClick);
+      }
+    }
+  } finally {
+    await BrowserTestUtils.closeWindow(win);
+  }
+});
+
 registerCleanupFunction(() => {
   resetClockState();
 });
@@ -202,7 +292,13 @@ add_task(async function test_focus_clock_flex_island_centering_lazy_popup_and_mo
     "Compact countdown badge appears beside clock when Timer runs"
   );
 
-  // Escape closes popup and restores focus cleanly to #zoar-clock-button WITHOUT stopping timer
+  // The trigger can regain focus while the popup stays open after a native double-click.
+  clockBtn.focus({ preventScroll: true });
+  Assert.equal(
+    clockBtn.getAttribute("aria-expanded"),
+    "true",
+    "Focusing the trigger keeps the popup open"
+  );
   EventUtils.synthesizeKey("KEY_Escape", {}, win);
   await TestUtils.waitForCondition(
     () => !win.document.getElementById("zoar-clock-popup"),
@@ -274,6 +370,7 @@ add_task(async function test_focus_clock_flex_island_centering_lazy_popup_and_mo
   const narrowPanel = win.document
     .getElementById("PanelUI-button")
     .getBoundingClientRect();
+  Assert.greater(narrowClock.width, 0, "Clock stays visible at 500px");
   Assert.lessOrEqual(
     narrowClock.right,
     narrowIsland.right + 1,
@@ -344,7 +441,7 @@ add_task(async function test_focus_clock_flex_island_centering_lazy_popup_and_mo
   win.gURLBar.removeAttribute("open");
 });
 
-add_task(async function test_private_browsing_isolation_and_multiwindow_single_toast() {
+add_task(async function test_private_browsing_isolation_and_multiwindow_countdown() {
   resetClockState();
   const win1 = await BrowserTestUtils.openNewBrowserWindow();
   const win2 = await BrowserTestUtils.openNewBrowserWindow();
@@ -371,22 +468,30 @@ add_task(async function test_private_browsing_isolation_and_multiwindow_single_t
   });
   ZoarProfile.focusClock.startPomodoro();
 
-  await TestUtils.waitForCondition(
-    () =>
-      !win1.document.getElementById("zoar-clock-countdown").hidden &&
-      !win2.document.getElementById("zoar-clock-countdown").hidden,
-    "Both normal windows reflect active normal-profile Pomodoro countdown"
-  );
+  // On Windows a fully occluded window can be hidden. Bring each window to the
+  // foreground so its countdown must catch up without background UI ticks.
+  for (const [index, win] of [win1, win2].entries()) {
+    await SimpleTest.promiseFocus(win);
+    await TestUtils.waitForCondition(
+      () =>
+        !win.document.hidden &&
+        !win.document.getElementById("zoar-clock-countdown").hidden,
+      `Normal window ${index + 1} shows the shared Pomodoro countdown when visible`
+    );
+  }
 
-  // Private window MUST NOT show normal-profile countdown or alarms!
+  privWin.resizeTo(1280, 760);
+  await TestUtils.waitForCondition(() => privWin.innerWidth >= 1100);
+  await SimpleTest.promiseFocus(privWin);
+  await TestUtils.waitForCondition(
+    () => !privWin.document.hidden,
+    "Private window is visible"
+  );
   Assert.equal(
     privWin.document.getElementById("zoar-clock-countdown").hidden,
     true,
     "Private Browsing window does NOT expose normal-profile countdown"
   );
-  privWin.resizeTo(1280, 760);
-  await TestUtils.waitForCondition(() => privWin.innerWidth >= 1100);
-  await SimpleTest.promiseFocus(privWin);
   await new Promise(r => privWin.requestAnimationFrame(() => privWin.requestAnimationFrame(r)));
   info(
     `Private clock rect=${JSON.stringify(privClockBtn.getBoundingClientRect())} urlbarOpen=${privWin.gURLBar.hasAttribute("open")} panels=${Array.from(privWin.document.querySelectorAll("panel, menupopup")).filter(n => n.state === "open" || n.state === "showing").map(n => n.id).join(",")}`

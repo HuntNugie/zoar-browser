@@ -9,7 +9,7 @@
  * - Title: "Allow browser context."
  * - Displays actual authenticated agent, requested read-only capabilities,
  *   real selectable workspaces & tabs from the active normal browser window,
- *   short-lived duration selector (default 5 minutes), and read-only explanation.
+ *   session permission explanation.
  * - Initial focus ALWAYS on "Deny"; Escape, backdrop click, or window unload
  *   always fail closed with Deny and restore previous focus cleanly.
  * - Anchored below Flex Island (inset: 52px 0 0 0); never obscures native
@@ -18,8 +18,14 @@
  */
 
 import {
+  ALL_METADATA_CAPABILITIES,
+  ALL_RESEARCH_CAPABILITIES,
   CAP_FOLDERS_READ,
+  CAP_PAGE_READ,
+  CAP_PAGE_SCREENSHOT,
+  CAP_TABS_MANAGE,
   CAP_TABS_READ,
+  CAP_WEB_SEARCH,
   CAP_WORKSPACES_READ,
 } from "moz-src:///browser/components/zoar/mcp/CapabilityPolicy.sys.mjs";
 
@@ -33,10 +39,11 @@ const CAPABILITY_LABELS = Object.freeze([
   { id: CAP_TABS_READ, l10nId: "zoar-mcp-perm-cap-tabs" },
 ]);
 
-const DURATION_OPTIONS = Object.freeze([
-  { ms: 60 * 1000, l10nId: "zoar-mcp-perm-dur-1m" },
-  { ms: 5 * 60 * 1000, l10nId: "zoar-mcp-perm-dur-5m" },
-  { ms: 15 * 60 * 1000, l10nId: "zoar-mcp-perm-dur-15m" },
+const RESEARCH_CAPABILITY_LABELS = Object.freeze([
+  { id: CAP_WEB_SEARCH, l10nId: "zoar-mcp-perm-cap-web-search" },
+  { id: CAP_TABS_MANAGE, l10nId: "zoar-mcp-perm-cap-tabs-manage" },
+  { id: CAP_PAGE_READ, l10nId: "zoar-mcp-perm-cap-page-read" },
+  { id: CAP_PAGE_SCREENSHOT, l10nId: "zoar-mcp-perm-cap-page-screenshot" },
 ]);
 
 function ensureStylesheet(win) {
@@ -121,8 +128,13 @@ export function showPermissionDialog(
   capSection.append(capLegend);
 
   const requestedSet = new Set(request.requestedCapabilities || []);
+  const extendsGrant = Boolean(request.extendGrantId);
   const capInputs = [];
+  const capInputById = new Map();
   for (const cap of CAPABILITY_LABELS) {
+    if (extendsGrant && !requestedSet.has(cap.id)) {
+      continue;
+    }
     const label = el(doc, "label", "zoar-mcp-perm-check");
     const input = el(doc, "input");
     input.type = "checkbox";
@@ -133,6 +145,47 @@ export function showPermissionDialog(
     label.append(input, text);
     capSection.append(label);
     capInputs.push(input);
+    capInputById.set(cap.id, input);
+  }
+
+  // Optional Research & Page Understanding capability bundle
+  const researchSection = el(doc, "fieldset", "zoar-mcp-perm-section");
+  const researchLegend = el(
+    doc,
+    "legend",
+    "zoar-mcp-perm-legend",
+    "zoar-mcp-perm-research-label"
+  );
+  researchSection.append(researchLegend);
+
+  const researchPresetLabel = el(doc, "label", "zoar-mcp-perm-check");
+  const researchPresetInput = el(doc, "input");
+  researchPresetInput.type = "checkbox";
+  researchPresetInput.id = "zoar-mcp-perm-research-toggle";
+  researchPresetInput.checked = ALL_RESEARCH_CAPABILITIES.every(c =>
+    requestedSet.has(c)
+  );
+  const researchPresetText = el(doc, "span", null, "zoar-mcp-perm-research-preset");
+  researchPresetLabel.append(researchPresetInput, researchPresetText);
+  if (!extendsGrant) {
+    researchSection.append(researchPresetLabel);
+  }
+
+  for (const cap of RESEARCH_CAPABILITY_LABELS) {
+    if (extendsGrant && !requestedSet.has(cap.id)) {
+      continue;
+    }
+    const label = el(doc, "label", "zoar-mcp-perm-check");
+    const input = el(doc, "input");
+    input.type = "checkbox";
+    input.value = cap.id;
+    input.dataset.capability = cap.id;
+    input.checked = requestedSet.has(cap.id);
+    const text = el(doc, "span", null, cap.l10nId);
+    label.append(input, text);
+    researchSection.append(label);
+    capInputs.push(input);
+    capInputById.set(cap.id, input);
   }
 
   // Real selectable workspace scope checklist
@@ -142,7 +195,8 @@ export function showPermissionDialog(
 
   const wsList = el(doc, "div", "zoar-mcp-perm-list");
   const wsInputs = [];
-  context.workspaces.forEach((ws, idx) => {
+  const workspaces = extendsGrant ? [] : context.workspaces;
+  workspaces.forEach((ws, idx) => {
     const label = el(doc, "label", "zoar-mcp-perm-check");
     const input = el(doc, "input");
     input.type = "checkbox";
@@ -164,7 +218,8 @@ export function showPermissionDialog(
   tabDetails.append(tabSummary);
   const tabList = el(doc, "div", "zoar-mcp-perm-list zoar-mcp-perm-tab-list");
   const tabInputs = [];
-  for (const t of context.tabs ?? []) {
+  const tabs = extendsGrant ? [] : context.tabs ?? [];
+  for (const t of tabs) {
     const label = el(doc, "label", "zoar-mcp-perm-check");
     const input = el(doc, "input");
     input.type = "checkbox";
@@ -180,23 +235,12 @@ export function showPermissionDialog(
   }
   tabDetails.append(tabList);
 
-  // Short-lived duration selector (default 5 minutes)
-  const durRow = el(doc, "div", "zoar-mcp-perm-dur-row");
-  const durLabel = el(doc, "label", "zoar-mcp-perm-dur-label", "zoar-mcp-perm-duration-label");
-  durLabel.htmlFor = "zoar-mcp-perm-duration";
-  const durSelect = el(doc, "select", "zoar-mcp-perm-select");
-  durSelect.id = "zoar-mcp-perm-duration";
-  for (const optDef of DURATION_OPTIONS) {
-    const opt = el(doc, "option", null, optDef.l10nId);
-    opt.value = String(optDef.ms);
-    if (optDef.ms === 5 * 60 * 1000) {
-      opt.selected = true;
-    }
-    durSelect.append(opt);
-  }
-  durRow.append(durLabel, durSelect);
-
-  const explain = el(doc, "p", "zoar-mcp-pairing-explain", "zoar-mcp-perm-explain");
+  const explain = el(
+    doc,
+    "p",
+    "zoar-mcp-pairing-explain",
+    extendsGrant ? "zoar-mcp-perm-extend-explain" : "zoar-mcp-perm-explain"
+  );
   explain.id = "zoar-mcp-perm-explain";
 
   const actions = el(doc, "div", "zoar-mcp-pairing-actions");
@@ -222,24 +266,50 @@ export function showPermissionDialog(
     const anyCap = capInputs.some(c => c.checked);
     const anyWs = wsInputs.some(w => w.checked);
     const anyTab = tabInputs.some(t => t.checked);
-    allowBtn.disabled = !(anyCap && (anyWs || anyTab));
+    allowBtn.disabled = !(anyCap && (extendsGrant || anyWs || anyTab));
   };
+  researchPresetInput.addEventListener(
+    "change",
+    () => {
+      const enabled = researchPresetInput.checked;
+      if (enabled) {
+        for (const capId of ALL_METADATA_CAPABILITIES) {
+          const inp = capInputById.get(capId);
+          if (inp) {
+            inp.checked = true;
+          }
+        }
+      }
+      for (const capId of ALL_RESEARCH_CAPABILITIES) {
+        const inp = capInputById.get(capId);
+        if (inp) {
+          inp.checked = enabled;
+        }
+      }
+      syncAllowEnabled();
+    },
+    { signal }
+  );
   for (const inp of [...capInputs, ...wsInputs, ...tabInputs]) {
     inp.addEventListener("change", syncAllowEnabled, { signal });
   }
   syncAllowEnabled();
 
   actions.append(denyBtn, allowBtn);
-  dialog.append(
-    title,
-    meta,
-    capSection,
-    wsSection,
-    tabInputs.length ? tabDetails : el(doc, "span"),
-    durRow,
-    explain,
-    actions
-  );
+  dialog.append(title, meta);
+  if (capSection.childElementCount > 1) {
+    dialog.append(capSection);
+  }
+  if (researchSection.childElementCount > 1) {
+    dialog.append(researchSection);
+  }
+  if (!extendsGrant) {
+    dialog.append(wsSection);
+    if (tabInputs.length) {
+      dialog.append(tabDetails);
+    }
+  }
+  dialog.append(explain, actions);
   backdrop.append(dialog);
   host.append(backdrop);
 
@@ -267,14 +337,12 @@ export function showPermissionDialog(
       .filter(w => w.checked)
       .map(w => w.value);
     const checkedTabs = tabInputs.filter(t => t.checked).map(t => t.value);
-    const ttlMs = Number(durSelect.value) || 5 * 60 * 1000;
     cleanup();
     if (approved) {
       onAllow({
         capabilities: selectedCapabilities,
         selectedWorkspaceIds,
         selectedTabIds: checkedTabs.length ? checkedTabs : null,
-        ttlMs,
       });
     } else {
       onDeny();

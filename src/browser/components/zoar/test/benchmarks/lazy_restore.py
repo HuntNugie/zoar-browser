@@ -18,8 +18,10 @@ import time
 import uuid
 
 class Marionette:
-    def __init__(self, port, process):
+    def __init__(self, port, process, *, socket_timeout=None):
         self.socket = wait_for(lambda: try_connect(port, process), "Marionette")
+        if socket_timeout is not None:
+            self.socket.settimeout(socket_timeout)
         self.reader = self.socket.makefile("rb")
         self.serial = 0
         hello = self.receive()

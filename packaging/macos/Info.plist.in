@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Zoar Browser — macOS Bundle Configuration Template (prepared in M6-01;
+  full macOS build, .icns packaging, DMG/notarization, and runtime validation
+  are scoped to M6-02).
+-->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDisplayName</key>
+  <string>Zoar Browser</string>
+  <key>CFBundleName</key>
+  <string>Zoar Browser</string>
+  <key>CFBundleIdentifier</key>
+  <string>dev.zoarbrowser.zoar</string>
+  <key>CFBundleVersion</key>
+  <string>@VERSION@</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@VERSION@</string>
+  <key>CFBundleExecutable</key>
+  <string>zoar-browser</string>
+  <key>CFBundleIconFile</key>
+  <string>zoar-browser.icns</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>ZoarProfileDirectory</key>
+  <string>~/Library/Application Support/Zoar Browser/Profiles/default</string>
+  <key>ZoarPrimaryLogoSource</key>
+  <string>branding/unofficial/content/zoar-hidden-path-color.svg</string>
+  <key>ZoarValidationStatus</key>
+  <string>prepared-for-m6-02-validation</string>
+</dict>
+</plist>

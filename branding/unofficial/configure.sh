@@ -3,4 +3,6 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 MOZ_APP_DISPLAYNAME="Zoar Browser"
-MOZ_MACBUNDLE_ID=nightlyunofficial
+MOZ_APP_REMOTINGNAME=zoar-browser
+MOZ_MACBUNDLE_ID=dev.zoarbrowser.zoar
+MOZ_MACBUNDLE_NAME="Zoar Browser.app"
